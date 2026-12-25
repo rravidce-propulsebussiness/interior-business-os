@@ -163,7 +163,14 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: ${{ steps.sdk.outputs.packages }}
+      - name: Alias Android 37.0 platform directory when Gradle requests android-37
+        run: |
+          if [ -d "$ANDROID_HOME/platforms/android-${V3_ANDROID_COMPILE_SDK}.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-${V3_ANDROID_COMPILE_SDK}" ]; then
+            ln -s "android-${V3_ANDROID_COMPILE_SDK}.0" "$ANDROID_HOME/platforms/android-${V3_ANDROID_COMPILE_SDK}"
+          fi
       - uses: gradle/actions/setup-gradle@v4
+      - name: Patch expo-modules-core WORKLETS_STABLE_API_TARGET for worklets 0.15
+        run: node v3/scripts/patch-worklets-api-target.mjs
       - name: Generate only the isolated Android development project
         run: |
           node --test v3/scripts/preview-release-gate.test.mjs
@@ -212,6 +219,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Confirm the selected Xcode toolchain
         run: xcodebuild -version
+      - name: Patch expo-modules-core WORKLETS_STABLE_API_TARGET for worklets 0.15
+        run: node v3/scripts/patch-worklets-api-target.mjs
       - name: Generate isolated iOS development project and install pods
         run: |
           mkdir -p .tools/v3-ci

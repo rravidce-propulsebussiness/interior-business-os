@@ -13,12 +13,22 @@ function version(name) {
 const compileSdk = version('compileSdk');
 const buildTools = version('buildTools');
 const ndk = version('ndkVersion');
-const packages = `platform-tools platforms;android-${compileSdk} build-tools;${buildTools} ndk;${ndk}`;
+// Google renamed SDK platform packages starting with API 37 (android-37.0).
+const platformPackage =
+  Number(compileSdk) >= 37
+    ? `platforms;android-${compileSdk}.0`
+    : `platforms;android-${compileSdk}`;
+const packages = `platform-tools ${platformPackage} build-tools;${buildTools} ndk;${ndk}`;
 if (process.env.GITHUB_OUTPUT)
   appendFileSync(process.env.GITHUB_OUTPUT, `packages=${packages}\n`);
-if (process.env.GITHUB_ENV)
+if (process.env.GITHUB_ENV) {
   appendFileSync(
     process.env.GITHUB_ENV,
     `V3_ANDROID_BUILD_TOOLS=${buildTools}\n`,
   );
-console.log(JSON.stringify({ compileSdk, buildTools, ndk, packages }));
+  appendFileSync(
+    process.env.GITHUB_ENV,
+    `V3_ANDROID_COMPILE_SDK=${compileSdk}\n`,
+  );
+}
+console.log(JSON.stringify({ compileSdk, platformPackage, buildTools, ndk, packages }));
