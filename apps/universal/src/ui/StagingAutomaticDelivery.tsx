@@ -18,9 +18,7 @@ export function StagingAutomaticDelivery() {
     <View style={{ gap: 6 }}>
       <Button
         title={
-          autoSendEnabled
-            ? 'Automatic sending: on'
-            : 'Automatic sending: off'
+          autoSendEnabled ? 'Automatic sending: on' : 'Automatic sending: off'
         }
         secondary
         disabled={switching}
