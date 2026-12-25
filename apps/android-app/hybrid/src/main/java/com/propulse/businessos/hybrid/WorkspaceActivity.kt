@@ -65,6 +65,11 @@ class WorkspaceActivity : ComponentActivity() {
         list.addView(box,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(9) })
     }
     private fun full(path:String) {
+        if (NativeDashboardActivity.available(this) && QuotationRuntime.key(this) != null &&
+            ChatFiles.scope(this).isNotEmpty() && NativeDashboardPolicy.module(path) != null) {
+            startActivity(Intent(this, NativeDashboardActivity::class.java).putExtra("nativePath", path))
+            return
+        }
         if(!Regex("/dashboard(/[a-zA-Z0-9_-]+)*(\\?tab=automations)?").matches(path))return
         nextPage.set(path)
         startActivity(Intent(this,MainActivity::class.java))
@@ -121,6 +126,16 @@ class WorkspaceActivity : ComponentActivity() {
         tabs=LinearLayout(this).apply {setBackgroundColor(Color.WHITE)}
         root.addView(tabs)
         setContentView(root)
+        if (NativeDashboardActivity.available(this)) {
+            top.addView(android.widget.Button(this).apply {
+                text = "Native"
+                setOnClickListener { startActivity(Intent(this@WorkspaceActivity, NativeDashboardActivity::class.java)) }
+            }, 0)
+            if (state == null && startPath == null && ChatFiles.scope(this).isNotEmpty() &&
+                QuotationRuntime.key(this) != null) {
+                startActivity(Intent(this, NativeDashboardActivity::class.java))
+            }
+        }
         onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){
             override fun handleOnBackPressed() { if(section.isEmpty())finish() else show("") }
         })
@@ -302,12 +317,22 @@ class WorkspaceActivity : ComponentActivity() {
                     else->rows?.let{it.optJSONObject(0)?.optString("title").orEmpty()}.orEmpty()
                 }
                 card(title,detail){show(title)}
+
             }
             return
         }
         val scope=data.getString("scope")
         val current=section
         val children=module.optJSONArray("children")?:JSONArray()
+        if (NativeDashboardActivity.available(this)) {
+            val links = listOf(module) + (0 until children.length()).map { children.getJSONObject(it) }
+            for (link in links.distinctBy { it.optString("href") }) {
+                val href = link.optString("href")
+                if (NativeDashboardPolicy.module(href) != null) {
+                    card("Open " + link.optString("label"), "On this phone") { full(href) }
+                }
+            }
+        }
         val sections=listOf(current)+(0 until children.length()).map{children.getJSONObject(it).getString("label")}
         mine().filter { it.getJSONObject("body").optString("section") in sections }.forEach { pendingCard(it) }
         val drafts=data.optJSONArray("drafts")
