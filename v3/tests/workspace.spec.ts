@@ -299,7 +299,8 @@ test('remaining local module screens preserve their presentation across disconne
         expect(page.url()).toBe(url);
         await expect
           .poll(() => workspacePresentation(page), {
-            message: 'Connection changed the local presentation at ' + screen.path,
+            message:
+              'Connection changed the local presentation at ' + screen.path,
           })
           .toEqual(before);
       }
