@@ -302,6 +302,16 @@ class WorkspaceActivity : ComponentActivity() {
                     else->rows?.let{it.optJSONObject(0)?.optString("title").orEmpty()}.orEmpty()
                 }
                 card(title,detail){show(title)}
+                if (NativeDashboardActivity.available(this)) {
+                    val target = m.optString("href")
+                    val native = NativeDashboardPolicy.module(target)
+                    if (native != null && ModuleRuntime.module(android.net.Uri.parse(target), true) == native) {
+                        card("Open $title on device", "Native preview · synced records") {
+                            startActivity(Intent(this, NativeDashboardActivity::class.java)
+                                .putExtra("nativeRoute", target))
+                        }
+                    }
+                }
             }
             return
         }
