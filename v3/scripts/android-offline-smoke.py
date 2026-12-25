@@ -166,19 +166,25 @@ def matches(xml, labels, editable=False):
     return list(dict.fromkeys(result))
 
 
+MAX_LAUNCHER_RECOVERIES = 3
+
+
 def system_launcher_anr_wait_button(xml):
-    """Return the Wait button center strictly for an unrelated Pixel Launcher ANR."""
+    """Return the exact Close app control for the unrelated system launcher only."""
     nodes = list(ET.fromstring(xml).iter('node'))
-    if not any(
-        node.get('package') == 'android' and node.get('text') == "Pixel Launcher isn't responding"
-        for node in nodes
-    ):
+    if any(node.get('package') != 'android' for node in nodes):
+        return None
+    if [node.get('text') for node in nodes if node.get('resource-id') == 'android:id/alertTitle'] != ["Pixel Launcher isn't responding"]:
+        return None
+    if not any(node.get('resource-id') == 'android:id/aerr_wait' and node.get('text') == 'Wait' for node in nodes):
         return None
     for node in nodes:
         if (
             node.get('package') == 'android'
             and node.get('enabled') == 'true'
-            and node.get('text') == 'Wait'
+            and node.get('resource-id') == 'android:id/aerr_close'
+            and node.get('text') == 'Close app'
+            and node.get('clickable') == 'true'
         ):
             bounds = re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', node.get('bounds', ''))
             if bounds:
@@ -257,6 +263,7 @@ class Emulator:
         # shell uid before installing/launching: root must not mask a shell-level
         # launch failure. Root availability is separate from encryption acceptance.
         self.synthetic_ui_allowed = False
+        self.launcher_recoveries = 0
         self.require_fresh()
         properties = {
             name: bounded_output(self.adb('shell', 'getprop', name).strip(), 256)[0]
@@ -383,11 +390,17 @@ class Emulator:
                 points = matches(xml, labels, editable)
                 if points:
                     return points[0]
-                anr_wait = system_launcher_anr_wait_button(xml)
-                if anr_wait:
-                    self.adb('shell', 'input', 'tap', str(anr_wait[0]), str(anr_wait[1]))
+                close = system_launcher_anr_wait_button(xml)
             except (subprocess.SubprocessError, RuntimeError, ET.ParseError):
-                pass
+                time.sleep(1)
+                continue
+            if close and getattr(self, 'synthetic_ui_allowed', False) is True:
+                self.require_emulator()
+                count = getattr(self, 'launcher_recoveries', 0)
+                if count >= MAX_LAUNCHER_RECOVERIES:
+                    raise RuntimeError('Unrelated launcher ANR exceeded recovery limit')
+                self.launcher_recoveries = count + 1
+                self.adb('shell', 'input', 'tap', str(close[0]), str(close[1]))
             time.sleep(1)
         raise RuntimeError('Expected preview UI was not found: ' + ', '.join(str(label) for label in labels))
 
@@ -599,6 +612,7 @@ def run(directory, source, output, context=None):
         'boqCalculatedOffline': True, 'boqRecoveredOffline': True,
         'connectionTransitionPresentationMatched': True,
         'connectionTransitionSameProcess': True,
+        'unrelatedLauncherRecoveries': device.launcher_recoveries,
         'quotationConnectionPresentationMatched': True,
         'boqConnectionPresentationMatched': True,
         'defaultNetworkAbsenceVerified': True,

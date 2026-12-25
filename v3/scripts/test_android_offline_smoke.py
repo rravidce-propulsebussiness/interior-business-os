@@ -502,12 +502,14 @@ class Guards(unittest.TestCase):
     def test_system_launcher_anr_wait_never_dismisses_app_dialogs(self):
         anr_xml = (
             '<hierarchy>'
-            '<node package="android" text="Pixel Launcher isn\'t responding" enabled="true" bounds="[133,1068][947,1131]"/>'
-            '<node package="android" text="Close app" enabled="true" bounds="[70,1170][1010,1296]"/>'
-            '<node package="android" text="Wait" enabled="true" bounds="[70,1296][1010,1422]"/>'
+            '<node package="android" resource-id="android:id/alertTitle" text="Pixel Launcher isn\'t responding" enabled="true" bounds="[133,1068][947,1131]"/>'
+            '<node package="android" resource-id="android:id/aerr_close" clickable="true" text="Close app" enabled="true" bounds="[70,1170][1010,1296]"/>'
+            '<node package="android" resource-id="android:id/aerr_wait" text="Wait" enabled="true" bounds="[70,1296][1010,1422]"/>'
             '</hierarchy>'
         )
-        self.assertEqual(smoke.system_launcher_anr_wait_button(anr_xml), (540, 1359))
+        self.assertEqual(smoke.system_launcher_anr_wait_button(anr_xml), (540, 1233))
+        self.assertIsNone(smoke.system_launcher_anr_wait_button(anr_xml.replace('android:id/aerr_close', 'other')))
+        self.assertIsNone(smoke.system_launcher_anr_wait_button(anr_xml.replace('</hierarchy>', f'<node package="{smoke.PACKAGE}"/></hierarchy>')))
         app_anr = anr_xml.replace('Pixel Launcher', 'Business OS')
         self.assertIsNone(smoke.system_launcher_anr_wait_button(app_anr))
         wrong_pkg = anr_xml.replace('package="android"', f'package="{smoke.PACKAGE}"')
