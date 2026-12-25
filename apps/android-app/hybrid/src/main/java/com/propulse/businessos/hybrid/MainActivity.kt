@@ -123,7 +123,10 @@ class MainActivity : ComponentActivity() {
                     // An explicit new attempt replaces it with a new verifier.
                 }
                 AuthTabIntent.RESULT_VERIFICATION_FAILED,
-                AuthTabIntent.RESULT_VERIFICATION_TIMED_OUT -> providerSignInHelp(browserRetry = true)
+                AuthTabIntent.RESULT_VERIFICATION_TIMED_OUT -> {
+                    val linksMissing = Build.VERSION.SDK_INT >= 31 && !canReceiveAppLinks()
+                    providerSignInHelp(links = linksMissing, browserRetry = !linksMissing)
+                }
                 else -> providerSignInHelp()
             }
         }
