@@ -236,6 +236,7 @@ jobs:
             apps/universal/dist/preview
             .tools/v3-ci/android-sdk-requirements.json
             .tools/v3-ci/android-sdk-integrity.json
+            .tools/v3-ci/android-preview-diagnostics
             .tools/v3-ci/foojay-marker.pom
             .tools/v3-ci/foojay-resolver.pom
             ${{ runner.temp }}/v3-android-build.log

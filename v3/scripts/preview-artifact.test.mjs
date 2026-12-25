@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
@@ -41,6 +42,103 @@ test('standalone preview gate retains exact version and signer evidence without 
   assert.equal(evidence.productionRelease, false);
   assert.equal(evidence.deviceRuntimeVerified, false);
   assert.equal(evidence.nativeEncryptionVerified, false);
+});
+
+test('preview gate accepts the exact official Build-Tools 37 v3 signer output', () => {
+  const signing = readFileSync(
+    new URL('./fixtures/apksigner-37-v3-release.txt', import.meta.url),
+    'utf8',
+  );
+  const result = inspect({
+    ...valid,
+    signing,
+    expected:
+      'fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    JSON.parse(result.stdout).signerSha256,
+    'fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c',
+  );
+});
+
+test('Build-Tools 37 labels still reject mismatched, multiple and unrecognized signer evidence', () => {
+  const v3 = `V3.0 Signer: certificate SHA-256 digest: ${signer}\n`;
+  for (const signing of [
+    v3.replace(signer, 'c'.repeat(64)),
+    v3 + v3,
+    v3 + valid.signing,
+    v3.replace('V3.0', 'V3.1'),
+    v3 + v3.replace('V3.0', 'V3.2'),
+    v3 + v3.replace('V3.0 Signer:', 'Unknown signer'),
+    v3 + v3.replace('digest:', 'digest ='),
+    v3.replace(signer, 'not-a-digest'),
+    '',
+  ]) {
+    assert.notEqual(inspect({ ...valid, signing }).status, 0, signing);
+  }
+});
+
+test('a rejected signer preserves public diagnostics without exporting an unverified APK', () => {
+  const result = spawnSync(
+    'python3',
+    [
+      '-B',
+      '-c',
+      `
+import hashlib, importlib.util, json, os, pathlib, tempfile, zipfile
+from unittest.mock import patch
+spec = importlib.util.spec_from_file_location('preview', ${JSON.stringify(script)})
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+with tempfile.TemporaryDirectory() as directory:
+    root = pathlib.Path(directory)
+    module.__file__ = str(root / 'v3/scripts/verify-android-preview.py')
+    apk = root / 'apps/universal/android/app/build/outputs/apk/release/app-release.apk'
+    apk.parent.mkdir(parents=True)
+    with zipfile.ZipFile(apk, 'w') as archive:
+        archive.writestr('assets/index.android.bundle', 'synthetic')
+        archive.writestr('lib/arm64-v8a/libapp.so', 'synthetic')
+        archive.writestr('lib/x86_64/libapp.so', 'synthetic')
+    signing = 'V3.0 Signer: certificate SHA-256 digest: ' + 'c' * 64 + '\\n'
+    def output(command, **kwargs):
+        if command[0].endswith('/apksigner'): return signing
+        if command[0].endswith('/aapt'): return ${JSON.stringify(valid.badging)}
+        if command[0] == 'keytool': return b'synthetic-public-certificate'
+        if command[0] == 'git': return 'a' * 40 + '\\n'
+        raise AssertionError(command)
+    with patch.dict(os.environ, {'ANDROID_HOME': str(root / 'sdk'), 'V3_ANDROID_BUILD_TOOLS': '37.0.0'}), patch.object(module.subprocess, 'check_output', side_effect=output):
+        try:
+            module.main()
+        except ValueError as error:
+            assert 'generated development keystore' in str(error)
+        else:
+            raise AssertionError('Mismatched signer passed')
+    diagnostics = root / '.tools/v3-ci/android-preview-diagnostics'
+    assert (diagnostics / 'signer.txt').read_text() == signing
+    assert (diagnostics / 'manifest.txt').read_text() == ${JSON.stringify(valid.badging)}
+    expected = json.loads((diagnostics / 'expected-signer.json').read_text())
+    assert expected['expectedSignerSha256'] == hashlib.sha256(b'synthetic-public-certificate').hexdigest()
+    assert expected['sourceCommit'] == 'a' * 40
+    assert expected['purpose'] == 'diagnostic-inputs-only-not-preview-acceptance'
+    assert not (root / 'apps/universal/dist/preview').exists()
+`,
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('Build-Tools 37 label cannot admit the production signer', () => {
+  const production =
+    '9aa8ab6fdc7356423e18dab3e74e5cdef2bb83d9033a18536797810173745f9d';
+  const result = inspect({
+    ...valid,
+    expected: production,
+    signing: `V3.0 Signer: certificate SHA-256 digest: ${production}\n`,
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Production signing identity is forbidden/);
 });
 
 test('preview gate rejects a production package, debuggable binary and unrelated signer', () => {

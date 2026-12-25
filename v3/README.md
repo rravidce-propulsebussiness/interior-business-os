@@ -75,7 +75,7 @@ to resolve the pinned Gradle Foojay plugin. iOS passed Xcode 26.6 selection and
 prebuild, then failed because CocoaPods resolved Expo from the repository root.
 The `8dce09da` checkpoint preserves the exact pinned toolchain, adds official
 artifact diagnostics and a bounded resolution retry, and runs CocoaPods from
-the generated app directory with retained logs. The follow-up Android release compile succeeded in15m10s; the subsequent signer validation failed and is under diagnosis. iOS then exposed missing module maps in Google Sign-In dependencies; `b9123f92` adds targeted per-pod configuration, verified by isolated Expo prebuild. No APK or simulator compilation success is claimed. A guarded Android emulator
+the generated app directory with retained logs. The follow-up Android release compile succeeded in15m10s; the subsequent signer validation rejected a new official Build-Tools37 certificate-label format. A narrow parser fix and17 regression cases now preserve the expected-certificate gate; the original APK was not retained and still needs a fresh successful run. iOS then exposed missing module maps in Google Sign-In dependencies; `b9123f92` adds targeted per-pod configuration, verified by isolated Expo prebuild. The module-header change has now passed CocoaPods and Xcode compilation is running. No verified APK or completed simulator build is claimed. A guarded Android emulator
 offline-launch/draft-recovery job is configured to run only after a verified
 standalone preview exists.
 

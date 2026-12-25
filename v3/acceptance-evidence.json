@@ -181,7 +181,8 @@
       "followupObserved": "8dce assembleRelease succeeded in15m10s (959 tasks); verify-android-preview.py rejected the APK signer. Offline emulator job skipped. Signer mismatch versus parser behavior is under diagnosis.",
       "followupNativeCompilation": "passed",
       "artifactIntegrityAccepted": false,
-      "offlineEmulatorAccepted": false
+      "offlineEmulatorAccepted": false,
+      "diagnosis": "Official Build-Tools37.0.0 synthetic APK reproduced a successful signature verification using the expected development certificate, labelled V3.0 Signer. The old parser accepted only numbered labels. Original CI APK was not retained and is not retroactively accepted."
     },
     {
       "id": "ios-native-compile",
@@ -577,7 +578,7 @@
     },
     {
       "id": "ios-google-module-headers",
-      "status": "isolated_prebuild_passed_ci_pending",
+      "status": "prebuild_and_cocoapods_passed_xcode_in_progress",
       "pluginTestsPassed": 4,
       "universalTypeScript": "passed",
       "focusedEslint": "passed",
@@ -585,7 +586,11 @@
       "sourceCommit": "b9123f923c06ae2671c0ff7840aba4687bf4a46b",
       "scope": "Generated iOS app target has modular_headers only for GoogleUtilities and RecaptchaInterop, retaining existing framework/linkage configuration.",
       "evidenceFile": "ios-modular-headers-prebuild-evidence.json",
-      "limitation": "Linux prebuild only; CocoaPods and Xcode compilation must pass in the macOS job."
+      "limitation": "A simulator build result and device evidence remain pending; no Apple signing acceptance.",
+      "runId": 51789752314,
+      "jobId": 160108505692,
+      "cocoaPods": "passed",
+      "xcodeCompilation": "in_progress"
     },
     {
       "id": "lead-edit-admission-client",
@@ -608,6 +613,21 @@
       "evidenceFile": "lead-read-v2-client-validation.json",
       "scope": "Active staging Open selects v2. One bounded page per30second foreground/online tick or explicit refresh; pause, no overlap, original expiry, exact owner, pre-publication read drain and safe read-only cache retirement.",
       "limitation": "Synthetic staging HTTP. No edit/command activation; hosted and device acceptance remain false."
+    },
+    {
+      "id": "android-build-tools37-signer-parser",
+      "status": "passed",
+      "testsPassed": 17,
+      "focusedEslint": "passed",
+      "officialToolReproduction": "passed",
+      "independentSourceReview": "passed",
+      "evidenceFiles": [
+        "Business_OS_Android_CI_8dce09d_2026-12-25.md",
+        "github-8dce-android-observation.json",
+        "apksigner37-synthetic-output.txt"
+      ],
+      "scope": "Narrowly recognizes official V3.0 and retained numbered certificate output, preserves exactly one expected test certificate and every package/bundle/ABI/production exclusion gate, and saves only public diagnostics before a failure.",
+      "limitation": "The corrected verifier still must pass with a freshly compiled CI APK before offline emulator acceptance."
     }
   ],
   "unverifiedCapabilities": [
@@ -621,10 +641,10 @@
     "External deployment reference ownership and deletion eligibility"
   ],
   "publishedCiCheckpoint": {
-    "commit": "b9123f923c06ae2671c0ff7840aba4687bf4a46b",
-    "tree": "5843ffa58bdf9bb82fe896f5342bb2b0661c3d30",
+    "commit": "c8f96f1272dd31fe6d76144181a697ba77b23b54",
+    "tree": "ada742809a1231aea08bab543dc2b2a07c07f1aa",
     "productionDeployment": false,
-    "scope": "Latest observed published native fix: targeted iOS Google dependency module maps, isolated Expo prebuild verified. Read-v2/edit/keyset source checkpoint follows this commit."
+    "scope": "Published59-file read-v2 session/UI, edit300/400 contracts/transports and register keyset checkpoint. Subsequent Android verifier format correction is separately identified."
   },
   "databaseEvidenceArtifacts": [
     {
