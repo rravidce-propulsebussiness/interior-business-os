@@ -582,8 +582,10 @@ class MainActivity : ComponentActivity() {
                 BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) else null
             val module = WorkspaceActivity.nextPage.getAndSet(null)
             val lastSection = DashboardResume.section(this)
+            val lastUri = Uri.parse(origin.toString() + lastSection)
+            val locallyServed = ModuleRuntime.enabled(this) && ModuleRuntime.module(lastUri, true) != null
             val section = module ?: if (!SavedWebsite.connected(this) && lastSection!="/dashboard" &&
-                !SavedWebsite.hasPage(this,Uri.parse(origin.toString()+lastSection))) "/dashboard" else lastSection
+                !locallyServed && !SavedWebsite.hasPage(this,lastUri)) "/dashboard" else lastSection
             val target = origin.toString() + (chat ?: notification ?: section)
             if (chat == null && notification == null && module == null && intent.action == Intent.ACTION_MAIN)
                 launchPage.set(target)
