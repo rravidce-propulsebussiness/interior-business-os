@@ -192,6 +192,7 @@ export type PhoneRow = {
   pricingDraft?: Input;
   floors?: number;
   reviewedProcurement?: string;
+  reviewedProjectRole?: string;
   operationCreation?: string;
   operationRequest?: {
     format: 1;
@@ -343,6 +344,7 @@ type Store = {
   attachmentIntegrity?: boolean;
   syncConnected?: boolean;
   reviewedProcurement?: number;
+  projectRoleReview?: number;
   rows: PhoneRow[];
   version: number;
   generation?: string;
@@ -4327,6 +4329,8 @@ export function isCompanySettings(row: PhoneRow): boolean {
 export async function removeReviewed(key: string) {
   if (running) throw Error('Wait for the current sync to finish.');
   await access((rows) => {
+    if (rows.some((row) => row.key === key && row.reviewedProjectRole && row.state !== 'done'))
+      throw Error('The original project-role submission remains saved for receipt review.');
     if (rows.some((row) => row.key === key && isOperationRequest(row)))
       throw Error(
         'The original material request remains retained. Review its receipt or proven-unsent cancellation.',
@@ -4552,6 +4556,7 @@ export async function syncEditors() {
         (row) =>
           row.state === 'pending' &&
           !row.reviewedProcurement &&
+          !row.reviewedProjectRole &&
           row.input.section !== 'operation_create' &&
           row.input.localPreparation !== true &&
           !isProjectStageLifecycle(row) &&
@@ -4995,6 +5000,11 @@ export async function stageRecord(
       : 'Could not save on this phone.';
   }
 }
+export function isProjectRoleDraft(row: PhoneRow) {
+  return row.kind === 'site' &&
+    ['role', 'remove_role'].includes(String(row.input.operation));
+}
+
 export function draftReview(row: PhoneRow) {
   return JSON.stringify([row.key, row.kind, row.label, row.input]);
 }
@@ -5102,7 +5112,7 @@ export async function submitDraft(key: string, reviewed?: string) {
       (row.kind === 'site' && row.input.operation === 'schedule')
     )
       throw Error('Review the current phone copy in its planning editor.');
-    if (bundled)
+    if (bundled && (!isProjectRoleDraft(row) || store.projectRoleReview !== 1))
       throw Error(
         'This phone copy requires its dedicated review form. It remains saved.',
       );

@@ -14,6 +14,8 @@ internal object SiteReceiptRecovery {
         ) return false
         val input = row.optJSONObject("input") ?: return false
         if (input.has("localPreparation")) return false
+        if (ReviewedProjectRole.marked(row) || ReviewedProjectRole.supported(row))
+            return ReviewedProjectRole.receiptReady(row)
         if (row.has("file")) {
             val file = row.optJSONObject("file") ?: return false
             if (input.opt("operation") != "curing" || file.opt("sha256") !is String ||
@@ -30,9 +32,11 @@ internal object SiteReceiptRecovery {
         require(ready(row))
         val input = row.getJSONObject("input")
         val key = row.getString("key")
-        val envelope = if (input.getString("operation") == "materials")
-            ProjectMaterialRequestCommands.envelope(owner, input, key, true)
-        else ProjectCuringCommands.envelope(owner, input, key, true)
+        val envelope = when(input.getString("operation")) {
+            "role","remove_role" -> ProjectRoleCommands.envelope(owner,input,key,true)
+            "materials" -> ProjectMaterialRequestCommands.envelope(owner,input,key,true)
+            else -> ProjectCuringCommands.envelope(owner,input,key,true)
+        }
         row.optJSONObject("file")?.let { envelope.put("photoSha256", it.getString("sha256")) }
         return envelope
     }
@@ -53,9 +57,11 @@ internal object SiteReceiptRecovery {
             if (result.opt("photoSha256") != saved.getJSONObject("file").getString("sha256")) return false
             JSONObject(result.toString()).also { it.remove("photoSha256") }
         } else result
-        val confirmed = if (input.getString("operation") == "materials")
-            ProjectMaterialRequestCommands.receipt(input, key, receipt)
-        else ProjectCuringCommands.receipt(input, key, receipt)
+        val confirmed = when(input.getString("operation")) {
+            "role","remove_role" -> ProjectRoleCommands.receipt(input,key,receipt)
+            "materials" -> ProjectMaterialRequestCommands.receipt(input,key,receipt)
+            else -> ProjectCuringCommands.receipt(input,key,receipt)
+        }
         if (!confirmed || !DocumentSync.siteAcknowledged(saved, result)) return false
         DocumentSync.resolve(saved, result)
         saved.remove("error")

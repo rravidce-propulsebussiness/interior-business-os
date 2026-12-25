@@ -238,7 +238,16 @@ internal object EditorAccess {
                 "site" -> if(bundled) {
                     val project=input.optString("projectId")
                     NativeCallUiPolicy.validConnection(project) && projectMember(project) &&
-                        if(ProjectProcurementCommands.marked(row)) {
+                        if(ReviewedProjectRole.marked(row) || ReviewedProjectRole.supported(row)) {
+                            val header=module(ProjectWorkspaces.PREFIX+project)
+                            val current=header.optJSONObject("projectAccess")
+                            // The role writer is more privileged than a general project reader.
+                            grant(ProjectWorkspaces.PREFIX+project) &&
+                                ProjectScheduleSources.readable(header,owner,project,now,true) &&
+                                current?.optJSONObject("permissions")?.opt("team")==true &&
+                                current?.opt("manageSite")==true &&
+                                (ReviewedProjectRole.valid(row) || !ReviewedProjectRole.marked(row) && row.optString("state")=="draft")
+                        } else if(ProjectProcurementCommands.marked(row)) {
                             ProjectProcurementCommands.original(input) && grant(ProjectWorkspaces.PREFIX+project) &&
                                 ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
                         } else if(ReviewedProcurement.marked(row)) {
