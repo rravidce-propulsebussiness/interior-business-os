@@ -70,6 +70,7 @@ it('the existing durable outbox holds uncertain gate commit, then recovers throu
     const transport = new ProjectGateTransport(
       configuration,
       { scope: epoch, getAccessToken: async () => 'fixture.access.token' },
+      { isForeground: () => true, subscribe: () => () => {} },
       fetcher,
     );
     const worker = createSyncWorker(store, transport, {

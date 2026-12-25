@@ -293,7 +293,13 @@ receipt endpoint with the same retained original.
 The client transport is bound to the authenticated epoch that created it. It
 accepts only a first durable sending claim, checks exact user/organization and
 original/receipt echoes, and rejects responses after account or organization
-changes. This adapter does not create a queue, start a synchronization worker or
+changes. It requires the existing foreground lifecycle adapter. Each public
+send or receipt lookup retains its epoch, lifecycle and timeout observers
+through the final post-await return check, including a transition during token
+acquisition, response-body reading or the terminal promise continuation. A
+background/resume cycle cannot revive an interrupted request. Partially
+installed observers and completed request observers are removed on settlement.
+This adapter does not create a queue, start a synchronization worker or
 enable UI submission. The unconfigured live UI remains disabled. Other command
 families and production delivery remain unverified.
 

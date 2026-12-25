@@ -4,6 +4,7 @@ import {
   PROJECT_GATE_RESPONSE_MAX_BYTES,
 } from '@business-os/core/project-gate';
 import { claim, holdUnknown, newEntry, type Entry } from '../data/outbox';
+import type { AdmissionLifecycle } from './admission-lifecycle-types';
 import type { AuthConfiguration } from './config';
 import { ProjectGateTransport } from './project-gate-transport';
 import type { UniversalFetch } from './scoped-api';
@@ -83,6 +84,27 @@ function deferred<T>() {
 function fixture(config: AuthConfiguration = configuration) {
   const scope = new SessionEpoch();
   scope.set(userId, organizationId);
+  let foreground = true;
+  const listeners = new Set<() => void>();
+  const lifecycle: AdmissionLifecycle = {
+    isForeground: () => foreground,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+  let scopeListeners = 0;
+  const subscribeScope = scope.subscribe.bind(scope);
+  vi.spyOn(scope, 'subscribe').mockImplementation((listener) => {
+    scopeListeners++;
+    const stop = subscribeScope(listener);
+    return () => {
+      scopeListeners--;
+      stop();
+    };
+  });
   const getAccessToken = vi.fn(async () => 'fixture.access.token');
   const fetcher = vi.fn<UniversalFetch>(async () =>
     Response.json(confirmation()),
@@ -91,9 +113,17 @@ function fixture(config: AuthConfiguration = configuration) {
     scope,
     getAccessToken,
     fetcher,
+    lifecycle,
+    listenerCount: () => listeners.size,
+    scopeListenerCount: () => scopeListeners,
+    transition(value: boolean) {
+      foreground = value;
+      for (const listener of [...listeners]) listener();
+    },
     transport: new ProjectGateTransport(
       config,
       { scope, getAccessToken },
+      lifecycle,
       fetcher,
     ),
   };
@@ -482,5 +512,184 @@ describe('fixed canonical project-gate transport', () => {
       text: async () => ' '.repeat(PROJECT_GATE_RESPONSE_MAX_BYTES + 1),
     } as Response);
     expect(await f.transport.send(claimed())).toEqual({ kind: 'unknown' });
+  });
+});
+
+describe('project-gate public request lifetime', () => {
+  it.each(['send', 'lookup'] as const)(
+    'keeps a background %s unavailable before token or network work',
+    async (method) => {
+      const f = fixture();
+      f.transition(false);
+      expect(await f.transport[method](claimed())).toEqual(
+        method === 'send' ? { kind: 'unknown' } : null,
+      );
+      expect(f.getAccessToken).not.toHaveBeenCalled();
+      expect(f.fetcher).not.toHaveBeenCalled();
+      expect(f.listenerCount()).toBe(0);
+      expect(f.scopeListenerCount()).toBe(0);
+    },
+  );
+
+  it.each([
+    { method: 'send', phase: 'token' },
+    { method: 'send', phase: 'network' },
+    { method: 'send', phase: 'body' },
+    { method: 'lookup', phase: 'token' },
+    { method: 'lookup', phase: 'network' },
+    { method: 'lookup', phase: 'body' },
+  ] as const)(
+    'keeps $method aborted across foreground loss and resume during $phase',
+    async ({ method, phase }) => {
+      const f = fixture();
+      const reached = deferred<void>();
+      const token = deferred<string>();
+      const network = deferred<Response>();
+      const body = deferred<string>();
+      if (phase === 'token') {
+        f.getAccessToken.mockImplementationOnce(() => {
+          reached.resolve();
+          return token.promise;
+        });
+      } else if (phase === 'network') {
+        f.fetcher.mockImplementationOnce(() => {
+          reached.resolve();
+          return network.promise;
+        });
+      } else {
+        const response = Response.json(confirmation());
+        Object.defineProperty(response, 'body', { value: null });
+        vi.spyOn(response, 'text').mockImplementation(() => {
+          reached.resolve();
+          return body.promise;
+        });
+        f.fetcher.mockResolvedValueOnce(response);
+      }
+      const pending = f.transport[method](claimed());
+      await reached.promise;
+      expect(f.listenerCount()).toBe(1);
+      expect(f.scopeListenerCount()).toBe(1);
+      // No clock advance: a paused native clock cannot revive this request.
+      f.transition(false);
+      f.transition(true);
+      expect(await pending).toEqual(
+        method === 'send' ? { kind: 'unknown' } : null,
+      );
+      expect(f.listenerCount()).toBe(0);
+      expect(f.scopeListenerCount()).toBe(0);
+      token.resolve('fixture.access.token');
+      network.resolve(Response.json(confirmation()));
+      body.resolve(JSON.stringify(confirmation()));
+      await Promise.resolve();
+      expect(f.fetcher).toHaveBeenCalledTimes(phase === 'token' ? 0 : 1);
+      if (phase !== 'token')
+        expect(f.fetcher.mock.calls[0]![1].signal?.aborted).toBe(true);
+      if (method === 'send') {
+        expect(await f.transport.send(claimed())).toEqual({ kind: 'unknown' });
+        expect(f.fetcher).toHaveBeenCalledTimes(phase === 'token' ? 0 : 1);
+      }
+    },
+  );
+
+  it.each([
+    { method: 'send', event: 'account' },
+    { method: 'send', event: 'background-resume' },
+    { method: 'lookup', event: 'account' },
+    { method: 'lookup', event: 'background-resume' },
+  ] as const)(
+    'keeps $method guarded through the terminal $event microtask',
+    async ({ method, event }) => {
+      const f = fixture();
+      const response = Response.json(confirmation());
+      Object.defineProperty(response, 'body', { value: null });
+      let transitioned = false;
+      let observersAtRetirement = 0;
+      const schedule = (remaining: number) =>
+        queueMicrotask(() => {
+          if (remaining > 0) schedule(remaining - 1);
+          else {
+            transitioned = true;
+            observersAtRetirement = f.listenerCount() + f.scopeListenerCount();
+            if (event === 'account') f.scope.clear();
+            else {
+              f.transition(false);
+              f.transition(true);
+            }
+          }
+        });
+      vi.spyOn(response, 'text').mockImplementation(() => {
+        schedule(3);
+        return Promise.resolve(JSON.stringify(confirmation()));
+      });
+      f.fetcher.mockResolvedValueOnce(response);
+      expect(await f.transport[method](claimed())).toEqual(
+        method === 'send' ? { kind: 'unknown' } : null,
+      );
+      expect(transitioned).toBe(true);
+      expect(observersAtRetirement).toBe(2);
+      expect(f.listenerCount()).toBe(0);
+      expect(f.scopeListenerCount()).toBe(0);
+    },
+  );
+
+  it('rejects a synchronous lifecycle transition while installing its observer', async () => {
+    const f = fixture();
+    const subscribe = f.lifecycle.subscribe.bind(f.lifecycle);
+    vi.spyOn(f.lifecycle, 'subscribe').mockImplementationOnce((listener) => {
+      const stop = subscribe(listener);
+      f.transition(false);
+      f.transition(true);
+      return stop;
+    });
+    expect(await f.transport.send(claimed())).toEqual({ kind: 'unknown' });
+    expect(f.getAccessToken).not.toHaveBeenCalled();
+    expect(f.fetcher).not.toHaveBeenCalled();
+    expect(f.listenerCount()).toBe(0);
+    expect(f.scopeListenerCount()).toBe(0);
+  });
+
+  it('cancels an active streamed body on foreground loss without consuming a late receipt', async () => {
+    const f = fixture();
+    let cancelled = 0;
+    const response = new Response(
+      new ReadableStream<Uint8Array>({
+        cancel() {
+          cancelled++;
+        },
+      }),
+      { headers: { 'Content-Type': 'application/json' } },
+    );
+    f.fetcher.mockResolvedValueOnce(response);
+    const pending = f.transport.lookup(holdUnknown(claimed()));
+    await vi.waitFor(() => expect(response.body?.locked).toBe(true));
+    f.transition(false);
+    f.transition(true);
+    expect(await pending).toBeNull();
+    expect(cancelled).toBe(1);
+    expect(f.listenerCount()).toBe(0);
+    expect(f.scopeListenerCount()).toBe(0);
+    expect(f.fetcher).toHaveBeenCalledOnce();
+  });
+
+  it('removes request observers after success, response failure and timeout', async () => {
+    const success = fixture();
+    expect((await success.transport.send(claimed())).kind).toBe('confirmed');
+    expect(success.listenerCount()).toBe(0);
+    expect(success.scopeListenerCount()).toBe(0);
+    const failure = fixture();
+    failure.fetcher.mockResolvedValueOnce(new Response('', { status: 503 }));
+    expect(await failure.transport.lookup(claimed())).toBeNull();
+    expect(failure.listenerCount()).toBe(0);
+    expect(failure.scopeListenerCount()).toBe(0);
+    vi.useFakeTimers();
+    const timeout = fixture();
+    timeout.getAccessToken.mockReturnValueOnce(deferred<string>().promise);
+    const pending = timeout.transport.send(claimed());
+    expect(timeout.listenerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await pending).toEqual({ kind: 'unknown' });
+    expect(timeout.listenerCount()).toBe(0);
+    expect(timeout.scopeListenerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

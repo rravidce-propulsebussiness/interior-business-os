@@ -58,7 +58,11 @@ export const universalApi = new ScopedApiTransport(
  * transport cannot survive an account/company epoch change and is not wired
  * into the synthetic workspace, sign-in UI, or an automatic replay loop. */
 export function createProjectGateTransport() {
-  return new ProjectGateTransport(configuration, authController);
+  return new ProjectGateTransport(
+    configuration,
+    authController,
+    admissionLifecycle,
+  );
 }
 
 /** Explicit fresh admission for the same shared workspace; never persisted as a grant. */

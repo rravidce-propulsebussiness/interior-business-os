@@ -16,6 +16,7 @@ import {
   type ExactReceipt,
 } from '../data/outbox';
 import type { CanonicalTransport, DeliveryOutcome } from '../data/sync-worker';
+import type { AdmissionLifecycle } from './admission-lifecycle-types';
 import type { AuthConfiguration } from './config';
 import { AuthClientError } from './errors';
 import {
@@ -32,6 +33,11 @@ type Prepared = Readonly<{
   projectId: string;
   envelope: string;
   encoder: TextEncoder;
+}>;
+type RequestOwner = Readonly<{
+  signal: AbortSignal;
+  assertCurrent(): void;
+  close(): void;
 }>;
 const unknown: GateOutcome = Object.freeze({ kind: 'unknown' });
 const deadlineMs = 20_000;
@@ -181,6 +187,7 @@ export class ProjectGateTransport implements CanonicalTransport {
   constructor(
     configuration: AuthConfiguration,
     private readonly tokens: ScopedTokenSource,
+    private readonly lifecycle: AdmissionLifecycle,
     private readonly request: UniversalFetch = (url, init) => fetch(url, init),
   ) {
     this.owner = Object.freeze(tokens.scope.capture());
@@ -188,6 +195,7 @@ export class ProjectGateTransport implements CanonicalTransport {
   }
 
   async send(entry: Entry): Promise<GateOutcome> {
+    let owner: RequestOwner | undefined;
     try {
       if (
         entry.state !== 'sending' ||
@@ -201,14 +209,21 @@ export class ProjectGateTransport implements CanonicalTransport {
       // Claim this process-local attempt before token refresh or any other wait.
       // Cross-process replay protection remains the durable outbox's job.
       this.attempted.add(prepared.original.id);
-      const receipt = await this.exchange('commit', prepared);
+      owner = this.observe(prepared.original);
+      const receipt = await this.exchange('commit', prepared, owner);
+      // Keep both observers alive across exchange's terminal return microtask.
+      // An account or foreground transition cannot expose a stale receipt.
+      owner.assertCurrent();
       return receipt ? { kind: 'confirmed', receipt } : unknown;
     } catch {
       return unknown;
+    } finally {
+      owner?.close();
     }
   }
 
   async lookup(entry: Entry): Promise<ExactReceipt | null> {
+    let owner: RequestOwner | undefined;
     try {
       if (
         !['sending', 'unknown'].includes(entry.state) ||
@@ -217,9 +232,15 @@ export class ProjectGateTransport implements CanonicalTransport {
         entry.receipt !== null
       )
         return null;
-      return await this.exchange('receipt', prepare(entry));
+      const prepared = prepare(entry);
+      owner = this.observe(prepared.original);
+      const receipt = await this.exchange('receipt', prepared, owner);
+      owner.assertCurrent();
+      return receipt;
     } catch {
       return null;
+    } finally {
+      owner?.close();
     }
   }
 
@@ -228,77 +249,104 @@ export class ProjectGateTransport implements CanonicalTransport {
     if (
       !this.tokens.scope.isCurrent(this.owner) ||
       original.scope.userId !== this.owner.userId ||
-      original.scope.organizationId !== this.owner.organizationId
+      original.scope.organizationId !== this.owner.organizationId ||
+      !this.lifecycle.isForeground()
     )
       throw new AuthClientError('SESSION_CHANGED');
+  }
+
+  private observe(original: ProjectGateCommandOriginal): RequestOwner {
+    this.requireOwner(original);
+    const controller = new AbortController();
+    let stopScope = () => {};
+    let stopLifecycle = () => {};
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      controller.abort();
+      clearTimeout(timeout);
+      for (const stop of [stopScope, stopLifecycle]) {
+        try {
+          stop();
+        } catch {
+          /* Observer cleanup cannot revive or confirm a request. */
+        }
+      }
+    };
+    try {
+      stopScope = this.tokens.scope.subscribe(() => {
+        if (!this.tokens.scope.isCurrent(this.owner)) controller.abort();
+      });
+      // Any lifecycle transition permanently ends this request, even if the
+      // app resumes before the next await settles or its clock was paused.
+      stopLifecycle = this.lifecycle.subscribe(() => controller.abort());
+      timeout = setTimeout(() => controller.abort(), deadlineMs);
+      const assertCurrent = () => {
+        this.requireOwner(original);
+        if (controller.signal.aborted)
+          throw new AuthClientError('NETWORK_UNAVAILABLE');
+      };
+      assertCurrent();
+      return { signal: controller.signal, assertCurrent, close };
+    } catch (error) {
+      close();
+      throw error;
+    }
   }
 
   private async exchange(
     path: 'commit' | 'receipt',
     prepared: Prepared,
+    owner: RequestOwner,
   ): Promise<ExactReceipt | null> {
-    this.requireOwner(prepared.original);
+    owner.assertCurrent();
     const url = new URL(
       `/api/universal/project-gate/${path}`,
       this.origin!,
     ).toString();
-    const controller = new AbortController();
-    const unsubscribe = this.tokens.scope.subscribe(() => {
-      if (!this.tokens.scope.isCurrent(this.owner)) controller.abort();
+    const token = await untilAborted(
+      this.tokens.getAccessToken(this.owner),
+      owner.signal,
+    );
+    owner.assertCurrent();
+    if (
+      typeof token !== 'string' ||
+      token.length > 8192 ||
+      !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)
+    )
+      return invalid();
+    owner.assertCurrent();
+    const response = await untilAborted(
+      this.request(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: prepared.envelope,
+        credentials: 'omit',
+        cache: 'no-store',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
+        signal: owner.signal,
+      }),
+      owner.signal,
+    );
+    owner.assertCurrent();
+    if (
+      response.status !== 200 ||
+      response.redirected ||
+      (response.url && response.url !== url)
+    )
+      return invalid();
+    const raw = await boundedJsonResponse(response, {
+      maxBytes: PROJECT_GATE_RESPONSE_MAX_BYTES,
+      signal: owner.signal,
     });
-    const timeout = setTimeout(() => controller.abort(), deadlineMs);
-    try {
-      const token = await untilAborted(
-        this.tokens.getAccessToken(this.owner),
-        controller.signal,
-      );
-      this.requireOwner(prepared.original);
-      if (
-        controller.signal.aborted ||
-        typeof token !== 'string' ||
-        token.length > 8192 ||
-        !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)
-      )
-        return invalid();
-      const response = await untilAborted(
-        this.request(url, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-          },
-          body: prepared.envelope,
-          credentials: 'omit',
-          cache: 'no-store',
-          redirect: 'error',
-          referrerPolicy: 'no-referrer',
-          signal: controller.signal,
-        }),
-        controller.signal,
-      );
-      this.requireOwner(prepared.original);
-      if (
-        controller.signal.aborted ||
-        response.status !== 200 ||
-        response.redirected ||
-        (response.url && response.url !== url)
-      )
-        return invalid();
-      const receipt = readReceipt(
-        await boundedJsonResponse(response, {
-          maxBytes: PROJECT_GATE_RESPONSE_MAX_BYTES,
-          signal: controller.signal,
-        }),
-        prepared,
-      );
-      this.requireOwner(prepared.original);
-      if (controller.signal.aborted) return invalid();
-      return receipt;
-    } finally {
-      clearTimeout(timeout);
-      unsubscribe();
-      controller.abort();
-    }
+    owner.assertCurrent();
+    return readReceipt(raw, prepared);
   }
 }
