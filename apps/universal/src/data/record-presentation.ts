@@ -29,6 +29,14 @@ const identifiers: Readonly<Record<string, readonly string[]>> = {
   invoices: ['invoice_number', 'document_number', 'number'],
   finance: ['invoice_number', 'document_number', 'number'],
   expenses: ['expense_number', 'bill_number', 'document_number', 'number'],
+  payments: ['payment_number', 'receipt_number', 'document_number', 'number'],
+  subcontractor_work_orders: ['work_order_number', 'document_number', 'number'],
+  project_inspections: ['inspection_number', 'title', 'code'],
+  project_snags: ['snag_number', 'title', 'code'],
+  handover_records: ['handover_number', 'title', 'code'],
+  material_issue_requests: ['request_number', 'title', 'code'],
+  inventory_lots: ['lot_number', 'batch_number', 'code'],
+  orders: ['order_number', 'document_number', 'number'],
 };
 
 export function recordTitle(
@@ -108,6 +116,125 @@ export function registerPresentation(
         first(data, ['employee_code', 'code']),
         first(data, ['role', 'designation']),
         text(data.department),
+      ]);
+      break;
+    case 'salaries':
+      subtitle = join([
+        first(data, ['employee_code', 'code']),
+        first(data, ['period', 'month', 'pay_period']),
+        text(data.department),
+      ]);
+      break;
+    case 'customers':
+      subtitle = join([
+        text(data.phone),
+        text(data.email),
+        first(data, ['customer_type', 'customerType']),
+      ]);
+      break;
+    case 'payments':
+      subtitle = join([
+        first(data, ['partyName', 'customer_name', 'vendor_name']),
+        first(data, ['payment_method', 'mode', 'method']),
+        first(data, ['payment_date', 'document_date', 'date']),
+      ]);
+      break;
+    case 'boq':
+      subtitle = join([
+        first(data, ['code', 'document_number']),
+        first(data, ['project_name', 'projectName']),
+        text(data.currency),
+      ]);
+      break;
+    case 'cutlist':
+      subtitle = join([
+        first(data, ['code', 'project_name', 'projectName']),
+        text(data.material),
+        text(data.board_thickness),
+      ]);
+      break;
+    case 'subcontractor_work_orders':
+    case 'work_measurements':
+      subtitle = join([
+        first(data, ['vendor_name', 'contractor_name', 'partyName']),
+        first(data, ['trade', 'scope', 'work_type']),
+        first(data, ['measurement_date', 'order_date', 'date']),
+      ]);
+      break;
+    case 'project_inspections':
+    case 'handover_records':
+      subtitle = join([
+        first(data, ['project_name', 'projectName']),
+        first(data, ['location', 'area', 'zone']),
+        first(data, ['inspection_date', 'handover_date', 'scheduled_date']),
+      ]);
+      break;
+    case 'project_snags':
+      subtitle = join([
+        first(data, ['location', 'area', 'zone']),
+        first(data, ['severity', 'priority']),
+        first(data, ['due_date', 'target_date']),
+      ]);
+      break;
+    case 'material_issue_requests':
+      subtitle = join([
+        first(data, ['project_name', 'projectName']),
+        first(data, ['location', 'area', 'site_name']),
+        first(data, ['required_date', 'request_date', 'date']),
+      ]);
+      break;
+    case 'inventory_transactions':
+    case 'inventory_movements':
+    case 'inventory_counts':
+      subtitle = join([
+        first(data, ['transaction_type', 'movement_type', 'count_type']),
+        first(data, ['sku', 'item_code', 'material_code']),
+        first(data, [
+          'transaction_date',
+          'movement_date',
+          'count_date',
+          'date',
+        ]),
+      ]);
+      break;
+    case 'inventory_lots':
+      subtitle = join([
+        first(data, ['sku', 'item_code', 'material_code']),
+        first(data, ['location_name', 'warehouse']),
+      ]);
+      break;
+    case 'execution_plans':
+    case 'work_packages':
+    case 'project_milestones':
+    case 'project_tasks':
+      subtitle = join([
+        first(data, ['code', 'package_code']),
+        first(data, ['phase', 'stage', 'stageName']),
+        first(data, ['due_date', 'target_date']),
+      ]);
+      break;
+    case 'marketplace':
+    case 'orders':
+      subtitle = join([
+        first(data, ['vendor_name', 'supplier_name', 'partyName']),
+        text(data.category),
+        first(data, ['order_date', 'date']),
+      ]);
+      break;
+    case 'packages':
+    case 'rates':
+    case 'ratecard':
+      subtitle = join([
+        text(data.code),
+        text(data.category),
+        first(data, ['unit', 'uom']),
+      ]);
+      break;
+    case 'whatsapp':
+      subtitle = join([
+        text(data.phone),
+        text(data.channel),
+        first(data, ['stageName', 'assignedName']),
       ]);
       break;
     default:
