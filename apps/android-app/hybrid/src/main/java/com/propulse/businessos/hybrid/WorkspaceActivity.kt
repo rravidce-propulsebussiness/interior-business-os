@@ -65,11 +65,6 @@ class WorkspaceActivity : ComponentActivity() {
         list.addView(box,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(9) })
     }
     private fun full(path:String) {
-        if (NativeDashboardActivity.available(this) && QuotationRuntime.key(this) != null &&
-            ChatFiles.scope(this).isNotEmpty() && NativeDashboardPolicy.module(path) != null) {
-            startActivity(Intent(this, NativeDashboardActivity::class.java).putExtra("nativePath", path))
-            return
-        }
         if(!Regex("/dashboard(/[a-zA-Z0-9_-]+)*(\\?tab=automations)?").matches(path))return
         nextPage.set(path)
         startActivity(Intent(this,MainActivity::class.java))
@@ -126,16 +121,6 @@ class WorkspaceActivity : ComponentActivity() {
         tabs=LinearLayout(this).apply {setBackgroundColor(Color.WHITE)}
         root.addView(tabs)
         setContentView(root)
-        if (NativeDashboardActivity.available(this)) {
-            top.addView(android.widget.Button(this).apply {
-                text = "Native"
-                setOnClickListener { startActivity(Intent(this@WorkspaceActivity, NativeDashboardActivity::class.java)) }
-            }, 0)
-            if (state == null && startPath == null && ChatFiles.scope(this).isNotEmpty() &&
-                QuotationRuntime.key(this) != null) {
-                startActivity(Intent(this, NativeDashboardActivity::class.java))
-            }
-        }
         onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){
             override fun handleOnBackPressed() { if(section.isEmpty())finish() else show("") }
         })
@@ -195,8 +180,7 @@ class WorkspaceActivity : ComponentActivity() {
             val saved=getSharedPreferences("workspace_resume",MODE_PRIVATE).getString("connection",null)
             val line=lines?.let { rows->(0 until rows.length()).map{rows.getJSONObject(it).getString("connection")}.firstOrNull{it==saved||rows.length()==1} }
             if(line!=null){
-                startActivity(Intent(this,NativeChatsActivity::class.java).putExtra("connection",line))
-                return
+                WhatsAppRoute.open(this,line)?.let { startActivity(it); return }
             }
         }
         show(name)
@@ -328,7 +312,7 @@ class WorkspaceActivity : ComponentActivity() {
             val links = listOf(module) + (0 until children.length()).map { children.getJSONObject(it) }
             for (link in links.distinctBy { it.optString("href") }) {
                 val href = link.optString("href")
-                if (NativeDashboardPolicy.module(href) != null) {
+                if (ModuleRuntime.module(android.net.Uri.parse(href), true) != null) {
                     card("Open " + link.optString("label"), "On this phone") { full(href) }
                 }
             }
@@ -357,7 +341,7 @@ class WorkspaceActivity : ComponentActivity() {
                 val row=items.getJSONObject(i)
                 if(row.has("connection"))card(row.optString("title"),"Open chats"){
                     getSharedPreferences("workspace_resume",MODE_PRIVATE).edit().putString("connection",row.getString("connection")).apply()
-                    startActivity(Intent(this,NativeChatsActivity::class.java).putExtra("connection",row.getString("connection")))
+                    WhatsAppRoute.open(this,row.getString("connection"))?.let { startActivity(it) }
                 } else if(row.has("edit")){
                     val edit=row.getJSONObject("edit")
                     val hint=when {
