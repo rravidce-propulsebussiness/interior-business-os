@@ -185,6 +185,10 @@ jobs:
       - name: Verify installed stable platform and native tool metadata
         run: python3 v3/scripts/verify-android-sdk.py
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Retain this development branch's resolved dependencies between pushes.
+          # Pull requests and other refs may restore caches but cannot save them.
+          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/business-os-v3' }}
       - name: Generate only the isolated Android development project
         run: |
           node --test v3/scripts/preview-release-gate.test.mjs
