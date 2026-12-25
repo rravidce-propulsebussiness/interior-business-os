@@ -23,7 +23,18 @@ type Outcome = Exclude<DeliveryOutcome, { kind: 'proven-uncommitted' }>;
 type Prepared = Readonly<{
   original: UniversalLeadEditOriginal;
   envelope: string;
+  entry: Entry;
 }>;
+export type LeadEditRequestAuthority = Readonly<{
+  assertCurrent(): void;
+  subscribeRetirement(listener: () => void): () => void;
+}>;
+/** The verified command controller supplies an exact command/recovery handle.
+ * Resolve once per request; a later renewal must never rescue that request. */
+export type LeadEditRequestAuthorityResolver = (
+  entry: Entry,
+  action: 'commit' | 'receipt',
+) => LeadEditRequestAuthority;
 type RequestOwner = Readonly<{
   signal: AbortSignal;
   assertCurrent(): void;
@@ -53,7 +64,17 @@ function prepare(entry: Entry): Prepared {
     UNIVERSAL_LEAD_EDIT_REQUEST_MAX_BYTES
   )
     throw new AuthClientError('INVALID_RESPONSE');
-  return { original, envelope };
+  return {
+    original,
+    envelope,
+    entry: Object.freeze({
+      ...original,
+      state: entry.state,
+      attempts: entry.attempts,
+      nextAttemptAt: entry.nextAttemptAt,
+      receipt: entry.receipt,
+    }),
+  };
 }
 
 function exactReceipt(raw: unknown, prepared: Prepared): ExactReceipt | null {
@@ -84,18 +105,22 @@ export class LeadEditTransport implements CanonicalTransport {
   private readonly tokens: ScopedTokenSource;
   private readonly lifecycle: AdmissionLifecycle;
   private readonly request: UniversalFetch;
+  private readonly resolveAuthority:
+    LeadEditRequestAuthorityResolver | undefined;
 
   constructor(
     configuration: AuthConfiguration,
     tokens: ScopedTokenSource,
     lifecycle: AdmissionLifecycle,
     request: UniversalFetch = (url, init) => fetch(url, init),
+    resolveAuthority?: LeadEditRequestAuthorityResolver,
   ) {
     this.owner = Object.freeze(tokens.scope.capture());
     this.origin = configuration.enabled ? configuration.config.apiOrigin : null;
     this.tokens = tokens;
     this.lifecycle = lifecycle;
     this.request = request;
+    this.resolveAuthority = resolveAuthority;
   }
   async send(entry: Entry): Promise<Outcome> {
     let owner: RequestOwner | undefined;
@@ -110,7 +135,7 @@ export class LeadEditTransport implements CanonicalTransport {
       this.requireOwner(prepared.original);
       if (this.attempted.has(prepared.original.id)) return unknown;
       this.attempted.add(prepared.original.id);
-      owner = this.observe(prepared.original);
+      owner = this.observe(prepared, 'commit');
       const receipt = await this.exchange('commit', prepared, owner);
       // Keep retirement observation alive across exchange's return microtask.
       // A background/resume or account change there still leaves uncertainty.
@@ -133,7 +158,7 @@ export class LeadEditTransport implements CanonicalTransport {
       )
         return null;
       const prepared = prepare(entry);
-      owner = this.observe(prepared.original);
+      owner = this.observe(prepared, 'receipt');
       const receipt = await this.exchange('receipt', prepared, owner);
       owner.assertCurrent();
       return receipt;
@@ -153,28 +178,71 @@ export class LeadEditTransport implements CanonicalTransport {
     )
       throw new AuthClientError('SESSION_CHANGED');
   }
-  private observe(original: UniversalLeadEditOriginal): RequestOwner {
+  private observe(
+    prepared: Prepared,
+    action: 'commit' | 'receipt',
+  ): RequestOwner {
+    const original = prepared.original;
     this.requireOwner(original);
     const controller = new AbortController();
-    const stopScope = this.tokens.scope.subscribe(() => {
-      if (!this.tokens.scope.isCurrent(this.owner)) controller.abort();
-    });
-    const stopLifecycle = this.lifecycle.subscribe(() => controller.abort());
-    const timer = setTimeout(() => controller.abort(), 20_000);
-    return {
-      signal: controller.signal,
-      assertCurrent: () => {
+    let stopScope = () => {};
+    let stopLifecycle = () => {};
+    let stopAuthority = () => {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      controller.abort();
+      clearTimeout(timer);
+      for (const stop of [stopScope, stopLifecycle, stopAuthority]) {
+        try {
+          stop();
+        } catch {
+          /* A failed observer cleanup cannot revive or confirm a request. */
+        }
+      }
+    };
+    try {
+      let assertAuthority: (() => void) | undefined;
+      let subscribeAuthority:
+        LeadEditRequestAuthority['subscribeRetirement'] | undefined;
+      if (this.resolveAuthority !== undefined) {
+        const authority = this.resolveAuthority(prepared.entry, action);
+        if (
+          typeof authority?.assertCurrent !== 'function' ||
+          typeof authority.subscribeRetirement !== 'function'
+        )
+          throw new AuthClientError('SESSION_CHANGED');
+        // Capture methods as well as the handle: replacing a resolver result's
+        // properties while token/body work awaits cannot substitute authority.
+        assertAuthority = authority.assertCurrent.bind(authority);
+        subscribeAuthority = authority.subscribeRetirement.bind(authority);
+        assertAuthority();
+      }
+      stopScope = this.tokens.scope.subscribe(() => {
+        if (!this.tokens.scope.isCurrent(this.owner)) controller.abort();
+      });
+      stopLifecycle = this.lifecycle.subscribe(() => controller.abort());
+      if (subscribeAuthority) {
+        const stop = subscribeAuthority(() => controller.abort());
+        if (typeof stop !== 'function')
+          throw new AuthClientError('SESSION_CHANGED');
+        stopAuthority = stop;
+      }
+      timer = setTimeout(() => controller.abort(), 20_000);
+      const assertCurrent = () => {
         this.requireOwner(original);
+        assertAuthority?.();
         if (controller.signal.aborted)
           throw new AuthClientError('NETWORK_UNAVAILABLE');
-      },
-      close: () => {
-        clearTimeout(timer);
-        stopScope();
-        stopLifecycle();
-        controller.abort();
-      },
-    };
+      };
+      assertCurrent();
+      return { signal: controller.signal, assertCurrent, close };
+    } catch (error) {
+      close();
+      throw error;
+    }
   }
   private async exchange(
     path: 'commit' | 'receipt',
@@ -197,6 +265,7 @@ export class LeadEditTransport implements CanonicalTransport {
       !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)
     )
       throw new AuthClientError('AUTHENTICATION_FAILED');
+    owner.assertCurrent();
     const response = await untilAborted(
       this.request(url, {
         method: 'POST',

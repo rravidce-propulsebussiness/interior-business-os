@@ -417,16 +417,9 @@ export class WorkspaceSession {
           !previous?.admission ||
           !previous.readOnlyProjection ||
           previous.everAdmittedEditing ||
-          // The pre-edit store has no overlay. The following storage stage
-          // supplies this intrinsic monotonic getter before exposing any edit
-          // admission; no caller can undo it by forgetting the session note.
-          ![undefined, false].includes(
-            (
-              previous.store as ScopedWorkspaceStore & {
-                readonly hasEverAdmittedEdit?: boolean;
-              }
-            ).hasEverAdmittedEdit,
-          )
+          // The intrinsic core history is mandatory. A missing signal cannot
+          // classify a possibly edited store as a disposable read-only cache.
+          previous.store.hasEverAdmittedEdit !== false
         )
           throw error;
         // This owner has never admitted editor work. Retire the whole read
@@ -559,6 +552,43 @@ export class WorkspaceSession {
     return owner?.synchronizer
       ? this.refreshOwner(owner, true)
       : Promise.resolve('revoked');
+  };
+  /** Imperative composition boundary only. Runtime authority is never added
+   * to snapshots or serialized. Callers must keep using the returned live
+   * handle's guards; obtaining it grants no draft or command capability. */
+  getStagingReadAdmission = (
+    store: ScopedWorkspaceStore,
+  ): LeadReadV2Admission => {
+    const owner = this.owner;
+    const admission = owner?.admission;
+    const unavailable = () =>
+      new Error('Current staging lead access is not available');
+    if (
+      !owner ||
+      !admission ||
+      !this.isCurrentScope(store) ||
+      this.owner !== owner ||
+      owner.store !== store ||
+      this.state.kind !== 'staging' ||
+      this.state.store !== store
+    )
+      throw unavailable();
+    try {
+      admission.assertInstalled(store);
+      // Liveness checks can synchronously retire an expired owner and notify
+      // subscribers. Recheck the captured identities after that boundary.
+      if (
+        !this.isCurrentScope(store) ||
+        this.owner !== owner ||
+        owner.admission !== admission ||
+        this.state.kind !== 'staging' ||
+        this.state.store !== store
+      )
+        throw unavailable();
+      return admission;
+    } catch {
+      throw unavailable();
+    }
   };
   /** Later editor integration must call this before accepting any editing
    * authority/work into this owner. It is deliberately sticky through expiry. */

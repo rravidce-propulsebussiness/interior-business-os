@@ -3,7 +3,11 @@ import { UNIVERSAL_LEAD_EDIT_RESPONSE_MAX_BYTES } from '@business-os/core/univer
 import { claim, holdUnknown, newEntry, type Entry } from '../data/outbox';
 import type { AdmissionLifecycle } from './admission-lifecycle-types';
 import type { AuthConfiguration } from './config';
-import { LeadEditTransport } from './lead-edit-transport';
+import {
+  LeadEditTransport,
+  type LeadEditRequestAuthority,
+  type LeadEditRequestAuthorityResolver,
+} from './lead-edit-transport';
 import type { UniversalFetch } from './scoped-api';
 import { SessionEpoch } from './session-epoch';
 
@@ -78,7 +82,10 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-function fixture(config: AuthConfiguration = configuration) {
+function fixture(
+  config: AuthConfiguration = configuration,
+  resolveAuthority?: LeadEditRequestAuthorityResolver,
+) {
   const scope = new SessionEpoch();
   scope.set(userId, organizationId);
   let foreground = true;
@@ -101,6 +108,7 @@ function fixture(config: AuthConfiguration = configuration) {
     { scope, getAccessToken },
     lifecycle,
     request,
+    resolveAuthority,
   );
   return {
     scope,
@@ -116,6 +124,269 @@ function fixture(config: AuthConfiguration = configuration) {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe('captured edit authority throughout one request', () => {
+  function grant() {
+    let current = true;
+    const listeners = new Set<() => void>();
+    const stopped = vi.fn();
+    const authority: LeadEditRequestAuthority = {
+      assertCurrent: vi.fn(() => {
+        if (!current) throw new Error('Captured edit grant ended');
+      }),
+      subscribeRetirement: vi.fn((listener) => {
+        listeners.add(listener);
+        return () => {
+          stopped();
+          listeners.delete(listener);
+        };
+      }),
+    };
+    return {
+      authority,
+      listeners,
+      stopped,
+      setCurrent(value: boolean, notify = true) {
+        current = value;
+        if (notify) for (const listener of [...listeners]) listener();
+      },
+    };
+  }
+  const unresolvedResult = (method: 'send' | 'lookup') =>
+    method === 'send' ? { kind: 'unknown' } : null;
+
+  it.each(['send', 'lookup'] as const)(
+    'resolves once for %s with a frozen exact entry and releases the observer after return',
+    async (method) => {
+      const live = grant();
+      const resolve = vi.fn<LeadEditRequestAuthorityResolver>(
+        () => live.authority,
+      );
+      const f = fixture(configuration, resolve);
+      const token = deferred<string>();
+      f.getAccessToken.mockReturnValueOnce(token.promise);
+      const entry = claimed();
+      const original = structuredClone(entry);
+      const pending = f.transport[method](entry);
+      expect(resolve).toHaveBeenCalledOnce();
+      const [captured, action] = resolve.mock.calls[0]!;
+      expect(captured).toEqual(original);
+      expect(captured).not.toBe(entry);
+      expect(Object.isFrozen(captured)).toBe(true);
+      expect(Object.isFrozen(captured.scope)).toBe(true);
+      expect(action).toBe(method === 'send' ? 'commit' : 'receipt');
+      Object.assign(entry, { body: entry.body + ' ' });
+      token.resolve('fixture.access.token');
+      const result = await pending;
+      if (method === 'send')
+        expect(result).toMatchObject({ kind: 'confirmed' });
+      else expect(result).toMatchObject({ body: original.body });
+      expect(
+        JSON.parse(String(f.request.mock.calls[0]![1].body)).original.body,
+      ).toBe(original.body);
+      expect(resolve).toHaveBeenCalledOnce();
+      expect(live.authority.assertCurrent).toHaveBeenCalled();
+      expect(live.stopped).toHaveBeenCalledOnce();
+      expect(live.listeners.size).toBe(0);
+    },
+  );
+
+  it.each(['send', 'lookup'] as const)(
+    'settles a pending %s token on edit retirement without dispatching or reviving after restoration',
+    async (method) => {
+      const live = grant();
+      const resolve = vi.fn<LeadEditRequestAuthorityResolver>(
+        () => live.authority,
+      );
+      const f = fixture(configuration, resolve);
+      const token = deferred<string>();
+      f.getAccessToken.mockReturnValueOnce(token.promise);
+      const pending = f.transport[method](claimed());
+      expect(f.getAccessToken).toHaveBeenCalledOnce();
+      live.setCurrent(false);
+      live.setCurrent(true, false);
+      expect(await pending).toEqual(unresolvedResult(method));
+      token.resolve('fixture.access.token');
+      await Promise.resolve();
+      expect(f.request).not.toHaveBeenCalled();
+      expect(live.listeners.size).toBe(0);
+      if (method === 'send') {
+        expect(await f.transport.send(claimed())).toEqual({ kind: 'unknown' });
+        expect(resolve).toHaveBeenCalledOnce();
+      }
+    },
+  );
+
+  it.each(['send', 'lookup'] as const)(
+    'rechecks a silently expired %s guard after token resolution before HTTP',
+    async (method) => {
+      const live = grant();
+      const f = fixture(configuration, () => live.authority);
+      const token = deferred<string>();
+      f.getAccessToken.mockReturnValueOnce(token.promise);
+      const pending = f.transport[method](claimed());
+      live.setCurrent(false, false);
+      token.resolve('fixture.access.token');
+      expect(await pending).toEqual(unresolvedResult(method));
+      expect(f.request).not.toHaveBeenCalled();
+      expect(live.stopped).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(['send', 'lookup'] as const)(
+    'aborts %s body reading when the captured edit handle retires',
+    async (method) => {
+      const live = grant();
+      const f = fixture(configuration, () => live.authority);
+      const reading = deferred<void>();
+      const body = deferred<string>();
+      const response = Response.json(confirmation());
+      Object.defineProperty(response, 'body', { value: null });
+      vi.spyOn(response, 'text').mockImplementation(() => {
+        reading.resolve();
+        return body.promise;
+      });
+      f.request.mockResolvedValueOnce(response);
+      const pending = f.transport[method](claimed());
+      await reading.promise;
+      live.setCurrent(false);
+      expect(await pending).toEqual(unresolvedResult(method));
+      expect(f.request.mock.calls[0]![1].signal?.aborted).toBe(true);
+      body.resolve(JSON.stringify(confirmation()));
+      await Promise.resolve();
+      expect(f.request).toHaveBeenCalledOnce();
+      expect(live.listeners.size).toBe(0);
+    },
+  );
+
+  it.each(['send', 'lookup'] as const)(
+    'keeps %s under edit authority through the terminal return microtask',
+    async (method) => {
+      const live = grant();
+      const f = fixture(configuration, () => live.authority);
+      const response = Response.json(confirmation());
+      Object.defineProperty(response, 'body', { value: null });
+      let retired = false;
+      const schedule = (remaining: number) =>
+        queueMicrotask(() => {
+          if (remaining > 0) schedule(remaining - 1);
+          else {
+            retired = true;
+            live.setCurrent(false);
+            live.setCurrent(true, false);
+          }
+        });
+      vi.spyOn(response, 'text').mockImplementation(() => {
+        schedule(3);
+        return Promise.resolve(JSON.stringify(confirmation()));
+      });
+      f.request.mockResolvedValueOnce(response);
+      expect(await f.transport[method](claimed())).toEqual(
+        unresolvedResult(method),
+      );
+      expect(retired).toBe(true);
+      expect(live.stopped).toHaveBeenCalledOnce();
+      expect(live.listeners.size).toBe(0);
+    },
+  );
+
+  it.each(['send', 'lookup'] as const)(
+    'does not replace a captured %s handle or its check when the resolver changes',
+    async (method) => {
+      const old = grant();
+      const replacement = grant();
+      const resolve = vi.fn<LeadEditRequestAuthorityResolver>(
+        () => old.authority,
+      );
+      const f = fixture(configuration, resolve);
+      const token = deferred<string>();
+      f.getAccessToken.mockReturnValueOnce(token.promise);
+      const pending = f.transport[method](claimed());
+      resolve.mockImplementation(() => replacement.authority);
+      old.setCurrent(false, false);
+      Object.assign(old.authority, {
+        assertCurrent: replacement.authority.assertCurrent,
+      });
+      token.resolve('fixture.access.token');
+      expect(await pending).toEqual(unresolvedResult(method));
+      expect(resolve).toHaveBeenCalledOnce();
+      expect(replacement.authority.assertCurrent).not.toHaveBeenCalled();
+      expect(f.request).not.toHaveBeenCalled();
+      expect(old.listeners.size).toBe(0);
+    },
+  );
+
+  it.each([
+    'missing',
+    'wrong-scope',
+    'missing-subscription',
+    'invalid-unsubscribe',
+  ])(
+    'fails closed on a %s resolver handle before requesting a token',
+    async (kind) => {
+      const live = grant();
+      const resolve: LeadEditRequestAuthorityResolver = () => {
+        if (kind === 'missing')
+          return undefined as unknown as LeadEditRequestAuthority;
+        if (kind === 'wrong-scope')
+          return {
+            ...live.authority,
+            assertCurrent() {
+              throw new Error('Wrong lead or parent');
+            },
+          };
+        if (kind === 'missing-subscription')
+          return {
+            assertCurrent: live.authority.assertCurrent,
+          } as LeadEditRequestAuthority;
+        return {
+          ...live.authority,
+          subscribeRetirement: () => undefined as unknown as () => void,
+        };
+      };
+      const f = fixture(configuration, resolve);
+      expect(await f.transport.send(claimed())).toEqual({ kind: 'unknown' });
+      expect(await f.transport.lookup(claimed())).toBeNull();
+      expect(f.getAccessToken).not.toHaveBeenCalled();
+      expect(f.request).not.toHaveBeenCalled();
+    },
+  );
+
+  it('cleans up immediate retirement and never treats it as an unguarded request', async () => {
+    const stop = vi.fn();
+    const resolve: LeadEditRequestAuthorityResolver = () => ({
+      assertCurrent() {},
+      subscribeRetirement(listener) {
+        listener();
+        return stop;
+      },
+    });
+    const f = fixture(configuration, resolve);
+    expect(await f.transport.send(claimed())).toEqual({ kind: 'unknown' });
+    expect(f.getAccessToken).not.toHaveBeenCalled();
+    expect(f.request).not.toHaveBeenCalled();
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('does not resolve edit authority for an undispatched or unsupported entry', async () => {
+    const resolve = vi.fn<LeadEditRequestAuthorityResolver>(
+      () => grant().authority,
+    );
+    const f = fixture(configuration, resolve);
+    expect(
+      await f.transport.send({ ...claimed(), state: 'queued', attempts: 0 }),
+    ).toEqual({ kind: 'unknown' });
+    expect(
+      await f.transport.lookup({
+        ...claimed(),
+        state: 'cancelled',
+        attempts: 0,
+      }),
+    ).toBeNull();
+    expect(resolve).not.toHaveBeenCalled();
+    expect(f.request).not.toHaveBeenCalled();
+  });
 });
 
 describe('exact retained lead edit transport', () => {

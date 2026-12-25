@@ -4,6 +4,7 @@ import type {
   WorkspaceAuthority,
   WorkspaceAuthorization,
   WorkspaceTarget,
+  WorkspaceLeadDraftMetadata,
 } from './workspace-authority.ts';
 export type {
   WorkspaceAuthority,
@@ -11,6 +12,7 @@ export type {
   WorkspaceAction,
   WorkspaceGrantScope,
   WorkspaceTarget,
+  WorkspaceLeadDraftMetadata,
 } from './workspace-authority.ts';
 
 export type JsonValue =
@@ -63,7 +65,8 @@ export type WorkspaceDraft = Readonly<{
 }>;
 export type WorkspaceDraftState = Readonly<{
   draft: WorkspaceDraft | null;
-  // A deleted draft retains its revision. null means this identity has never existed.
+  // A deleted authorized draft retains its revision. null also hides an
+  // inaccessible saved identity; it never authorizes replacing that identity.
   revision: number | null;
 }>;
 export type WorkspaceChange = Readonly<{
@@ -91,9 +94,31 @@ export interface WorkspaceDraftEditor {
   // Stops new edits. Already accepted edits still drain unless the workspace retires.
   close(): void;
 }
+// Trusted runtime port only. The adapter must bind a fresh, live command
+// admission to the exact read parent; saved metadata never supplies this guard.
+export type WorkspaceLeadDraftAdmission = Readonly<{
+  readOptions: WorkspaceOptions;
+  leadId: string;
+  branchId: string | null;
+  metadata: WorkspaceLeadDraftMetadata;
+  assertCurrent(): void;
+  subscribeRetirement(listener: () => void): () => void;
+}>;
+export type WorkspaceDraftAdmissionHandle = Readonly<{
+  leadId: string;
+  metadata: WorkspaceLeadDraftMetadata;
+  assertCurrent(): void;
+  close(): void;
+}>;
 export interface ScopedWorkspaceStore extends ProjectionStore {
   readonly scope: Scope;
   readonly mode: WorkspaceAccess['kind'];
+  // Intrinsic, monotonic classification. Expired edit permission cannot turn
+  // an owner with accepted editor work back into a disposable read-only cache.
+  readonly hasEverAdmittedEdit: boolean;
+  admitLeadDraft(
+    admission: WorkspaceLeadDraftAdmission,
+  ): WorkspaceDraftAdmissionHandle;
   // UI affordance only. Unknown actions deny verified access; omitted target is module preflight.
   // Actual reads/writes independently recheck stored resource scope and current authority.
   can(

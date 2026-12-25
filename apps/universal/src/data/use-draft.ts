@@ -11,6 +11,7 @@ import type {
   ScopedWorkspaceStore,
   WorkspaceData,
   WorkspaceDraftEditor,
+  WorkspaceDraftAdmissionHandle,
 } from './workspace-types';
 
 type Status = 'loading' | 'saved' | 'saving' | 'error';
@@ -25,6 +26,19 @@ type Recovery = {
 // A failed storage write cannot be durably backed up to the failed storage. Keep the raw input in
 // this scope's memory so returning to the form can recover it. It is never copied to another scope.
 const recoveries = new WeakMap<ScopedWorkspaceStore, Map<string, Recovery>>();
+const admissionIdentities = new WeakMap<
+  WorkspaceDraftAdmissionHandle,
+  number
+>();
+let admissionSequence = 0;
+function admissionIdentity(admission: WorkspaceDraftAdmissionHandle): number {
+  let identity = admissionIdentities.get(admission);
+  if (identity === undefined) {
+    identity = ++admissionSequence;
+    admissionIdentities.set(admission, identity);
+  }
+  return identity;
+}
 function recoveryMap(store: ScopedWorkspaceStore): Map<string, Recovery> {
   let entries = recoveries.get(store);
   if (!entries) {
@@ -44,7 +58,12 @@ function saveError(error: unknown): { error: string; conflict: boolean } {
   };
 }
 
-export function useDraft(module: string, id: string, defaults: WorkspaceData) {
+export function useDraft(
+  module: string,
+  id: string,
+  defaults: WorkspaceData,
+  admission?: WorkspaceDraftAdmissionHandle,
+) {
   const { store, switching, isCurrentScope } = useWorkspace();
   const templateJson = JSON.stringify(defaults);
   const template = useMemo(
@@ -52,8 +71,8 @@ export function useDraft(module: string, id: string, defaults: WorkspaceData) {
     [templateJson],
   );
   const identity = useMemo(
-    () => ({ store, module, id, template }),
-    [store, module, id, template],
+    () => ({ store, module, id, template, admission }),
+    [store, module, id, template, admission],
   );
   type Identity = typeof identity;
   type Working = {
@@ -74,7 +93,24 @@ export function useDraft(module: string, id: string, defaults: WorkspaceData) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const committed = useRef<Identity | null>(null);
   const working = useRef<Working | null>(null);
-  const key = JSON.stringify([module, id]);
+  const key = JSON.stringify([
+    module,
+    id,
+    admission ? admissionIdentity(admission) : null,
+  ]);
+  const initialData = useCallback(
+    (saved: WorkspaceData | undefined): WorkspaceData => ({
+      ...identity.template,
+      ...(identity.admission
+        ? Object.fromEntries(
+            Object.keys(identity.template)
+              .filter((field) => saved?.[field] !== undefined)
+              .map((field) => [field, saved![field]!]),
+          )
+        : (saved ?? {})),
+    }),
+    [identity],
+  );
 
   useLayoutEffect(() => {
     committed.current = identity;
@@ -103,7 +139,10 @@ export function useDraft(module: string, id: string, defaults: WorkspaceData) {
     const owner = identity.store;
     void (async () => {
       // An async boundary also makes this loading path safe for commit-phase subscriptions.
-      const recovery = await Promise.resolve(recoveryMap(owner).get(key));
+      const recovery = await Promise.resolve().then(() => {
+        identity.admission?.assertCurrent();
+        return recoveryMap(owner).get(key);
+      });
       const [state, record] = recovery
         ? [null, null]
         : await Promise.all([
@@ -112,10 +151,9 @@ export function useDraft(module: string, id: string, defaults: WorkspaceData) {
           ]);
       if (!active || committed.current !== identity || !isCurrentScope(owner))
         return;
-      const data = recovery?.data ?? {
-        ...identity.template,
-        ...(state?.draft?.data ?? record?.data ?? {}),
-      };
+      identity.admission?.assertCurrent();
+      const data =
+        recovery?.data ?? initialData(state?.draft?.data ?? record?.data);
       const editor =
         recovery?.editor ??
         owner.createDraftEditor(
@@ -155,7 +193,7 @@ export function useDraft(module: string, id: string, defaults: WorkspaceData) {
     return () => {
       active = false;
     };
-  }, [identity, key, isCurrentScope]);
+  }, [identity, key, isCurrentScope, initialData]);
 
   const persist = useCallback(
     (next: WorkspaceData) => {
@@ -275,6 +313,7 @@ export function useDraft(module: string, id: string, defaults: WorkspaceData) {
       });
     };
     try {
+      identity.admission?.assertCurrent();
       const recovery = recoveryMap(owner).get(key);
       await recovery?.settled;
       const [state, record] = await Promise.all([
@@ -285,6 +324,7 @@ export function useDraft(module: string, id: string, defaults: WorkspaceData) {
         restore();
         return;
       }
+      identity.admission?.assertCurrent();
       // Explicit reload discards this editor's failure barrier only after a saved value was read.
       await current.editor?.discard();
       // Once the user-authorized discard completes, finish this read-only state replacement even
@@ -292,10 +332,7 @@ export function useDraft(module: string, id: string, defaults: WorkspaceData) {
       if (!sameView() || !owner.isActive()) return;
       if (recoveryMap(owner).get(key) === recovery)
         recoveryMap(owner).delete(key);
-      const data = {
-        ...identity.template,
-        ...(state?.draft?.data ?? record?.data ?? {}),
-      };
+      const data = initialData(state?.draft?.data ?? record?.data);
       const editor = owner.createDraftEditor(
         identity.module,
         identity.id,
@@ -313,6 +350,69 @@ export function useDraft(module: string, id: string, defaults: WorkspaceData) {
     } catch (error) {
       restore(error);
     }
+  }, [identity, key, isCurrentScope, initialData]);
+  const discardUnsaved = useCallback(async () => {
+    const owner = identity.store;
+    const current = working.current;
+    if (
+      !owner ||
+      committed.current !== identity ||
+      current?.identity !== identity ||
+      !isCurrentScope(owner)
+    )
+      return;
+    const attempt = current.attempt + 1;
+    working.current = { ...current, attempt, ready: false };
+    const recovery = recoveryMap(owner).get(key);
+    const editor = current.editor ?? recovery?.editor;
+    try {
+      if (recovery?.editor === editor) await recovery?.settled;
+      // Explicit local cleanup only: an expired edit grant may not read or save,
+      // but the user can discard this editor's isolated unsaved-memory barrier.
+      // After an expired remount, recovery.editor is the only retained owner.
+      // The core discard leaves persisted drafts and command originals intact.
+      await editor?.discard();
+      if (
+        committed.current !== identity ||
+        working.current?.attempt !== attempt ||
+        !isCurrentScope(owner)
+      )
+        return;
+      if (
+        recoveryMap(owner).get(key) === recovery &&
+        recovery?.editor === editor
+      )
+        recoveryMap(owner).delete(key);
+      working.current = {
+        identity,
+        data: identity.template,
+        ready: false,
+        attempt,
+        editor: null,
+      };
+      setSnapshot({
+        identity,
+        data: identity.template,
+        ready: false,
+        status: 'saved',
+        error: null,
+        conflict: false,
+      });
+    } catch (error) {
+      if (
+        committed.current === identity &&
+        working.current?.attempt === attempt
+      ) {
+        working.current = { ...current, attempt };
+        setSnapshot({
+          identity,
+          data: current.data,
+          ready: current.ready,
+          status: 'error',
+          ...saveError(error),
+        });
+      }
+    }
   }, [identity, key, isCurrentScope]);
   const retry = useCallback(() => {
     const current = working.current;
@@ -321,15 +421,38 @@ export function useDraft(module: string, id: string, defaults: WorkspaceData) {
     else void reloadSaved();
   }, [identity, persist, reloadSaved]);
 
-  const visible = store !== null && snapshot?.identity === identity;
+  let admissionCurrent = true;
+  try {
+    admission?.assertCurrent();
+  } catch {
+    admissionCurrent = false;
+  }
+  const matching = store !== null && snapshot?.identity === identity;
+  const visible = matching && admissionCurrent;
+  const accessEnded = matching && !admissionCurrent;
   return {
-    data: visible ? snapshot.data : template,
+    data: visible
+      ? snapshot.data
+      : admission && !admissionCurrent
+        ? {}
+        : template,
     update,
     retry,
     reloadSaved,
+    discardUnsaved,
+    accessEnded,
+    hasUnsavedInput: !!store && recoveryMap(store).has(key),
     ready: visible && snapshot.ready && !switching,
-    status: visible ? snapshot.status : ('loading' as const),
-    error: visible ? snapshot.error : null,
+    status: visible
+      ? snapshot.status
+      : accessEnded
+        ? ('error' as const)
+        : ('loading' as const),
+    error: visible
+      ? snapshot.error
+      : accessEnded
+        ? 'Editing access ended. Saved drafts remain on this device.'
+        : null,
     conflict: visible && snapshot.conflict,
   };
 }

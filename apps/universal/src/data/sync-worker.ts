@@ -1,8 +1,20 @@
 import type { Entry, ExactReceipt } from './outbox.ts';
 import { sameOriginal } from './outbox.ts';
-import type { createSqliteOutbox } from './sqlite-outbox.ts';
+import {
+  WorkspaceCommandAccessError,
+  type WorkspaceCommandStore,
+} from './workspace-command-types.ts';
 
-type Store = ReturnType<typeof createSqliteOutbox>;
+type Store = Pick<
+  WorkspaceCommandStore,
+  | 'isActive'
+  | 'get'
+  | 'next'
+  | 'claim'
+  | 'hold'
+  | 'confirm'
+  | 'retryProvenUncommitted'
+>;
 
 // Only a trusted, canonical server adapter may construct these outcomes.
 // A timeout, HTTP failure, or missing receipt is not a non-commit proof.
@@ -56,11 +68,19 @@ export function createSyncWorker(
     if (busy) return 'busy';
     busy = true;
     try {
-      return await run();
+      const result = await run();
+      // The durable transition may already have committed. A later owner
+      // retirement still prevents publishing its result in a new UI scope.
+      return active() ? result : 'blocked';
     } catch (error) {
       // Transaction guards reject before commit; retirement never turns a
       // partially completed local transition into a confirmation or a retry.
-      if (error instanceof SyncBlockedError || !active()) return 'blocked';
+      if (
+        error instanceof SyncBlockedError ||
+        error instanceof WorkspaceCommandAccessError ||
+        !active()
+      )
+        return 'blocked';
       throw error;
     } finally {
       busy = false;

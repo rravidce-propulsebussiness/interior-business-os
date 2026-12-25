@@ -24,6 +24,18 @@ const files = new Map([
   ],
   ['data/outbox.ts', new URL('../data/outbox.ts', import.meta.url)],
   [
+    'data/workspace-command-registry.ts',
+    new URL('../data/workspace-command-registry.ts', import.meta.url),
+  ],
+  [
+    'data/workspace-command-store.ts',
+    new URL('../data/workspace-command-store.ts', import.meta.url),
+  ],
+  [
+    'data/workspace-command-types.ts',
+    new URL('../data/workspace-command-types.ts', import.meta.url),
+  ],
+  [
     'data/workspace-authority.ts',
     new URL('../data/workspace-authority.ts', import.meta.url),
   ],

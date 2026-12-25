@@ -48,6 +48,9 @@ export type LeadReadV2Synchronizer = Readonly<{
 }>;
 export type LeadReadV2Admission = LeadReadAdmission &
   Readonly<{
+    /** Requires this live admission's successfully installed exact store. It
+     * creates no coordinator and grants no additional capability. */
+    assertInstalled(store: ScopedWorkspaceStore): void;
     /** Uses the existing workspace/feed engine after this bootstrap is installed.
      * It schedules no polling, enables no settings writes and issues no new lease. */
     createSynchronizer(
@@ -293,6 +296,19 @@ export class LeadReadV2Transport {
       >();
       const admission: LeadReadV2Admission = Object.freeze({
         ...base,
+        assertInstalled: (store: ScopedWorkspaceStore) => {
+          this.authorityOwner.assertAdmission(admission);
+          if (
+            !installed.has(store) ||
+            !store.isActive() ||
+            store.mode !== 'verified' ||
+            !sameScope(store.scope, scope) ||
+            !store.can('projection:delta', 'leads') ||
+            !store.can('record:read', 'leads')
+          )
+            throw new AuthClientError('FORBIDDEN');
+          this.authorityOwner.assertAdmission(admission);
+        },
         install: async (store: ScopedWorkspaceStore) => {
           this.authorityOwner.assertAdmission(admission);
           await base.install(store);
@@ -303,15 +319,7 @@ export class LeadReadV2Transport {
           store: ScopedWorkspaceStore,
           policy: LeadReadV2SyncPolicy,
         ) => {
-          this.authorityOwner.assertAdmission(admission);
-          if (
-            !installed.has(store) ||
-            store.mode !== 'verified' ||
-            !sameScope(store.scope, scope) ||
-            !store.can('projection:delta', 'leads') ||
-            !store.can('record:read', 'leads')
-          )
-            throw new AuthClientError('FORBIDDEN');
+          admission.assertInstalled(store);
           if (
             typeof policy.enabled !== 'function' ||
             typeof policy.online !== 'function'

@@ -13,6 +13,7 @@ import { AppState } from 'react-native';
 import { useNetworkState } from 'expo-network';
 import { createLeadReadV2Transport } from '../auth/client';
 import { admissionLifecycle } from '../auth/admission-lifecycle';
+import type { LeadReadV2Admission } from '../auth/lead-read-v2-transport';
 import { createDeviceServices } from '../platform/device-services';
 import type { DeviceServices } from '../platform/device-types';
 import { openWorkspaceStore } from './workspace-store';
@@ -35,6 +36,7 @@ type Context = WorkspaceSessionSnapshot & {
   openStagingWorkspace(): Promise<void>;
   returnToTestWorkspace(): Promise<void>;
   refreshStagingLeads(): Promise<FeedSyncResult>;
+  getStagingReadAdmission(store: ScopedWorkspaceStore): LeadReadV2Admission;
   setStagingReadsPaused(value: boolean): void;
   noteEditingAdmitted(store: ScopedWorkspaceStore): void;
   setSyncEnabled(value: boolean): Promise<void>;
@@ -107,6 +109,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       requireSession().noteEditingAdmitted(store),
     [requireSession],
   );
+  const getStagingReadAdmission = useCallback(
+    (store: ScopedWorkspaceStore) =>
+      requireSession().getStagingReadAdmission(store),
+    [requireSession],
+  );
   const setSyncEnabled = useCallback(
     (value: boolean) => requireSession().setSyncEnabled(value),
     [requireSession],
@@ -125,6 +132,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         openStagingWorkspace,
         returnToTestWorkspace,
         refreshStagingLeads,
+        getStagingReadAdmission,
         setStagingReadsPaused,
         noteEditingAdmitted,
         setSyncEnabled,

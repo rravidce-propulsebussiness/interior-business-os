@@ -1,6 +1,8 @@
 import { sameScope } from './outbox.ts';
+import { registerWorkspaceCommandPort } from './workspace-command-registry.ts';
 import {
   createWorkspaceAuthorityBoundary,
+  storedWorkspaceAuthorization,
   validateWorkspaceTarget,
   WorkspaceAccessDeniedError,
   WorkspaceAuthorityChangedError,
@@ -31,10 +33,37 @@ import type {
   WorkspaceRecord,
   WorkspaceRow,
   WorkspaceWrite,
+  WorkspaceLeadDraftAdmission,
+  WorkspaceDraftAdmissionHandle,
 } from './workspace-types.ts';
 
 const identity = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,199}$/;
 const moduleName = /^[a-z][a-z0-9_-]{0,79}$/;
+const leadDraftFields = new Set(['name', 'phone', 'location', 'notes']);
+type LeadDraftGrant = {
+  leadId: string;
+  authorization: WorkspaceAuthorization;
+  assertCurrent(): void;
+  retire(notify?: boolean): void;
+};
+
+function sameDraftAuthorization(
+  left: WorkspaceAuthorization | undefined,
+  right: WorkspaceAuthorization,
+): boolean {
+  return (
+    !!left?.edit &&
+    !!right.edit &&
+    left.fingerprint === right.fingerprint &&
+    left.projection === undefined &&
+    left.projectId === undefined &&
+    left.branchId === right.branchId &&
+    left.edit.kind === right.edit.kind &&
+    left.edit.fingerprint === right.edit.fingerprint &&
+    left.edit.enrollmentGeneration === right.edit.enrollmentGeneration &&
+    left.edit.baseVersion === right.edit.baseVersion
+  );
+}
 
 export function assertWorkspaceOptions(options: WorkspaceOptions): void {
   if (
@@ -145,6 +174,8 @@ export function createWorkspaceStore(
   let closing: Promise<void> | undefined;
   let revokeRequested = false;
   let editorSequence = 0;
+  let everAdmittedEdit = false;
+  const draftGrants = new Map<string, LeadDraftGrant>();
   const listeners = new Set<() => void>();
   const pendingWrites = new Set<Promise<unknown>>();
   const failedWrites = new Map<string, unknown>();
@@ -186,30 +217,24 @@ export function createWorkspaceStore(
     }
     notify();
   });
-  async function read<T>(operation: () => Promise<T>): Promise<T> {
+  async function read<T>(
+    operation: () => Promise<T>,
+    finalGuard?: () => void,
+  ): Promise<T> {
     try {
       guard();
       const result = await operation();
       guard();
+      finalGuard?.();
       return result;
     } catch (error) {
       failAuthority(error);
       throw error;
     }
   }
-  function write<T>(
-    identity: string,
-    operation: (check: () => void) => Promise<T>,
-  ): Promise<T> {
-    // Serialize per instance; backend transactions arbitrate other connections/tabs.
-    const result = tail.then(async () => {
-      const check = () => guard();
-      check();
-      const value = await operation(check);
-      check();
-      notify();
-      return value;
-    });
+  function track<T>(identity: string, result: Promise<T>): Promise<T> {
+    // Tracking extends only the drain/failure barrier. It must not change tail:
+    // a tracked preparation can later enqueue its durable work through write.
     pendingWrites.add(result);
     void result.then(
       () => {
@@ -222,6 +247,27 @@ export function createWorkspaceStore(
         failAuthority(error);
       },
     );
+    return result;
+  }
+  function write<T>(
+    identity: string,
+    operation: (check: () => void) => Promise<T>,
+    extraGuard?: () => void,
+  ): Promise<T> {
+    // Serialize per instance; backend transactions arbitrate other connections/tabs.
+    const result = tail.then(async () => {
+      const check = () => {
+        guard();
+        extraGuard?.();
+      };
+      check();
+      const value = await operation(check);
+      check();
+      notify();
+      check();
+      return value;
+    });
+    track(identity, result);
     tail = result.catch(() => undefined);
     return result;
   }
@@ -263,7 +309,171 @@ export function createWorkspaceStore(
         : {}),
     };
   }
-  function mayReadRow(row: WorkspaceRow): boolean {
+  function activeDraftGrant(
+    module: string,
+    id: string,
+  ): LeadDraftGrant | undefined {
+    if (module !== 'leads' || access.kind !== 'verified') return undefined;
+    const grant = draftGrants.get(id);
+    if (!grant) return undefined;
+    try {
+      grant.assertCurrent();
+      return grant;
+    } catch {
+      return undefined;
+    }
+  }
+  function mayUseDraftGrant(
+    action: string,
+    module: string,
+    target?: WorkspaceTarget & { id?: string; projection?: string },
+  ): boolean {
+    if (
+      (action !== 'draft:read' && action !== 'draft:write') ||
+      module !== 'leads'
+    )
+      return false;
+    if (target) {
+      if (
+        !target.id ||
+        target.projectId !== undefined ||
+        target.projection !== undefined
+      )
+        return false;
+      const grant = activeDraftGrant(module, target.id);
+      return (
+        !!grant &&
+        (target.branchId === undefined ||
+          target.branchId === grant.authorization.branchId)
+      );
+    }
+    return [...draftGrants.keys()].some((id) => !!activeDraftGrant(module, id));
+  }
+  function draftReadGuard(
+    module: string,
+    id?: string,
+    used?: Set<LeadDraftGrant>,
+  ): void {
+    guard();
+    if (
+      !authority.allows('draft:read', module) &&
+      !authority.allows('draft:recover', module) &&
+      !mayUseDraftGrant(
+        'draft:read',
+        module,
+        id === undefined ? undefined : { id },
+      )
+    )
+      throw new WorkspaceAccessDeniedError();
+    for (const grant of used ?? []) grant.assertCurrent();
+  }
+  function captureDraftWrite(
+    module: string,
+    id: string,
+  ): LeadDraftGrant | null {
+    guard();
+    const grant = activeDraftGrant(module, id);
+    if (grant) return grant;
+    authority.assert('draft:write', module);
+    return null;
+  }
+  function validateLeadDraftData(data: WorkspaceData): void {
+    if (
+      !data ||
+      typeof data !== 'object' ||
+      Array.isArray(data) ||
+      Object.keys(data).some(
+        (key) => !leadDraftFields.has(key) || typeof data[key] !== 'string',
+      )
+    )
+      throw new Error(
+        'Lead drafts contain only raw name, phone, location and notes fields',
+      );
+  }
+  function admitLeadDraft(
+    input: WorkspaceLeadDraftAdmission,
+  ): WorkspaceDraftAdmissionHandle {
+    guard();
+    if (
+      access.kind !== 'verified' ||
+      input?.readOptions?.access.kind !== 'verified' ||
+      input.readOptions.access.getAuthority !== access.getAuthority ||
+      input.readOptions.access.fingerprint !== access.fingerprint ||
+      input.readOptions.now !== now ||
+      !sameScope(input.readOptions.scope, scope) ||
+      typeof input.assertCurrent !== 'function' ||
+      typeof input.subscribeRetirement !== 'function' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
+        input.leadId,
+      ) ||
+      (input.branchId !== null && typeof input.branchId !== 'string')
+    )
+      throw new WorkspaceAccessDeniedError();
+    const assertAdmission = input.assertCurrent.bind(input);
+    const subscribeRetirement = input.subscribeRetirement.bind(input);
+    assertAdmission();
+    const authorization = Object.freeze(
+      storedWorkspaceAuthorization({
+        fingerprint: access.fingerprint,
+        ...(input.branchId === null ? {} : { branchId: input.branchId }),
+        edit: input.metadata,
+      })!,
+    );
+    if (!authorization.edit) throw new WorkspaceAccessDeniedError();
+    const leadId = input.leadId;
+    let closed = false;
+    let stop = () => {};
+    const grant: LeadDraftGrant = {
+      leadId,
+      authorization,
+      assertCurrent() {
+        guard();
+        if (closed || draftGrants.get(leadId) !== grant)
+          throw new WorkspaceAccessDeniedError();
+        try {
+          assertAdmission();
+          guard();
+          if (closed || draftGrants.get(leadId) !== grant)
+            throw new WorkspaceAccessDeniedError();
+        } catch {
+          grant.retire();
+          throw new WorkspaceAccessDeniedError();
+        }
+      },
+      retire(announce = true) {
+        if (closed) return;
+        closed = true;
+        stop();
+        if (draftGrants.get(leadId) === grant) draftGrants.delete(leadId);
+        if (announce) notify();
+      },
+    };
+    // Set before publishing any edit affordance, including synchronous observers.
+    everAdmittedEdit = true;
+    draftGrants.get(leadId)?.retire(false);
+    draftGrants.set(leadId, grant);
+    try {
+      const unsubscribe = subscribeRetirement(() => grant.retire());
+      if (closed) {
+        unsubscribe();
+        throw new WorkspaceAccessDeniedError();
+      }
+      stop = unsubscribe;
+      grant.assertCurrent();
+      notify();
+      grant.assertCurrent();
+      return Object.freeze({
+        leadId,
+        metadata: authorization.edit,
+        assertCurrent: grant.assertCurrent,
+        close: () => grant.retire(),
+      });
+    } catch (error) {
+      grant.retire();
+      throw error;
+    }
+  }
+  function mayReadRow(row: WorkspaceRow, used?: Set<LeadDraftGrant>): boolean {
     guard();
     if (access.kind === 'fixture') return true;
     if (row.kind === 'record') {
@@ -273,6 +483,16 @@ export function createWorkspaceStore(
       )
         return false;
       return authority.allows('record:read', row.module, resource(row));
+    }
+    if (row.authorization?.edit) {
+      const grant = activeDraftGrant(row.module, row.id);
+      if (
+        !grant ||
+        !sameDraftAuthorization(row.authorization, grant.authorization)
+      )
+        return false;
+      used?.add(grant);
+      return true;
     }
     return authority.allows(
       row.authorization?.fingerprint === authority.binding!.fingerprint
@@ -288,18 +508,27 @@ export function createWorkspaceStore(
   function assertModuleRead(kind: WorkspaceRow['kind'], module: string): void {
     guard();
     if (kind === 'record') authority.assert('record:read', module);
-    else if (
-      !authority.allows('draft:read', module) &&
-      !authority.allows('draft:recover', module)
-    )
-      throw new WorkspaceAccessDeniedError();
+    else draftReadGuard(module);
   }
   async function draftAuthorization(
     module: string,
     id: string,
     before: WorkspaceRow | null,
+    grant: LeadDraftGrant | null = null,
   ): Promise<WorkspaceAuthorization | undefined> {
     if (access.kind === 'fixture') return undefined;
+    if (grant) {
+      grant.assertCurrent();
+      if (
+        module !== 'leads' ||
+        id !== grant.leadId ||
+        (before &&
+          !sameDraftAuthorization(before.authorization, grant.authorization))
+      )
+        throw new WorkspaceAccessDeniedError();
+      return grant.authorization;
+    }
+    if (before?.authorization?.edit) throw new WorkspaceAccessDeniedError();
     let origin = before?.authorization;
     if (!before) {
       const confirmed = await persistence.get('record', module, id);
@@ -329,6 +558,7 @@ export function createWorkspaceStore(
     kind: WorkspaceRow['kind'],
     module: string,
     query: WorkspaceQuery = {},
+    used?: Set<LeadDraftGrant>,
   ): Promise<WorkspaceRow[]> {
     assertIdentity(module, query.after);
     assertModuleRead(kind, module);
@@ -368,7 +598,7 @@ export function createWorkspaceStore(
         after,
       });
       for (const row of page) {
-        if (!mayReadRow(row)) continue;
+        if (!mayReadRow(row, used)) continue;
         if (
           search &&
           !row.json.toLocaleLowerCase().includes(search) &&
@@ -393,10 +623,23 @@ export function createWorkspaceStore(
     expected: () => number | null,
     writeIdentity: string,
     committed?: (revision: number) => void,
+    captured?: { grant: LeadDraftGrant | null },
   ): Promise<WorkspaceDraft> {
     assertIdentity(module, id);
     let json: string;
+    let grant: LeadDraftGrant | null;
     try {
+      grant = captured ? captured.grant : captureDraftWrite(module, id);
+      grant?.assertCurrent();
+    } catch (error) {
+      // An editor accepted under a live grant can still hold unsaved input
+      // when that grant expires. Preserve its explicit discard/recovery
+      // barrier even if the next save cannot enter the durable queue.
+      if (captured?.grant) failedWrites.set(writeIdentity, error);
+      return Promise.reject(error);
+    }
+    try {
+      if (grant) validateLeadDraftData(data);
       json = encodeData(data);
       validateDraftWrite(expected(), json);
     } catch (error) {
@@ -405,48 +648,58 @@ export function createWorkspaceStore(
     }
     try {
       guard();
-      authority.assert('draft:write', module);
+      if (!grant) authority.assert('draft:write', module);
     } catch (error) {
       return Promise.reject(error);
     }
-    return write(writeIdentity, async (check) => {
-      const expectedRevision = expected();
-      const before = await persistence.get('draft', module, id);
-      check();
-      const authorization = await draftAuthorization(module, id, before);
-      assertDraftExpected(before, expectedRevision);
-      const revision = (before?.revision ?? 0) + 1;
-      if (!Number.isSafeInteger(revision))
-        throw new Error('Draft revision limit reached');
-      const row: WorkspaceRow = {
-        kind: 'draft',
-        module,
-        id,
-        json,
-        status: 'draft',
-        revision,
-        updatedAt: timestamp(),
-        deleted: 0,
-        ...(authorization ? { authorization } : {}),
-      };
-      const authorize = () => {
+    return write(
+      writeIdentity,
+      async (check) => {
+        const expectedRevision = expected();
+        const before = await persistence.get('draft', module, id);
         check();
-        authority.assert('draft:write', module, resource(row));
-        if (
-          before &&
-          access.kind === 'verified' &&
-          before.authorization?.fingerprint !== authority.binding!.fingerprint
-        )
-          authority.assert('draft:recover', module, resource(row));
-      };
-      await persistence.commit(
-        { writes: [{ type: 'draft', row, expectedRevision }] },
-        authorize,
-      );
-      check();
-      committed?.(revision);
-      return draft(row);
-    });
+        const authorization = await draftAuthorization(
+          module,
+          id,
+          before,
+          grant,
+        );
+        assertDraftExpected(before, expectedRevision);
+        const revision = (before?.revision ?? 0) + 1;
+        if (!Number.isSafeInteger(revision))
+          throw new Error('Draft revision limit reached');
+        const row: WorkspaceRow = {
+          kind: 'draft',
+          module,
+          id,
+          json,
+          status: 'draft',
+          revision,
+          updatedAt: timestamp(),
+          deleted: 0,
+          ...(authorization ? { authorization } : {}),
+        };
+        const authorize = () => {
+          check();
+          if (grant) grant.assertCurrent();
+          else authority.assert('draft:write', module, resource(row));
+          if (
+            before &&
+            access.kind === 'verified' &&
+            before.authorization?.fingerprint !== authority.binding!.fingerprint
+          )
+            authority.assert('draft:recover', module, resource(row));
+        };
+        await persistence.commit(
+          { writes: [{ type: 'draft', row, expectedRevision }] },
+          authorize,
+        );
+        check();
+        committed?.(revision);
+        return draft(row);
+      },
+      grant ? grant.assertCurrent : undefined,
+    );
   }
   function prepareProjection(
     batch: VerifiedSnapshot | VerifiedDelta,
@@ -580,6 +833,7 @@ export function createWorkspaceStore(
   function retire(): void {
     if (retired) return;
     retired = true;
+    for (const grant of [...draftGrants.values()]) grant.retire(false);
     persistence.retire?.(revokeRequested);
     stopExternal?.();
     notify();
@@ -599,9 +853,13 @@ export function createWorkspaceStore(
       }
     }));
   }
-  return {
+  const store: ScopedWorkspaceStore = {
     scope,
     mode: access.kind,
+    get hasEverAdmittedEdit() {
+      return everAdmittedEdit;
+    },
+    admitLeadDraft,
     can(action, module, target) {
       try {
         guard();
@@ -624,10 +882,13 @@ export function createWorkspaceStore(
         return false;
       }
       try {
-        return authority.allows(
-          action,
-          module,
-          target ? { ...target, id: target.id ?? '' } : undefined,
+        return (
+          mayUseDraftGrant(action, module, target) ||
+          authority.allows(
+            action,
+            module,
+            target ? { ...target, id: target.id ?? '' } : undefined,
+          )
         );
       } catch (error) {
         failAuthority(error);
@@ -655,8 +916,7 @@ export function createWorkspaceStore(
     createDraftEditor(module, id, expectedRevision) {
       assertIdentity(module, id);
       validateDraftWrite(expectedRevision, '{}');
-      guard();
-      authority.assert('draft:write', module);
+      const captured = { grant: captureDraftWrite(module, id) };
       let base = expectedRevision;
       let closed = false;
       let pending: Promise<unknown> = Promise.resolve();
@@ -680,6 +940,7 @@ export function createWorkspaceStore(
             (revision) => {
               base = revision;
             },
+            captured,
           );
           pending = result.catch(() => undefined);
           return result;
@@ -688,7 +949,9 @@ export function createWorkspaceStore(
           closed = true;
           await pending;
           guard();
-          authority.assert('draft:write', module);
+          // Explicitly discarding this editor's unsaved recovery state does not
+          // delete its persisted draft or grant access after edit retirement.
+          if (!captured.grant) authority.assert('draft:write', module);
           failedWrites.delete(editorIdentity);
         },
         close() {
@@ -696,70 +959,98 @@ export function createWorkspaceStore(
         },
       };
     },
-    getDraft: (module, id) =>
-      read(async () => {
-        assertIdentity(module, id);
-        assertModuleRead('draft', module);
-        const row = await persistence.get('draft', module, id);
-        return row && !row.deleted && mayReadRow(row) ? draft(row) : null;
-      }),
-    getDraftState: (module, id) =>
-      read(async () => {
-        assertIdentity(module, id);
-        assertModuleRead('draft', module);
-        const row = await persistence.get('draft', module, id);
-        if (row && !mayReadRow(row)) return { draft: null, revision: null };
-        return {
-          draft: row && !row.deleted ? draft(row) : null,
-          revision: row?.revision ?? null,
-        };
-      }),
-    listDrafts: (module, query) =>
-      read(async () => (await listRows('draft', module, query)).map(draft)),
+    getDraft(module, id) {
+      const used = new Set<LeadDraftGrant>();
+      return read(
+        async () => {
+          assertIdentity(module, id);
+          draftReadGuard(module, id);
+          const row = await persistence.get('draft', module, id);
+          return row && !row.deleted && mayReadRow(row, used)
+            ? draft(row)
+            : null;
+        },
+        () => draftReadGuard(module, id, used),
+      );
+    },
+    getDraftState(module, id) {
+      const used = new Set<LeadDraftGrant>();
+      return read(
+        async () => {
+          assertIdentity(module, id);
+          draftReadGuard(module, id);
+          const row = await persistence.get('draft', module, id);
+          if (row && !mayReadRow(row, used))
+            return { draft: null, revision: null };
+          return {
+            draft: row && !row.deleted ? draft(row) : null,
+            revision: row?.revision ?? null,
+          };
+        },
+        () => draftReadGuard(module, id, used),
+      );
+    },
+    listDrafts(module, query) {
+      const used = new Set<LeadDraftGrant>();
+      return read(
+        async () => (await listRows('draft', module, query, used)).map(draft),
+        () => draftReadGuard(module, undefined, used),
+      );
+    },
     deleteDraft(module, id, expectedRevision) {
       assertIdentity(module, id);
       validateDraftWrite(expectedRevision, '{}');
+      let grant: LeadDraftGrant | null;
       try {
-        guard();
-        authority.assert('draft:write', module);
+        grant = captureDraftWrite(module, id);
       } catch (error) {
         return Promise.reject(error);
       }
-      return write(JSON.stringify(['draft', module, id]), async (check) => {
-        const before = await persistence.get('draft', module, id);
-        check();
-        const authorization = await draftAuthorization(module, id, before);
-        assertDraftExpected(before, expectedRevision);
-        const revision = (before?.revision ?? 0) + 1;
-        if (!Number.isSafeInteger(revision))
-          throw new Error('Draft revision limit reached');
-        const row: WorkspaceRow = {
-          kind: 'draft',
-          module,
-          id,
-          json: '{}',
-          status: 'deleted',
-          revision,
-          updatedAt: timestamp(),
-          deleted: 1,
-          ...(authorization ? { authorization } : {}),
-        };
-        // Retain a revisioned tombstone to prevent delete/recreate ABA overwrites by a stale editor.
-        await persistence.commit(
-          { writes: [{ type: 'draft', row, expectedRevision }] },
-          () => {
-            check();
-            authority.assert('draft:write', module, resource(row));
-            if (
-              before &&
-              access.kind === 'verified' &&
-              before.authorization?.fingerprint !==
-                authority.binding!.fingerprint
-            )
-              authority.assert('draft:recover', module, resource(row));
-          },
-        );
-      });
+      return write(
+        JSON.stringify(['draft', module, id]),
+        async (check) => {
+          const before = await persistence.get('draft', module, id);
+          check();
+          const authorization = await draftAuthorization(
+            module,
+            id,
+            before,
+            grant,
+          );
+          assertDraftExpected(before, expectedRevision);
+          const revision = (before?.revision ?? 0) + 1;
+          if (!Number.isSafeInteger(revision))
+            throw new Error('Draft revision limit reached');
+          const row: WorkspaceRow = {
+            kind: 'draft',
+            module,
+            id,
+            json: '{}',
+            status: 'deleted',
+            revision,
+            updatedAt: timestamp(),
+            deleted: 1,
+            ...(authorization ? { authorization } : {}),
+          };
+          // Retain a revisioned tombstone to prevent delete/recreate ABA overwrites by a stale editor.
+          await persistence.commit(
+            { writes: [{ type: 'draft', row, expectedRevision }] },
+            () => {
+              check();
+              if (grant) grant.assertCurrent();
+              else authority.assert('draft:write', module, resource(row));
+              if (
+                before &&
+                access.kind === 'verified' &&
+                before.authorization?.fingerprint !==
+                  authority.binding!.fingerprint
+              )
+                authority.assert('draft:recover', module, resource(row));
+            },
+          );
+        },
+        grant ? grant.assertCurrent : undefined,
+      );
     },
     applyChangeBatch(batch) {
       if (access.kind !== 'fixture')
@@ -933,4 +1224,18 @@ export function createWorkspaceStore(
       return close();
     },
   };
+  Object.defineProperty(store, 'hasEverAdmittedEdit', { configurable: false });
+  registerWorkspaceCommandPort(store, {
+    options: { ...options, scope, access },
+    persistence,
+    isActive: () => store.isActive(),
+    noteEditingAdmitted() {
+      guard();
+      everAdmittedEdit = true;
+    },
+    read,
+    write,
+    track,
+  });
+  return store;
 }

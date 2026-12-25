@@ -76,6 +76,8 @@ function decode(row: SqlRow): WorkspaceRow {
   const authorization = storedWorkspaceAuthorization(
     row.authorization_json ? JSON.parse(row.authorization_json) : null,
   );
+  if (authorization?.edit && (row.kind !== 'draft' || row.module !== 'leads'))
+    throw new Error('Invalid scoped lead draft metadata');
   const feed =
     row.feed_generation === null && row.feed_revision === null
       ? undefined

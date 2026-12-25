@@ -38,7 +38,7 @@ export type {
 } from './workspace-types.ts';
 
 type EncryptedRow = Omit<WorkspaceRow, 'json'> & {
-  envelopeVersion?: 2 | 3;
+  envelopeVersion?: 2 | 3 | 4;
   iv: Uint8Array<ArrayBuffer>;
   ciphertext: ArrayBuffer;
 };
@@ -290,7 +290,7 @@ export async function openWorkspaceStore(
       openingGuard();
     }
     function associatedData(
-      row: Omit<WorkspaceRow, 'json'> & { envelopeVersion?: 2 | 3 },
+      row: Omit<WorkspaceRow, 'json'> & { envelopeVersion?: 2 | 3 | 4 },
     ): Uint8Array<ArrayBuffer> {
       const legacy = [
         scopeIdentity,
@@ -307,26 +307,50 @@ export async function openWorkspaceStore(
           throw new Error('Unauthenticated legacy feed metadata');
         return new TextEncoder().encode(JSON.stringify(legacy));
       }
-      if (row.envelopeVersion !== 2 && row.envelopeVersion !== 3)
+      if (
+        row.envelopeVersion !== 2 &&
+        row.envelopeVersion !== 3 &&
+        row.envelopeVersion !== 4
+      )
         throw new Error('Unsupported workspace encryption envelope');
       if (row.envelopeVersion === 2 && row.authorization !== undefined)
         throw new Error('Unauthenticated workspace authority metadata');
       if (row.feed) validateCursor(row.feed);
       const authorization = storedWorkspaceAuthorization(row.authorization);
-      if (row.envelopeVersion === 3 && !authorization)
+      if (
+        (row.envelopeVersion === 3 || row.envelopeVersion === 4) &&
+        !authorization
+      )
         throw new Error('Missing workspace authority metadata');
+      if (
+        authorization?.edit &&
+        (row.envelopeVersion !== 4 ||
+          row.kind !== 'draft' ||
+          row.module !== 'leads')
+      )
+        throw new Error('Unauthenticated lead draft admission metadata');
+      if (row.envelopeVersion === 4 && !authorization?.edit)
+        throw new Error('Missing lead draft admission metadata');
       return new TextEncoder().encode(
         JSON.stringify([
           ...legacy,
           row.envelopeVersion,
           row.feed?.generation ?? null,
           row.feed?.revision ?? null,
-          ...(row.envelopeVersion === 3
+          ...(row.envelopeVersion === 3 || row.envelopeVersion === 4
             ? [
                 authorization!.fingerprint,
                 authorization!.projection ?? null,
                 authorization!.branchId ?? null,
                 authorization!.projectId ?? null,
+              ]
+            : []),
+          ...(row.envelopeVersion === 4
+            ? [
+                authorization!.edit!.kind,
+                authorization!.edit!.fingerprint,
+                authorization!.edit!.enrollmentGeneration,
+                authorization!.edit!.baseVersion,
               ]
             : []),
         ]),
@@ -336,7 +360,11 @@ export async function openWorkspaceStore(
       const { json, ...fields } = row;
       const metadata = {
         ...fields,
-        envelopeVersion: (row.authorization ? 3 : 2) as 2 | 3,
+        envelopeVersion: (row.authorization?.edit
+          ? 4
+          : row.authorization
+            ? 3
+            : 2) as 2 | 3 | 4,
       };
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const ciphertext = await crypto.subtle.encrypt(

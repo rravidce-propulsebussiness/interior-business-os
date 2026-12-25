@@ -87,6 +87,7 @@ before(async () => {
       import React,{createContext,useContext,useLayoutEffect,useState} from 'react';import {flushSync} from 'react-dom';import {fixture,deferred} from 'test-runtime';
       const Context=createContext(null);
       const isCurrentScope=store=>!!store&&store===fixture.snapshot.store&&store.isActive()&&!fixture.snapshot.switching;
+      const getStagingReadAdmission=()=>{throw Error('This read-only fixture has no runtime edit parent');};
       let publish=()=>{throw Error('Fixture provider not mounted');};
       const openStagingWorkspace=async()=>{const pending=deferred();fixture.openRequests.push(pending);publish({switching:true});await pending.promise;publish({store:fixture.stores.A,kind:'staging',switching:false,readSync:{paused:false,refreshing:false,lastResult:null}});};
       const returnToTestWorkspace=async()=>publish({store:fixture.stores.fixture,kind:'fixture',switching:false,readSync:null});
@@ -104,7 +105,7 @@ before(async () => {
           fixture.beginSwitch=()=>{publish({switching:true});return document.getElementById('root').textContent;};
           fixture.refresh=()=>publish({generation:fixture.snapshot.generation+1});
         },[]);
-        return React.createElement(Context.Provider,{value:{...snapshot,isCurrentScope,openStagingWorkspace,returnToTestWorkspace,refreshStagingLeads,setStagingReadsPaused}},children);
+        return React.createElement(Context.Provider,{value:{...snapshot,isCurrentScope,getStagingReadAdmission,openStagingWorkspace,returnToTestWorkspace,refreshStagingLeads,setStagingReadsPaused}},children);
       }
       export const useWorkspace=()=>useContext(Context);
     `,
@@ -115,11 +116,14 @@ before(async () => {
       export const authController=new AuthController({configuration,storage:{async getItem(key){return values.get(key)??null;},async setItem(key,value){values.set(key,value);},async removeItem(key){values.delete(key);}},
         google:{async signIn(){throw Error('Unavailable');}},sdk:()=>({async signInWithPassword(){return {error:null,data:{session:{access_token:'fixture.access.token',refresh_token:'fixture-refresh',expires_at:4102444800,user:{id:'11111111-1111-4111-8111-111111111111',email:'reader@fixture.test'}}}};},async signOut(){}})});
       export const universalApi={session(query={}){const pending=deferred();fixture.apiCalls.push({query,...pending});return pending.promise;}};
+      export const createLeadEditAdmissionTransport=()=>{throw Error('Read-only fixture requested edit admission');};
+      export const createLeadEditTransport=()=>{throw Error('Read-only fixture requested command transport');};
       fixture.auth=authController;
       fixture.respond=(index,organizations=[],activeContext=null)=>fixture.apiCalls[index].resolve({version:1,user:{id:authController.scope.capture().userId},organizations,pagination:{nextCursor:null,hasMore:false},activeContext});
       fixture.authenticate=()=>authController.signInPassword('reader@fixture.test','fixture-password');
     `,
     google: `export const googleAvailable=()=>false;`,
+    updates: `export const useUpdates=()=>({hold(){throw Error('Read-only fixture requested a mutation hold');}});`,
   };
   const result = await build({
     absWorkingDir: directory,
@@ -176,7 +180,9 @@ before(async () => {
                 ? 'auth'
                 : /(?:^|\/)auth\/google-credentials(?:\.ts)?$/.test(path)
                   ? 'google'
-                  : path;
+                  : /(?:^|\/)UpdateProvider(?:\.tsx)?$/.test(path)
+                    ? 'updates'
+                    : path;
             return Object.hasOwn(stubs, alias)
               ? { path: alias, namespace: 'fixture' }
               : undefined;
@@ -278,7 +284,7 @@ test('staging register and actual detail render confirmed leads without invoking
   await page
     .getByRole('button', { name: 'Open Private staging lead A' })
     .click();
-  await page.getByText('Read only', { exact: true }).waitFor();
+  await page.getByText('Current access is required', { exact: true }).waitFor();
   await page.waitForFunction(() =>
     document
       .getElementById('root')

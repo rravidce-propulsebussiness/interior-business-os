@@ -145,6 +145,43 @@ async function installed(f: ReturnType<typeof fixture>, limit = 100) {
 }
 
 describe('fresh lead read-v2 bootstrap and one authority owner', () => {
+  it('asserts the exact successfully installed store without creating a synchronizer', async () => {
+    const f = fixture();
+    const admission = await f.load();
+    const store = fakeStore(admission);
+    expect(() => admission.assertInstalled(store)).toThrow();
+    store.replaceSnapshot.mockRejectedValueOnce(
+      new Error('Storage unavailable'),
+    );
+    await expect(admission.install(store)).rejects.toThrow(
+      'Storage unavailable',
+    );
+    expect(() => admission.assertInstalled(store)).toThrow();
+    await admission.install(store);
+    expect(() => admission.assertInstalled(store)).not.toThrow();
+    expect(() => admission.assertInstalled(fakeStore(admission))).toThrow();
+    expect(store.applyDelta).not.toHaveBeenCalled();
+    expect(f.request).toHaveBeenCalledOnce();
+  });
+  it.each(['closed-store', 'replaced-parent', 'lifecycle'])(
+    'rejects an installed store after %s without widening the base v1 contract',
+    async (reason) => {
+      const f = fixture();
+      const admission = await f.load();
+      const store = fakeStore(admission);
+      await admission.install(store);
+      if (reason === 'closed-store') await store.revoke();
+      else if (reason === 'lifecycle') {
+        f.transition(false);
+        f.transition(true);
+      } else {
+        const replacement = await f.v1().load();
+        admissions.push(replacement);
+        expect('assertInstalled' in replacement).toBe(false);
+      }
+      expect(() => admission.assertInstalled(store)).toThrow();
+    },
+  );
   it('admits only the fixed read projection and installs before creating its existing-engine coordinator', async () => {
     const f = fixture();
     const admission = await f.load();

@@ -54,17 +54,14 @@
     {
       "id": "foundation-node",
       "status": "passed",
-      "testsPassed": 179,
+      "testsPassed": 254,
       "testsSkipped": 0,
-      "seconds": 5.99,
+      "seconds": 6.7047,
       "exitCode": 0,
-      "sourceHead": "8dce09da5ebc54a6efc2761efa11c99d9488c7c6",
-      "scope": "All data/platform Node tests, including the ninth workspace-session case and merged update activation/scheduler tests; excludes V3 build guard scripts.",
-      "evidenceFiles": [
-        "integrated-foundation-8dce.log",
-        "integrated-foundation-8dce-result.json"
-      ],
-      "limitation": "Fixture engine/storage/policy, not native-device behavior."
+      "sourceBase": "b701e70b4",
+      "scope": "Final integrated working tree after preserving concurrent b701e70b4 register presentations: all data/platform Node tests. V3 build scripts are separate.",
+      "evidenceFile": "universal-foundation-integrated-final.log",
+      "limitation": "Actual local SQLite plus fixture policies; not native SQLCipher/device acceptance."
     },
     {
       "id": "browser-storage",
@@ -165,38 +162,37 @@
     },
     {
       "id": "android-native-compile",
-      "status": "compilation_passed_signer_validation_failed",
-      "sourceCommit": "facc66541e898b27bd67afb14644a688a288c9f7",
-      "runId": 51786993777,
-      "jobId": 160099702654,
-      "sdkInstallationAndMetadataVerification": "passed",
+      "status": "compilation_passed_artifact_validation_failed",
+      "sourceCommit": "b2ab3cdfb047885f343b81f7e40c36fc06eb12f1",
+      "runId": 51791087431,
+      "jobId": 160112679277,
       "nativePrebuild": "passed",
-      "observed": "Gradle configuration could not resolve pinned Foojay convention plugin1.0.0. No APK was produced or verified.",
-      "evidenceFile": "github-8dce-android.log",
-      "followupCommit": "8dce09da5ebc54a6efc2761efa11c99d9488c7c6",
-      "followup": "Official HTTPS artifact preflight; preserved first error; one narrowly matched refresh retry; info/stderr logs. No dependency/compiler or mirror substitution.",
-      "limitation": "Native compilation and emulator/device proof remain unaccepted.",
-      "followupRunId": 51788229746,
-      "followupJobId": 160103553450,
-      "followupObserved": "8dce assembleRelease succeeded in15m10s (959 tasks); verify-android-preview.py rejected the APK signer. Offline emulator job skipped. Signer mismatch versus parser behavior is under diagnosis.",
-      "followupNativeCompilation": "passed",
+      "releaseAssembly": "passed",
+      "releaseAssemblyElapsed": "11m49s",
+      "observed": "Official apksigner verified one expected development certificate but used V2 Signer: label, which the prior verifier did not recognize. SHA-verified retained artifact contains diagnostics only.",
+      "followupCommit": "3319bce36c26c28870c5613635f4772b2956ea0d",
+      "followup": "Literal V2 output support with unchanged exact certificate, strict signer counts and production exclusion.",
       "artifactIntegrityAccepted": false,
       "offlineEmulatorAccepted": false,
-      "diagnosis": "Official Build-Tools37.0.0 synthetic APK reproduced a successful signature verification using the expected development certificate, labelled V3.0 Signer. The old parser accepted only numbered labels. Original CI APK was not retained and is not retroactively accepted."
+      "evidenceFiles": [
+        "Business_OS_Native_CI_Followup_2026-12-25.md",
+        "native-b2ab-followup-validation.json"
+      ],
+      "limitation": "No APK is retrospectively accepted. Fresh successful artifact and emulator gates remain required."
     },
     {
       "id": "ios-native-compile",
-      "status": "failed_google_dependency_module_maps_fix_published",
-      "sourceCommit": "8dce09da5ebc54a6efc2761efa11c99d9488c7c6",
-      "runId": 51788229746,
-      "jobId": 160103553494,
-      "xcode": "26.6 selected successfully",
+      "status": "cocoapods_passed_swift_compile_failed_fix_published",
+      "sourceCommit": "b9123f923c06ae2671c0ff7840aba4687bf4a46b",
+      "runId": 51789752314,
+      "jobId": 160108505692,
       "nativePrebuild": "passed",
-      "observed": "Correct working directory resolved Expo/RN. CocoaPods then rejected AppCheckCore Swift imports from GoogleUtilities and RecaptchaInterop without module maps; Xcode compilation did not run.",
-      "evidenceFile": "github-8dce-ios-compile.log",
-      "followupCommit": "b9123f923c06ae2671c0ff7840aba4687bf4a46b",
-      "followup": "Targeted per-pod modular headers passed actual isolated Expo prebuild; macOS CI pending.",
-      "limitation": "Unsigned simulator compilation is still unaccepted and cannot establish production signing."
+      "cocoaPods": "passed",
+      "observed": "Xcode compilation could not find GIDSignInErrorCode in the native Google module. The pinned SDK imports the Swift error as GIDSignInError.Code.",
+      "followupCommit": "3319bce36c26c28870c5613635f4772b2956ea0d",
+      "followup": "Use the imported Swift canceled case plus exact Google error domain; no dependency or signing change.",
+      "evidenceFile": "native-b2ab-followup-validation.json",
+      "limitation": "Fresh Xcode/simulator compilation and physical-device proof are pending; no Apple signing acceptance."
     },
     {
       "id": "integrated-backend-gate-regression",
@@ -578,7 +574,7 @@
     },
     {
       "id": "ios-google-module-headers",
-      "status": "prebuild_and_cocoapods_passed_xcode_in_progress",
+      "status": "prebuild_and_cocoapods_passed_separate_swift_compile_failed",
       "pluginTestsPassed": 4,
       "universalTypeScript": "passed",
       "focusedEslint": "passed",
@@ -586,11 +582,11 @@
       "sourceCommit": "b9123f923c06ae2671c0ff7840aba4687bf4a46b",
       "scope": "Generated iOS app target has modular_headers only for GoogleUtilities and RecaptchaInterop, retaining existing framework/linkage configuration.",
       "evidenceFile": "ios-modular-headers-prebuild-evidence.json",
-      "limitation": "A simulator build result and device evidence remain pending; no Apple signing acceptance.",
+      "limitation": "Module map blocker is resolved; later native Swift error-name correction is separately recorded.",
       "runId": 51789752314,
       "jobId": 160108505692,
       "cocoaPods": "passed",
-      "xcodeCompilation": "in_progress"
+      "xcodeCompilation": "failed_google_error_enum_name"
     },
     {
       "id": "lead-edit-admission-client",
@@ -604,15 +600,15 @@
     {
       "id": "lead-read-v2-session-ui",
       "status": "passed",
-      "sessionTestsPassed": 16,
+      "sessionTestsPassed": 22,
       "actualV2SqliteSessionTestsPassed": 15,
       "actualChromiumStagingUiTestsPassed": 11,
       "retainedChromiumScopeTestsPassed": 6,
       "universalTypeScript": "passed",
       "focusedEslint": "passed",
       "evidenceFile": "lead-read-v2-client-validation.json",
-      "scope": "Active staging Open selects v2. One bounded page per30second foreground/online tick or explicit refresh; pause, no overlap, original expiry, exact owner, pre-publication read drain and safe read-only cache retirement.",
-      "limitation": "Synthetic staging HTTP. No edit/command activation; hosted and device acceptance remain false."
+      "scope": "Active staging v2 session and explicit exact-installed-parent bridge; bounded read refresh, pause, safe drain, original expiry and mandatory intrinsic edit history for the read-only cleanup shortcut.",
+      "limitation": "Synthetic HTTP and actual local stores; command integration is separately recorded; no hosted/device acceptance."
     },
     {
       "id": "android-build-tools37-signer-parser",
@@ -628,6 +624,125 @@
       ],
       "scope": "Narrowly recognizes official V3.0 and retained numbered certificate output, preserves exactly one expected test certificate and every package/bundle/ABI/production exclusion gate, and saves only public diagnostics before a failure.",
       "limitation": "The corrected verifier still must pass with a freshly compiled CI APK before offline emulator acceptance."
+    },
+    {
+      "id": "lead-command-authority",
+      "status": "passed",
+      "testsPassed": 53,
+      "actualSqliteCompositions": 2,
+      "scope": "Exact installed parent/store, per-purpose grant registrations, immutable origin/action matrix, renewal rollback and historical receipt recovery.",
+      "limitation": "Synthetic authenticated HTTP with actual local SQLite; no hosted or production write."
+    },
+    {
+      "id": "shared-workspace-command-store",
+      "status": "passed",
+      "testsPassed": 25,
+      "scope": "Same workspace persistence/queue/encryption/CAS, exact body+origin retention, bounded64row scans, private restart, shared preparation flush barrier and historical-recovery sticky classification.",
+      "evidenceFile": "workspace-command-store-validation.json",
+      "limitation": "Local SQLite functional proof; no second store opened and no native SQLCipher device proof."
+    },
+    {
+      "id": "lead-scoped-draft-overlay",
+      "status": "passed",
+      "focusedNodeTestsPassed": 83,
+      "chromiumStorageTestsPassed": 27,
+      "scope": "Four raw strings, exact read/edit/enrollment/lead/branch/base origin, captured editor lifetime, authenticated browser envelopev4 and sticky edit history.",
+      "evidenceFile": "lead-draft-admission-evidence.json",
+      "limitation": "Counts overlap integrated suites; local synthetic authority and actual SQLite/Chromium, not hosted or device acceptance."
+    },
+    {
+      "id": "lead-draft-react-memory",
+      "status": "passed",
+      "testsPassed": 5,
+      "runtime": "Actual React/Chromium with encrypted IndexedDB",
+      "scope": "Expired fields and private defaults hidden, late completed read suppressed, failed input keyed to exact handle, expired remount discards only original editor and failed discard preserves memory.",
+      "evidenceFile": "lead-draft-memory-browser.log"
+    },
+    {
+      "id": "sync-worker-final-owner",
+      "status": "passed",
+      "testsPassed": 10,
+      "scope": "Existing worker returns blocked after late owner retirement, preserves durable receipts, handles common-store access denial and propagates actual persistence failures.",
+      "limitation": "Focused tests overlap the integrated254-case Node suite."
+    },
+    {
+      "id": "lead-edit-request-guard",
+      "status": "passed",
+      "transportTestsPassed": 59,
+      "newGuardTestsPassed": 18,
+      "scope": "Verified workflow supplies exact captured edit/recovery guard across token acquisition, request, body and return; retirement aborts pending requests.",
+      "limitation": "Fixture canonical HTTP; no absent response permits replay."
+    },
+    {
+      "id": "lead-edit-shared-workflow",
+      "status": "passed",
+      "testsPassed": 21,
+      "runtime": "Actual SQLite with real read/edit/admission/request-guarded client transports and synthetic HTTP issuer/receipts",
+      "scope": "One coordinator/registry/worker per store; exact baseline; durable original before dispatch; duplicate taps, reopened raw JSON, offline queue, targeted dispatch, unknown receipt recovery, enqueue failures and final observer retirement. Inspection-owner fencing prevents sequential recovery/editor scans from corrupting another handle continuation.",
+      "limitation": "Four fields of an existing lead only; original short admission deadline, no cross-origin draft recovery or complete offline lease.",
+      "evidenceFile": "final-universal-client-inspection-workflow-20261225.log"
+    },
+    {
+      "id": "lead-edit-rendered-workflow",
+      "status": "passed",
+      "testsPassed": 6,
+      "runtime": "Actual React/Chromium, encrypted IndexedDB, shared routes/fields/controller/transports",
+      "scope": "Exactly four fields, fixture-only generic creation, expiry hides draft and immutable values, offline queue, repeated taps, no resend on unknown receipt checks, owner replacement and late admission fences.",
+      "evidenceFile": "verified-lead-workflow-browser.log",
+      "limitation": "Synthetic platform/provider ports and HTTP service. No hosted or physical-device claim."
+    },
+    {
+      "id": "native-observed-v2-and-swift-fixes",
+      "status": "focused_guards_passed_fresh_native_ci_pending",
+      "nodeNativeTestsPassed": 19,
+      "pythonSmokeTestsPassed": 4,
+      "focusedEslint": "passed",
+      "sourceCommit": "3319bce36c26c28870c5613635f4772b2956ea0d",
+      "tree": "c675c4fd56ee02e5ec0589ac7bc25ca819dfa95d",
+      "runId": 51793157652,
+      "scope": "Exact actual CI V2 signer fixture with strict negative cases and SDK-correct Swift Google error case/domain.",
+      "limitation": "No signature change, no local Xcode claim; fresh compiled artifacts and emulator verification pending."
+    },
+    {
+      "id": "universal-client-integrated-auth-domain",
+      "status": "passed",
+      "testFilesPassed": 26,
+      "testsPassed": 408,
+      "testsSkipped": 0,
+      "evidenceFile": "final-universal-client-auth-domain-20261225.log",
+      "scope": "Complete auth/domain suite including19 original workflow cases. Subsequent two inspection-fence cases are covered by the separately recorded21-case focused follow-up.",
+      "limitation": "Counts are overlapping scopes and must not be added as distinct tests."
+    },
+    {
+      "id": "universal-client-integrated-browser",
+      "status": "passed",
+      "testsPassed": 63,
+      "testsSkipped": 0,
+      "seconds": 48.506,
+      "runtime": "Actual Chromium",
+      "evidenceFile": "universal-browser-integrated-lead-edit.log",
+      "scope": "All platform browser suites including encrypted storage, scope, React forms, read-only staging and verified lead editing. All production files/browser harnesses unchanged during the run.",
+      "limitation": "Synthetic platform/provider ports and HTTP; not device or hosted acceptance."
+    },
+    {
+      "id": "universal-client-final-types-lint",
+      "status": "passed",
+      "typeScriptExitCode": 0,
+      "focusedLintExitCode": 0,
+      "evidenceFiles": [
+        "final-universal-client-inspection-typescript-20261225.log",
+        "final-universal-client-inspection-lint-20261225.log"
+      ],
+      "scope": "Full universal strict TypeScript after the inspection-owner fix; focused production/test lint."
+    },
+    {
+      "id": "lead-editor-three-platform-exports",
+      "status": "passed",
+      "platforms": ["web", "android", "ios"],
+      "exitCode": 0,
+      "evidenceFile": "lead-editor-expo-exports-final.log",
+      "scope": "All three JavaScript/Hermes exports include the completed shared editor and final inspection-owner fence. A later concurrent register-presentation expansion was separately merged and verified by the254-case Node suite.",
+      "limitation": "JavaScript exports are not native compilation. Fresh CI for the complete published merged head is still required."
     }
   ],
   "unverifiedCapabilities": [
@@ -638,13 +753,15 @@
     "Native SQLCipher, wrong-key, key-loss and device lifecycle acceptance",
     "Physical Android and iOS calling, notifications and background execution",
     "Production update channels, signing, hosted rollout and rollback",
-    "External deployment reference ownership and deletion eligibility"
+    "External deployment reference ownership and deletion eligibility",
+    "Long-lived offline authorization and cross-origin draft completion/recovery",
+    "Complete normalized-domain local storage and all command-family delivery"
   ],
   "publishedCiCheckpoint": {
-    "commit": "c8f96f1272dd31fe6d76144181a697ba77b23b54",
-    "tree": "ada742809a1231aea08bab543dc2b2a07c07f1aa",
+    "commit": "3319bce36c26c28870c5613635f4772b2956ea0d",
+    "tree": "c675c4fd56ee02e5ec0589ac7bc25ca819dfa95d",
     "productionDeployment": false,
-    "scope": "Published59-file read-v2 session/UI, edit300/400 contracts/transports and register keyset checkpoint. Subsequent Android verifier format correction is separately identified."
+    "scope": "Latest published native-fix base observed before this shared editor checkpoint. Native run51793157652 data/auth and three exports/browser passed; Android compile and iOS native acceptance pending."
   },
   "databaseEvidenceArtifacts": [
     {
@@ -767,8 +884,15 @@
     {
       "commit": "b9123f923c06ae2671c0ff7840aba4687bf4a46b",
       "runId": 51789752314,
+      "status": "failed",
+      "scope": "Targeted iOS dependency module-header fix; no native success observed at checkpoint",
+      "iosConclusion": "cocoapods_passed_swift_google_error_enum_compile_failed"
+    },
+    {
+      "commit": "3319bce36c26c28870c5613635f4772b2956ea0d",
+      "runId": 51793157652,
       "status": "in_progress",
-      "scope": "Targeted iOS dependency module-header fix; no native success observed at checkpoint"
+      "scope": "Four-file observed Android signer and iOS Swift compiler fixes; fresh source-specific artifact/runtime validation pending"
     }
   ],
   "ciConcurrency": {

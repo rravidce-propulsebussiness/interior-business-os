@@ -1,9 +1,7 @@
 import { DraftRecovery } from '../../../ui/DraftRecovery';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Text } from 'react-native';
-import { useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '../../../data/WorkspaceProvider';
-import type { WorkspaceRecord } from '../../../data/workspace-types';
 import { useDraft } from '../../../data/use-draft';
 import { workspaceModule } from '../../../domain/workspace-modules';
 import {
@@ -16,6 +14,8 @@ import {
   ui,
 } from '../../../ui/components';
 import { NativeFields } from '../../../ui/NativeFields';
+import { LocalRecordDetails } from '../../../ui/LocalRecordDetails';
+import { VerifiedLeadRecord } from '../../../ui/VerifiedLeadRecord';
 
 export default function Record() {
   const params = useLocalSearchParams<{ module: string; id: string }>();
@@ -23,7 +23,10 @@ export default function Record() {
     typeof params.module === 'string' ? params.module : 'unknown';
   const id = typeof params.id === 'string' ? params.id : 'unknown';
   const { store } = useWorkspace();
-  return store?.can('draft:read', moduleId, { id }) &&
+  if (store?.mode === 'verified' && moduleId === 'leads')
+    return <VerifiedLeadRecord id={id} />;
+  return store?.mode === 'fixture' &&
+    store.can('draft:read', moduleId, { id }) &&
     store.can('draft:write', moduleId, { id }) ? (
     <RecordEditor moduleId={moduleId} id={id} />
   ) : (
@@ -32,37 +35,7 @@ export default function Record() {
 }
 
 function ReadOnlyRecord({ moduleId, id }: { moduleId: string; id: string }) {
-  const { store, generation, switching, isCurrentScope } = useWorkspace();
   const definition = workspaceModule(moduleId);
-  const query = useMemo(() => ({ store, moduleId, id }), [store, moduleId, id]);
-  const [loaded, setLoaded] = useState<{
-    query: typeof query;
-    row: WorkspaceRecord | null;
-    error: boolean;
-  } | null>(null);
-  useEffect(() => {
-    let active = true;
-    const owner = query.store;
-    if (owner && !switching) {
-      void owner
-        .get(query.moduleId, query.id)
-        .then((row) => {
-          if (active && isCurrentScope(owner))
-            setLoaded({ query, row, error: false });
-        })
-        .catch(() => {
-          if (active && isCurrentScope(owner))
-            setLoaded({ query, row: null, error: true });
-        });
-    }
-    return () => {
-      active = false;
-    };
-  }, [query, generation, switching, isCurrentScope]);
-  const visible =
-    !switching && store && isCurrentScope(store) && loaded?.query === query;
-  const row = visible ? loaded.row : null;
-  const fields = definition?.fields ?? [];
   return (
     <Screen
       title={definition?.title ?? 'Record'}
@@ -76,41 +49,7 @@ function ReadOnlyRecord({ moduleId, id }: { moduleId: string; id: string }) {
       }
     >
       <Badge>Read only</Badge>
-      {!visible ? (
-        <Text style={ui.muted}>Opening record…</Text>
-      ) : !row ? (
-        <Empty
-          title={
-            loaded.error ? 'Record could not be opened' : 'Record unavailable'
-          }
-          detail="Return to the register or refresh staging access from Account & sign-in."
-        />
-      ) : (
-        <Card>
-          {fields
-            .filter(
-              (field) =>
-                row.data[field.key] !== undefined &&
-                row.data[field.key] !== null,
-            )
-            .map((field) => {
-              const value = row.data[field.key];
-              return (
-                <Text key={field.key} style={ui.body}>
-                  {field.label}:{' '}
-                  {typeof value === 'boolean'
-                    ? value
-                      ? 'Yes'
-                      : 'No'
-                    : typeof value === 'object'
-                      ? JSON.stringify(value)
-                      : String(value ?? '')}
-                </Text>
-              );
-            })}
-          {!!row.status && <Text style={ui.body}>Status: {row.status}</Text>}
-        </Card>
-      )}
+      <LocalRecordDetails moduleId={moduleId} id={id} />
     </Screen>
   );
 }

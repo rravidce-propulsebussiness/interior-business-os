@@ -18,9 +18,17 @@ export function DraftRecovery({
       <View style={ui.row}>
         <Button
           title="Retry saving my input"
-          disabled={switching || !store || draft.conflict}
+          disabled={switching || !store || draft.conflict || draft.accessEnded}
           onPress={draft.retry}
         />
+        {draft.accessEnded && draft.hasUnsavedInput && (
+          <Button
+            title="Discard my unsaved input"
+            secondary
+            disabled={switching || !store}
+            onPress={() => void draft.discardUnsaved()}
+          />
+        )}
         {draft.ready && (
           <Button
             title="Discard my unsaved edits and reload saved draft"

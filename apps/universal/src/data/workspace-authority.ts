@@ -51,8 +51,18 @@ export type WorkspaceTarget = Readonly<{
   branchId?: string;
   projectId?: string;
 }>;
+export type WorkspaceLeadDraftMetadata = Readonly<{
+  kind: 'lead-edit-v1';
+  fingerprint: string;
+  enrollmentGeneration: string;
+  baseVersion: number;
+}>;
 export type WorkspaceAuthorization = WorkspaceTarget &
-  Readonly<{ fingerprint: string; projection?: string }>;
+  Readonly<{
+    fingerprint: string;
+    projection?: string;
+    edit?: WorkspaceLeadDraftMetadata;
+  }>;
 
 const identity = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,199}$/;
 const moduleName = /^[a-z][a-z0-9_-]{0,79}$/;
@@ -113,7 +123,13 @@ export function storedWorkspaceAuthorization(
     Array.isArray(metadata) ||
     Object.keys(metadata).some(
       (key) =>
-        !['fingerprint', 'projection', 'branchId', 'projectId'].includes(key),
+        ![
+          'fingerprint',
+          'projection',
+          'branchId',
+          'projectId',
+          'edit',
+        ].includes(key),
     ) ||
     !fingerprint.test(metadata.fingerprint) ||
     (metadata.projection !== undefined && !identity.test(metadata.projection))
@@ -126,12 +142,39 @@ export function storedWorkspaceAuthorization(
       : {}),
   };
   validateWorkspaceTarget(target);
+  const edit = metadata.edit;
+  if (
+    edit !== undefined &&
+    (!edit ||
+      typeof edit !== 'object' ||
+      Array.isArray(edit) ||
+      Object.keys(edit).length !== 4 ||
+      Object.keys(edit).some(
+        (key) =>
+          ![
+            'kind',
+            'fingerprint',
+            'enrollmentGeneration',
+            'baseVersion',
+          ].includes(key),
+      ) ||
+      edit.kind !== 'lead-edit-v1' ||
+      !fingerprint.test(edit.fingerprint) ||
+      !uuid.test(edit.enrollmentGeneration) ||
+      !Number.isSafeInteger(edit.baseVersion) ||
+      edit.baseVersion < 1 ||
+      edit.baseVersion > 2147483646 ||
+      metadata.projection !== undefined ||
+      metadata.projectId !== undefined)
+  )
+    invalid();
   return {
     fingerprint: metadata.fingerprint,
     ...(metadata.projection !== undefined
       ? { projection: metadata.projection }
       : {}),
     ...target,
+    ...(edit ? { edit: Object.freeze({ ...edit }) } : {}),
   };
 }
 export function validateAuthorityBinding(

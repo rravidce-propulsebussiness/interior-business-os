@@ -51,13 +51,13 @@ The additional `generation` column belongs to `private.universal_staging_lead_ed
 
 The edit fingerprint binds the read fingerprint/epochs, edit enrollment, purpose, exact target, capability and command baseline. It includes all four raw strings, so changing a field without advancing a version still changes the issued command identity. The fingerprint is an opaque correlation value, not a signature or a reusable credential.
 
-The future client owner must retire affected edit admissions when fresh observations reveal a new edit generation or target identity, including observations made through another purpose. A fresh receipt-recovery observation must not leave an obsolete command admission usable. Same-scope re-enrollment also must not make historical uncertain submissions eligible for replay.
+The authenticated client owner must retire affected edit admissions when fresh observations reveal a new edit generation or target identity, including observations made through another purpose. A fresh receipt-recovery observation must not leave an obsolete command admission usable. Same-scope re-enrollment also must not make historical uncertain submissions eligible for replay.
 
 ## Raw draft and command boundaries
 
 The baseline passes through the existing strict four-field request parser. It preserves spaces, line breaks and Unicode text. Existing values outside this lane's limits fail closed; they are not truncated or normalized to fit. The command bounds remain name 1–120 Unicode scalar values, phone 3–32, location 0–200, notes 0–2000, and a current base version from 1 through 2147483646. PostgreSQL text restrictions and the existing canonical writer still apply.
 
-A future draft editor must preserve partial or invalid raw user input locally while it is being edited. Draft persistence must not acknowledge a business transaction. Constructing the immutable four-field original and admitting its first dispatch are separate actions. Draft rows and outbox envelopes will need the exact edit enrollment generation and target/base-version metadata; this server stage does not add that storage wiring or grant recovery of old-incarnation drafts.
+The shared draft editor preserves partial or invalid raw user input locally while it is being edited. Draft persistence must not acknowledge a business transaction. Constructing the immutable four-field original and admitting its first dispatch are separate actions. The shared draft rows and command envelopes retain the exact edit enrollment generation and target/base-version metadata. The server observation itself adds no storage rights or old-incarnation draft recovery. The subsequent [workspace integration](v3-lead-edit-workspace.md) documents the live-handle composition, shared persistence and four-field editor.
 
 ## Writer and uncertainty remain unchanged
 
@@ -91,3 +91,5 @@ These checks are local PostgreSQL and fixture HTTP/contract evidence. They are n
 The fixed client admission transport now binds each result to the exact live read parent, authentication epoch and foreground lifecycle. It measures elapsed time from before token acquisition and retains the original server deadline. A copied parent object or saved proof cannot be used as the original runtime parent. Latest-request sequencing is shared across transport instances and purposes. A fresh enrollment or target observation retires earlier affected grants; a changed read admission retires the parent. Fresh 401/409 observations end the captured parent, 403 ends both purposes for the target, and an unsupported command baseline ends its prior command grant. Receipt recovery remains a separately admitted purpose.
 
 This client boundary does not itself install editing rights in the workspace, store a draft, enqueue a command or start a worker. Those operations must retain and repeatedly check the live handle.
+
+The subsequent [shared workspace and editor integration](v3-lead-edit-workspace.md) now composes these handles with the existing encrypted draft/command store and worker. Its local client evidence is separate from this server contract and does not establish hosted or production acceptance.

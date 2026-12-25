@@ -10,7 +10,10 @@ import { googleCredentials } from './google-credentials';
 import { ProjectGateTransport } from './project-gate-transport';
 import { LeadSnapshotTransport } from './lead-snapshot-transport';
 import { LeadReadV2Transport } from './lead-read-v2-transport';
-import { LeadEditTransport } from './lead-edit-transport';
+import {
+  LeadEditTransport,
+  type LeadEditRequestAuthorityResolver,
+} from './lead-edit-transport';
 import { LeadEditAdmissionTransport } from './lead-edit-admission-transport';
 import type { LeadReadAdmission } from './lead-snapshot-transport';
 import { ScopedApiTransport } from './scoped-api';
@@ -66,8 +69,8 @@ export function createLeadSnapshotTransport() {
   });
 }
 
-/** Explicit opt-in factory. The active workspace stays on the v1 default;
- * V2 bootstrap and bounded refresh use the same owner and workspace engine. */
+/** Fresh staging V2 bootstrap and bounded refresh use the same owner and
+ * workspace engine; the synthetic startup workspace remains separate. */
 export function createLeadReadV2Transport() {
   return new LeadReadV2Transport(configuration, authController, {
     requestId: randomUUID,
@@ -92,11 +95,15 @@ export function createCallingReadTransport(connectionId: string) {
 
 /** A fixed commit/receipt adapter only. A fresh edit capability and durable
  * outbox admission are separate requirements; this factory never submits. */
-export function createLeadEditTransport() {
+export function createLeadEditTransport(
+  authorize?: LeadEditRequestAuthorityResolver,
+) {
   return new LeadEditTransport(
     configuration,
     authController,
     admissionLifecycle,
+    undefined,
+    authorize,
   );
 }
 

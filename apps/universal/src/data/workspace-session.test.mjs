@@ -18,6 +18,7 @@ function fixture(t) {
     { userId: 'fixture-b', organizationId: 'fixture' },
   ];
   let activeAdmission = true;
+  const installed = new WeakSet();
   const retirement = new Set();
   const lifecycleListeners = new Set();
   const timers = new Set();
@@ -51,6 +52,12 @@ function fixture(t) {
       calls.push(['install', store]);
       this.assertCurrent();
       store.installed = true;
+      installed.add(store);
+    },
+    assertInstalled(store) {
+      this.assertCurrent();
+      if (!installed.has(store) || !store.isActive())
+        throw new Error('Admission is not installed in this store');
     },
     createSynchronizer(store, policy) {
       calls.push(['coordinator', store]);
@@ -97,6 +104,7 @@ function fixture(t) {
       const store = {
         mode: options.access.kind,
         scope: options.scope,
+        hasEverAdmittedEdit: false,
         can: (action) =>
           options.access.kind === 'fixture' || action === 'record:read',
         isActive: () => active,
@@ -189,6 +197,139 @@ test('installs a fresh staging read before publishing it in the same workspace',
   );
   assert.equal(f.calls.filter(([name]) => name === 'devices').length, 1);
   await assert.rejects(f.session.setSyncEnabled(true), /not available/);
+});
+
+test('exposes only the exact live installed staging parent without serializing it or classifying editing', async (t) => {
+  const f = fixture(t);
+  await f.session.start();
+  const fixtureStore = f.session.getSnapshot().store;
+  assert.throws(
+    () => f.session.getStagingReadAdmission(fixtureStore),
+    /not available/,
+  );
+  await f.session.openStaging();
+  const snapshot = f.session.getSnapshot();
+  const store = snapshot.store;
+  assert.equal(f.session.getStagingReadAdmission(store), f.admission);
+  assert.equal(f.session.getSnapshot(), snapshot);
+  assert.equal(store.hasEverAdmittedEdit, false);
+  assert.deepEqual(Object.keys(snapshot.admission).sort(), [
+    'expiresAt',
+    'observedAt',
+    'recordCount',
+  ]);
+  assert.doesNotThrow(() => JSON.stringify(snapshot.admission));
+  assert.throws(
+    () => f.session.getStagingReadAdmission({ ...store }),
+    /not available/,
+  );
+  assert.throws(
+    () => f.session.getStagingReadAdmission(fixtureStore),
+    /not available/,
+  );
+  f.session.noteEditingAdmitted(store);
+  assert.equal(f.session.getStagingReadAdmission(store), f.admission);
+});
+
+test('an admission bridge rejects retired, replaced and disposed owners', async (t) => {
+  const f = fixture(t);
+  const replacement = fixture(t);
+  await f.session.start();
+  await f.session.openStaging();
+  const old = f.session.getSnapshot().store;
+  f.dependencies.loadAdmission = async () => replacement.admission;
+  await f.session.openStaging();
+  const current = f.session.getSnapshot().store;
+  assert.notEqual(current, old);
+  assert.throws(() => f.session.getStagingReadAdmission(old), /not available/);
+  assert.equal(
+    f.session.getStagingReadAdmission(current),
+    replacement.admission,
+  );
+  replacement.admission.close();
+  assert.throws(
+    () => f.session.getStagingReadAdmission(current),
+    /not available/,
+  );
+  await f.session.dispose();
+  assert.throws(
+    () => f.session.getStagingReadAdmission(current),
+    /not available/,
+  );
+});
+
+test('a voluntary switch cannot expose a parent while the old store drain is pending', async (t) => {
+  const f = fixture(t);
+  await f.session.start();
+  await f.session.openStaging();
+  const store = f.session.getSnapshot().store;
+  const entered = deferred();
+  const drain = deferred();
+  t.after(() => drain.resolve());
+  store.flush = async () => {
+    entered.resolve();
+    await drain.promise;
+  };
+  const returning = f.session.returnToFixture();
+  await entered.promise;
+  assert.equal(store.isActive(), true);
+  assert.throws(
+    () => f.session.getStagingReadAdmission(store),
+    /not available/,
+  );
+  drain.resolve();
+  await returning;
+  assert.throws(
+    () => f.session.getStagingReadAdmission(store),
+    /not available/,
+  );
+  assert.throws(
+    () => f.session.getStagingReadAdmission(f.session.getSnapshot().store),
+    /not available/,
+  );
+});
+
+test('an installed candidate is unavailable until the session publishes the completed owner', async (t) => {
+  const f = fixture(t);
+  await f.session.start();
+  const install = f.admission.install.bind(f.admission);
+  f.admission.install = async (store) => {
+    await install(store);
+    assert.throws(
+      () => f.session.getStagingReadAdmission(store),
+      /not available/,
+    );
+  };
+  await f.session.openStaging();
+  assert.equal(
+    f.session.getStagingReadAdmission(f.session.getSnapshot().store),
+    f.admission,
+  );
+});
+
+test('the bridge denies a failed installed-parent guard and retirement during that synchronous check', async (t) => {
+  const f = fixture(t);
+  await f.session.start();
+  await f.session.openStaging();
+  const store = f.session.getSnapshot().store;
+  const installed = f.admission.assertInstalled.bind(f.admission);
+  f.admission.assertInstalled = () => {
+    throw new Error('wrong installation');
+  };
+  assert.throws(
+    () => f.session.getStagingReadAdmission(store),
+    /not available/,
+  );
+  assert.equal(f.session.getSnapshot().store, store);
+  f.admission.assertInstalled = (candidate) => {
+    installed(candidate);
+    f.admission.close();
+  };
+  assert.throws(
+    () => f.session.getStagingReadAdmission(store),
+    /not available/,
+  );
+  assert.equal(f.session.getSnapshot().store, null);
 });
 
 test('a failed draft drain keeps the same editor owner and prevents network admission', async (t) => {
@@ -396,6 +537,7 @@ for (const kind of [
   'initial-edit-capability',
   'later-edit-admission',
   'intrinsic-store-edit-history',
+  'missing-store-edit-history',
 ]) {
   test(`${kind} permanently preserves unresolved editor failure barriers`, async (t) => {
     const f = fixture(t);
@@ -407,6 +549,7 @@ for (const kind of [
     if (kind === 'later-edit-admission') f.session.noteEditingAdmitted(store);
     if (kind === 'intrinsic-store-edit-history')
       Object.defineProperty(store, 'hasEverAdmittedEdit', { get: () => true });
+    if (kind === 'missing-store-edit-history') delete store.hasEverAdmittedEdit;
     // Even if current permissions return to read-only after an edit grant
     // expires, previously accepted unsaved work must still block a switch.
     f.setActions(f.readActions);
