@@ -67,10 +67,16 @@ class WorkspaceActivity : ComponentActivity() {
     }
     private fun destination(path:String) {
         if (!authorized()) return
-        val module=NativeDashboardPolicy.module(path)
+        val screen = NativeDashboardPolicy.module(path)
+        if (screen != null && NativeDashboardActivity.available(this) && QuotationRuntime.key(this) != null &&
+            ModuleRuntime.module(android.net.Uri.parse(path), true) == screen) {
+            startActivity(Intent(this, NativeDashboardActivity::class.java).putExtra("nativePath", path))
+            return
+        }
+        val module=NativeDirectoryPolicy.module(path)
         if (module!=null && ModuleRuntime.module(android.net.Uri.parse(path),true)==module &&
-            NativeDashboardActivity.available(this) && QuotationRuntime.key(this)!=null) {
-            startActivity(Intent(this,NativeDashboardActivity::class.java).putExtra("nativeRoute",path))
+            NativeDirectoryActivity.available(this) && QuotationRuntime.key(this)!=null) {
+            startActivity(Intent(this,NativeDirectoryActivity::class.java).putExtra("nativeRoute",path))
         } else {
             startPath=path
             show("")
@@ -205,6 +211,7 @@ class WorkspaceActivity : ComponentActivity() {
         val menu=data.optJSONArray("menu")
         val active=(0 until (menu?.length() ?: 0)).map {menu!!.getJSONObject(it)}.find{it.getString("label")==section}
         val actions=linkedMapOf<String,()->Unit>()
+        if (authorized()) actions["Dashboard"] = { destination("/dashboard") }
         actions["Sync now"]={sync()}
         if (updates.supported) actions[updates.label] = { updates.check(true) }
         if(section.isNotBlank()){
@@ -422,12 +429,18 @@ class WorkspaceActivity : ComponentActivity() {
                     else->rows?.let{it.optJSONObject(0)?.optString("title").orEmpty()}.orEmpty()
                 }
                 card(title,detail){navigate(title)}
-                if (NativeDashboardActivity.available(this)) {
+                val screen = m.optString("href")
+                val key = NativeDashboardPolicy.module(screen)
+                if (key != null && NativeDashboardActivity.available(this) &&
+                    ModuleRuntime.module(android.net.Uri.parse(screen), true) == key) {
+                    card("Open $title", "On this phone") { destination(screen) }
+                }
+                if (NativeDirectoryActivity.available(this)) {
                     val target = m.optString("href")
-                    val native = NativeDashboardPolicy.module(target)
+                    val native = NativeDirectoryPolicy.module(target)
                     if (native != null && ModuleRuntime.module(android.net.Uri.parse(target), true) == native) {
                         card("Open $title directory", "Search synced records") {
-                            startActivity(Intent(this, NativeDashboardActivity::class.java)
+                            startActivity(Intent(this, NativeDirectoryActivity::class.java)
                                 .putExtra("nativeRoute", target))
                         }
                     }

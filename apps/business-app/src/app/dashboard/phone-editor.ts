@@ -192,6 +192,7 @@ export type PhoneRow = {
   pricingDraft?: Input;
   floors?: number;
   reviewedProcurement?: string;
+  reviewedProjectRole?: string;
   operationCreation?: string;
   operationRequest?: {
     format: 1;
@@ -343,6 +344,7 @@ type Store = {
   attachmentIntegrity?: boolean;
   syncConnected?: boolean;
   reviewedProcurement?: number;
+  projectRoleReview?: number;
   rows: PhoneRow[];
   version: number;
   generation?: string;
@@ -4327,6 +4329,15 @@ export function isCompanySettings(row: PhoneRow): boolean {
 export async function removeReviewed(key: string) {
   if (running) throw Error('Wait for the current sync to finish.');
   await access((rows) => {
+    if (
+      rows.some(
+        (row) =>
+          row.key === key && row.reviewedProjectRole && row.state !== 'done',
+      )
+    )
+      throw Error(
+        'The original project-role submission remains saved for receipt review.',
+      );
     if (rows.some((row) => row.key === key && isOperationRequest(row)))
       throw Error(
         'The original material request remains retained. Review its receipt or proven-unsent cancellation.',
@@ -4552,6 +4563,7 @@ export async function syncEditors() {
         (row) =>
           row.state === 'pending' &&
           !row.reviewedProcurement &&
+          !row.reviewedProjectRole &&
           row.input.section !== 'operation_create' &&
           row.input.localPreparation !== true &&
           !isProjectStageLifecycle(row) &&
@@ -4995,6 +5007,71 @@ export async function stageRecord(
       : 'Could not save on this phone.';
   }
 }
+const siteRoles = new Set([
+  'project_director',
+  'project_manager',
+  'architect',
+  'structural_engineer',
+  'site_engineer',
+  'supervisor',
+  'quality_inspector',
+  'watchman',
+  'procurement',
+  'storekeeper',
+  'electrical_engineer',
+  'plumbing_engineer',
+  'mep_engineer',
+  'quantity_surveyor',
+  'accounts_officer',
+  'contractor',
+]);
+export function isProjectRoleDraft(row: PhoneRow) {
+  if (
+    row.kind !== 'site' ||
+    row.state !== 'draft' ||
+    row.file ||
+    row.recovery ||
+    row.reviewedProjectRole ||
+    !gateUuid.test(row.key)
+  )
+    return false;
+  const { projectId, operation, values, target } = row.input;
+  if (
+    typeof projectId !== 'string' ||
+    !gateUuid.test(projectId) ||
+    Object.keys(row.input).length !== 4 ||
+    !values ||
+    typeof values !== 'object' ||
+    Array.isArray(values) ||
+    !target ||
+    typeof target !== 'object' ||
+    Array.isArray(target)
+  )
+    return false;
+  const fields = values as Input;
+  const ref = target as Input;
+  if (operation === 'role')
+    return (
+      Object.keys(ref).length === 0 &&
+      Object.keys(fields).length === 2 &&
+      typeof fields.user_id === 'string' &&
+      gateUuid.test(fields.user_id) &&
+      typeof fields.role === 'string' &&
+      siteRoles.has(fields.role)
+    );
+  return (
+    operation === 'remove_role' &&
+    Object.keys(fields).length === 0 &&
+    Object.keys(ref).length === 2 &&
+    typeof ref.id === 'string' &&
+    gateUuid.test(ref.id) &&
+    typeof ref.version === 'number' &&
+    Number.isInteger(ref.version) &&
+    ref.version > 0 &&
+    ref.version <= 2147483647
+  );
+}
+
 export function draftReview(row: PhoneRow) {
   return JSON.stringify([row.key, row.kind, row.label, row.input]);
 }
@@ -5102,7 +5179,7 @@ export async function submitDraft(key: string, reviewed?: string) {
       (row.kind === 'site' && row.input.operation === 'schedule')
     )
       throw Error('Review the current phone copy in its planning editor.');
-    if (bundled)
+    if (bundled && (!isProjectRoleDraft(row) || store.projectRoleReview !== 1))
       throw Error(
         'This phone copy requires its dedicated review form. It remains saved.',
       );

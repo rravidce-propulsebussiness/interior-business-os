@@ -78,3 +78,26 @@ export function evictionKeys(pages, current, memory, now) {
   const limit = memory >= 6 ? 8 : 5;
   return obsolete.concat(valid.slice(0, Math.max(0, valid.length - limit)));
 }
+
+// Never adopt a cached destination without a fresh native response.
+// Only a normal navigation from the still-mounted route can wait longer.
+export function canHoldNavigation(navigation, target, now) {
+  return Boolean(
+    !navigation.resume &&
+    !navigation.review &&
+    !navigation.pop &&
+    navigation.active === navigation.currentUrl &&
+    target?.version &&
+    remaining(target, now),
+  );
+}
+
+export function matchesNavigationReply(waiting, reply, strict = false) {
+  return Boolean(
+    waiting &&
+    reply &&
+    waiting.url === reply.url &&
+    ((!strict && reply.requestId === undefined) ||
+      waiting.requestId === reply.requestId),
+  );
+}

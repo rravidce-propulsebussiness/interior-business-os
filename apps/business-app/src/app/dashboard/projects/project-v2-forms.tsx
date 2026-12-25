@@ -458,7 +458,6 @@ export function RemoveProjectRole({
     const r = await (phoneSite('remove_role', projectId, new FormData(), {
       id,
       version,
-      title: label,
     }) ?? deactivateConstructionRole(projectId, id, version));
     if (r.saved) router.refresh();
     return r;

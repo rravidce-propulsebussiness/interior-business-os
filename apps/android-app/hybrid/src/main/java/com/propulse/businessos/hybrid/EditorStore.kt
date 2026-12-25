@@ -49,6 +49,7 @@ internal object EditorStore {
                 require(PhoneSync.enabled(c,scope)) { "Turn on Sync to check the original planning receipt. Saved dates and notes remain on this phone." }
             if(request.has("projectGateCommand"))require(PhoneSync.enabled(c,scope)) {"Turn on Sync to submit or check the original gate entry. Its text remains on this phone."}
             val policy=access()
+            result.put("projectRoleReview",if(ModuleRuntime.enabled(c))1 else 0)
             result.put("operationAdminDrafts",if(ModuleRuntime.enabled(c))1 else 0)
             result.put("generation",generation).put("attachmentIntegrity",true).put("protectedOriginals",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("protectedOriginalsAvailable",ModuleRuntime.enabled(c) && ProtectedOriginals.available(c,scope,menu))
@@ -411,6 +412,9 @@ internal object EditorStore {
                 // the transaction. A revoked or newly expired row stays saved.
                 val next=mergeRows()
                 ReviewedProcurement.admit(prior,next,ModuleRuntime.enabled(c)) { row ->
+                    PhoneSync.enabled(c,scope) && SavedWebsite.internet(c) && access().allows(row)
+                }
+                ReviewedProjectRole.admit(prior,next,ModuleRuntime.enabled(c)) { row ->
                     PhoneSync.enabled(c,scope) && SavedWebsite.internet(c) && access().allows(row)
                 }
                 OperationCreation.admit(prior,next,ModuleRuntime.enabled(c)) {access().allows(it)}

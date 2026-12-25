@@ -62,6 +62,7 @@ internal object ProjectRoleCommands {
         require(result.optString("projectId") == input.getString("projectId"))
         require(result.optString("submissionId") == submissionId)
         require(NativeCallUiPolicy.validConnection(result.optString("id")))
+        if(input.getString("operation")=="remove_role")require(result.optString("id")==input.getJSONObject("target").getString("id"))
         require(result.opt("message") is String)
         true
     }.getOrDefault(false)

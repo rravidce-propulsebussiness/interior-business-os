@@ -23,6 +23,7 @@ internal object DocumentSync {
     private val automatic=setOf("gate_add","upload","survey","schedule","curing","plan","drawing","materials")
     fun siteReceiptKind(row:JSONObject):String? {
         if(row.optString("kind")!="site")return null
+        if(ReviewedProjectRole.marked(row))return "project-role"
         return when(row.optJSONObject("input")?.optString("operation")){
             "plan","curing" -> "project-curing"
             "materials" -> "project-material-request"
@@ -38,6 +39,7 @@ internal object DocumentSync {
             result.opt("projectId")!=project || result.opt("submissionId")!=row.opt("key") ||
             result.opt("operation")!=input.opt("operation"))return false
         return when(siteReceiptKind(row)){
+            "project-role" -> ReviewedProjectRole.valid(row) && ProjectRoleCommands.receipt(input,row.getString("key"),result)
             "project-curing" -> NativeCallUiPolicy.validConnection(result.optString("id"))
             "project-material-request" -> {
                 val target=input.optJSONObject("target")?:return false
@@ -57,6 +59,7 @@ internal object DocumentSync {
         if(row.has("recovery"))return false
         if(CutlistLocalDrafts.marked(row))return false
         if(row.optString("state")!="pending")return false
+        if(ReviewedProjectRole.marked(row) || ReviewedProjectRole.supported(row))return ReviewedProjectRole.ready(row)
         if(OperationStockCommands.marked(row))return OperationStockDrafts.ready(row)
         if(OperationStockCommands.stock(row) || OperationStockCommands.legacy(row))return false
         if(OperationInspectionCommands.marked(row))return OperationInspectionDrafts.ready(row)
@@ -442,7 +445,7 @@ internal object DocumentSync {
         if(kind=="quote" && row.optJSONObject("estimate")!=null){
             row.put("kind","sft").put("state","pending").put("input",
                 JSONObject().put("id",remote).put("version",1).put("input",row.remove("estimate")))
-        }else if(kind=="project" || ReviewedProcurement.marked(row) || kind=="record" && input.optString("section")=="attendance"){
+        }else if(kind=="project" || ReviewedProcurement.marked(row) || ReviewedProjectRole.marked(row) || kind=="record" && input.optString("section")=="attendance"){
             row.put("state","done")
         }else{
             row.remove("file")

@@ -22,18 +22,34 @@ class NativeDashboardPolicyTest {
         listOf("/dashboard?tab=finance", "/dashboard/crm/leads?view=board",
             "/dashboard/crm/leads?activity=visits", "/dashboard/crm/leads?q=a&q=b",
             "/dashboard/crm/leads/$lead?manage=true", "/dashboard/crm/leads/not-a-uuid",
-            "/dashboard/crm/leads/$lead#history", "/dashboard/quotations?edit=true")
+            "/dashboard/crm/leads/$lead#history", "/dashboard/quotations?mode=new")
             .forEach { assertNull(it, NativeDashboardPolicy.module(it)) }
     }
-    @Test fun quotationDirectoryOnly() {
-        val base = "/dashboard/quotations"
-        listOf(base, "$base?page=200", "$base?q=Q%2010&status=shared&page=2").forEach {
-            assertEquals("quotations", NativeDashboardPolicy.module(it))
+    @Test fun exactWorkspaceRoutes() {
+        val id = "33333333-3333-4333-8333-333333333333"
+        assertEquals("projects", NativeDashboardPolicy.module("/dashboard/projects"))
+        assertEquals("project-workspaces:$id", NativeDashboardPolicy.module("/dashboard/projects/$id"))
+        assertEquals("quotations", NativeDashboardPolicy.module("/dashboard/quotations"))
+        assertEquals("quotation-workspaces:$id", NativeDashboardPolicy.module("/dashboard/quotations/$id/studio"))
+        assertEquals("expenses", NativeDashboardPolicy.module("/dashboard/finance?tab=expenses"))
+        listOf("/dashboard/projects/$id/payments", "/dashboard/projects/$id?admin=1",
+            "/dashboard/finance?tab=expenses&tab=invoices", "/dashboard/quotations/$id/studio?mode=pdf",
+            "/dashboard/quotations/invalid/studio").forEach { assertNull(NativeDashboardPolicy.module(it)) }
+    }
+    @Test fun registersUseBoundedPagesAndExactIds() {
+        val id = "33333333-3333-4333-8333-333333333333"
+        val root = "/dashboard/operations"
+        for (entity in NativeDashboardPolicy.registers) {
+            assertEquals(entity, NativeDashboardPolicy.module("$root/$entity"))
+            assertEquals(entity, NativeDashboardPolicy.module("$root/$entity/$id"))
+            assertEquals(entity, NativeDashboardPolicy.module("$root/$entity?project=$id&page=200"))
+            assertNull(NativeDashboardPolicy.module("$root/$entity?page=201"))
+            assertNull(NativeDashboardPolicy.module("$root/$entity/$id?page=2"))
         }
-        listOf("?q=x&q=y", "?status=draft", "?page=0", "?page=201", "?page=-1",
-            "?page=2&page=3", "/new", "/packages", "?share=true").forEach {
-            assertNull(NativeDashboardPolicy.module(base + it))
-        }
+        assertNull(NativeDashboardPolicy.module("$root/unlisted"))
+        assertNull(NativeDashboardPolicy.module("$root/project_tasks?project=$id&project=$id"))
+        assertEquals("quotations", NativeDashboardPolicy.module("/dashboard/quotations?page=2"))
+        assertNull(NativeDashboardPolicy.module("/dashboard/quotations?page=0"))
     }
     @Test fun exactExclusiveExpiryAndVersion() {
         assertTrue(NativeDashboardPolicy.current(1000, 2000, 1999, version))

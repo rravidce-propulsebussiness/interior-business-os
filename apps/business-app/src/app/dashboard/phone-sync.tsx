@@ -23,6 +23,7 @@ import {
   isQuotationCommand,
   isOperationDraftAction,
   isProjectSchedule,
+  isProjectRoleDraft,
   canCheckProjectScheduleReceipt,
   isProjectGate,
   isProjectStageLifecycle,
@@ -1665,7 +1666,7 @@ export function WorkReview({ row }: { row: PhoneRow }) {
         !isLegacyOperationStockRow(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
         !(row.kind === 'site' && row.input.operation === 'schedule') &&
-        (bundled ? (
+        (bundled && !isProjectRoleDraft(row) ? (
           <p>
             This preparation is saved for review only. Its original values
             remain on this phone.
@@ -1696,6 +1697,7 @@ export function WorkReview({ row }: { row: PhoneRow }) {
         </p>
       )}
       {row.state !== 'pending' &&
+        !(row.reviewedProjectRole && row.state !== 'done') &&
         !(
           row.kind === 'site' &&
           ['materials', 'plan', 'curing'].includes(

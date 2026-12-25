@@ -195,7 +195,14 @@ import { projectDailyReportTargetSchema } from '@dash/projects/project-daily-rep
 import { projectGateSelection } from '@dash/projects/project-gate-draft-model';
 import { ProjectClientAccessView } from '@dash/projects/project-client-access-view';
 import Link from 'next/link';
-import { evictionKeys, remaining, showLock, watchAccess } from './lease.mjs';
+import {
+  evictionKeys,
+  remaining,
+  showLock,
+  watchAccess,
+  canHoldNavigation,
+  matchesNavigationReply,
+} from './lease.mjs';
 import { RegisterView, RecordView } from '@dash/operations/register-view';
 import { OrdersView } from '@dash/marketplace/orders/orders-view';
 import { RatesView } from '@dash/pricing/construction/rates-view';
@@ -1730,12 +1737,26 @@ const app = createRoot(root);
 const pages = new Map();
 const scroll = new Map();
 const instances = new Map();
+let navigationNotice;
+function clearNavigationNotice() {
+  navigationNotice?.remove();
+  navigationNotice = undefined;
+}
+function showNavigationNotice(message) {
+  clearNavigationNotice();
+  navigationNotice = document.createElement('p');
+  navigationNotice.setAttribute('role', 'status');
+  navigationNotice.className = 'device-navigation-notice';
+  navigationNotice.textContent = message;
+  root.after(navigationNotice);
+}
 const guardActive = watchAccess(
   () => pages.get(active),
   () => {
     pages.clear();
     scroll.clear();
     instances.clear();
+    clearNavigationNotice();
     app.unmount();
     showLock(root);
   },
@@ -1881,6 +1902,7 @@ if (initial.persistViews && initial.module !== 'whatsapp') {
 if (bridge && initial.module !== 'whatsapp') {
   history.scrollRestoration = 'manual';
   let waiting;
+  let navigationSerial = 0;
   function scheduleSelection(entry, target) {
     if (
       !target ||
@@ -2522,14 +2544,27 @@ if (bridge && initial.module !== 'whatsapp') {
       waiting.replace === replace
     )
       return;
+    if (!guardActive()) return;
     if (!resume) persist();
+    clearNavigationNotice();
     waiting?.review?.complete(
       false,
       'Review was interrupted. The saved copy remains held.',
     );
     clearTimeout(waiting?.timer);
+    const requestId = String(++navigationSerial);
+    const cached = pages.get(url);
+    const hold = () =>
+      canHoldNavigation(
+        { resume, review, pop, active, currentUrl: location.href },
+        cached,
+        Date.now(),
+      );
     const fallback = (denied = false) => {
+      if (waiting?.requestId !== requestId) return;
+      clearTimeout(waiting.timer);
       waiting = null;
+      if (!guardActive()) return;
       if (review) {
         review.complete(
           false,
@@ -2552,26 +2587,48 @@ if (bridge && initial.module !== 'whatsapp') {
           window.dispatchEvent(new Event('business-access-revoked'));
         return;
       }
+      // A slow read is not authorization for the target. Keep only the
+      // current authorized screen, without restarting its document.
+      if (!denied && hold()) {
+        showNavigationNotice(
+          'Saved workspace is taking longer to open. Tap its link again to retry.',
+        );
+        return;
+      }
+      clearNavigationNotice();
       if (pop) location.reload();
       else if (replace) location.replace(url);
       else location.assign(url);
     };
+    const slow = () => {
+      if (waiting?.requestId !== requestId) return;
+      if (!hold()) return fallback();
+      if (!guardActive()) return;
+      showNavigationNotice('Checking the saved workspace…');
+      waiting.timer = setTimeout(fallback, 12000);
+    };
     waiting = {
       url,
+      requestId,
       pop,
       replace,
       resume,
       review,
       fallback,
-      timer: setTimeout(fallback, 3000),
+      timer: setTimeout(slow, 3000),
     };
-    const cached = pages.get(url);
-    bridge.postMessage(
+    const version =
       cached?.version &&
-        remaining(cached, Date.now()) &&
-        (!cached.retainedProjectBody || review)
-        ? JSON.stringify({ url, version: cached.version })
-        : url,
+      remaining(cached, Date.now()) &&
+      (!cached.retainedProjectBody || review)
+        ? cached.version
+        : undefined;
+    bridge.postMessage(
+      initial.navigationProtocol === 1
+        ? JSON.stringify({ url, version, requestId })
+        : version
+          ? JSON.stringify({ url, version })
+          : url,
     );
   }
   window.addEventListener('business-workspace-resume', (event) => {
@@ -3130,8 +3187,18 @@ if (bridge && initial.module !== 'whatsapp') {
     navigate(url.href, false, event.detail.replace);
   });
   bridge.onmessage = (event) => {
-    const { url, options } = JSON.parse(event.data);
-    if (url !== waiting?.url || !guardActive()) return;
+    const reply = JSON.parse(event.data);
+    if (
+      !matchesNavigationReply(
+        waiting,
+        reply,
+        initial.navigationProtocol === 1,
+      ) ||
+      !guardActive()
+    )
+      return;
+    const { url, options } = reply;
+    clearNavigationNotice();
     clearTimeout(waiting.timer);
     if (!options) return waiting.fallback(true);
     const cached = pages.get(url);
