@@ -2,14 +2,35 @@ import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { workspaceModules } from '../../domain/workspace-modules';
-import { Field, Screen, ui } from '../../ui/components';
+import { Empty, Field, Screen, ui } from '../../ui/components';
 import { colors } from '../../ui/tokens';
 import { useWorkspace } from '../../data/WorkspaceProvider';
 
 export default function Modules() {
   const { store } = useWorkspace();
   const [search, setSearch] = useState('');
+  const tokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const groups = [...new Set(workspaceModules.map((module) => module.group))];
+  const sections = groups
+    .map((group) => ({
+      group,
+      matches: workspaceModules.filter((module) => {
+        if (
+          !(
+            store?.can('record:read', module.id) ||
+            store?.can('draft:read', module.id)
+          ) ||
+          module.group !== group
+        )
+          return false;
+        if (!tokens.length) return true;
+        const haystack = `${module.title} ${module.id} ${group}`
+          .replaceAll('_', ' ')
+          .toLowerCase();
+        return tokens.every((token) => haystack.includes(token));
+      }),
+    }))
+    .filter((section) => section.matches.length > 0);
   return (
     <Screen
       title="Business modules"
@@ -21,18 +42,8 @@ export default function Modules() {
         onChange={setSearch}
         placeholder="Projects, inventory, finance…"
       />
-      {groups.map((group) => {
-        const matches = workspaceModules.filter(
-          (module) =>
-            (store?.can('record:read', module.id) ||
-              store?.can('draft:read', module.id)) &&
-            module.group === group &&
-            `${module.title} ${module.id}`
-              .toLowerCase()
-              .includes(search.toLowerCase()),
-        );
-        if (!matches.length) return null;
-        return (
+      {sections.length ? (
+        sections.map(({ group, matches }) => (
           <View key={group} style={s.group}>
             <Text style={ui.section}>{group}</Text>
             <View style={s.grid}>
@@ -55,8 +66,13 @@ export default function Modules() {
               ))}
             </View>
           </View>
-        );
-      })}
+        ))
+      ) : (
+        <Empty
+          title="No matching modules"
+          detail="Try a different keyword or clear the search to see all authorized modules."
+        />
+      )}
     </Screen>
   );
 }

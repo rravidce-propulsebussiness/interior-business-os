@@ -2,14 +2,28 @@ import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { operationFormDefinitions } from '../../domain/operation-form';
-import { Field, Notice, Screen, ui } from '../../ui/components';
+import { Empty, Field, Notice, Screen, ui } from '../../ui/components';
 import { colors } from '../../ui/tokens';
 
 export default function Operations() {
   const [search, setSearch] = useState('');
+  const tokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const groups = [
     ...new Set(operationFormDefinitions.map((item) => item.group)),
   ];
+  const sections = groups
+    .map((group) => ({
+      group,
+      items: operationFormDefinitions.filter((item) => {
+        if (item.group !== group) return false;
+        if (!tokens.length) return true;
+        const haystack = `${item.title} ${item.id} ${group}`
+          .replaceAll('_', ' ')
+          .toLowerCase();
+        return tokens.every((token) => haystack.includes(token));
+      }),
+    }))
+    .filter((section) => section.items.length > 0);
   return (
     <Screen
       title="Site operations"
@@ -21,19 +35,14 @@ export default function Operations() {
         onChange={setSearch}
         placeholder="Inspection, work order, stock, snag…"
       />
-      {groups.map((group) => (
-        <View key={group} style={s.group}>
-          <Text style={ui.section}>
-            {group.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase())}
-          </Text>
-          <View style={s.grid}>
-            {operationFormDefinitions
-              .filter(
-                (item) =>
-                  item.group === group &&
-                  item.title.toLowerCase().includes(search.toLowerCase()),
-              )
-              .map((item) => (
+      {sections.length ? (
+        sections.map(({ group, items }) => (
+          <View key={group} style={s.group}>
+            <Text style={ui.section}>
+              {group.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase())}
+            </Text>
+            <View style={s.grid}>
+              {items.map((item) => (
                 <Pressable
                   accessibilityRole="link"
                   key={item.id}
@@ -47,9 +56,15 @@ export default function Operations() {
                   <Text style={ui.link}>Prepare →</Text>
                 </Pressable>
               ))}
+            </View>
           </View>
-        </View>
-      ))}
+        ))
+      ) : (
+        <Empty
+          title="No matching operations"
+          detail="Try a different keyword or clear the search to see all site operations."
+        />
+      )}
       <Notice>
         Preparing and validating a draft does not approve, post or submit the
         operation.
