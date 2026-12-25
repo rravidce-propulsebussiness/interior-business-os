@@ -217,6 +217,7 @@ class NativeFiles:
         self.mutated = None
         self.mutation_attempted = False
         self.restored = False
+        self.preservation_changes = []
 
     def identify(self):
         value = self.device.adb('shell', 'pm', 'list', 'packages', '-U', '--user', '0', PACKAGE)
@@ -434,6 +435,14 @@ cmp -s "$backup/{b}" {p}''')
         required = ('a-db', 'a-wal', 'b-db', 'b-wal', 'secure', 'secure-bak')
         changed = [name for name in required if current[name] != self.mutated[name]]
         if changed:
+            # Diagnose only which fixed slot changed. No private paths, file
+            # sizes, digests or contents cross the retained evidence boundary.
+            self.preservation_changes = [{
+                'slot': name,
+                'beforePresent': self.mutated[name] is not None,
+                'afterPresent': current[name] is not None,
+                'contentChanged': self.mutated[name] is not None and current[name] is not None,
+            } for name in changed]
             error = EncryptionAcceptanceError('preservation')
             error.changed_slots = changed
             raise error
@@ -560,6 +569,7 @@ def run_acceptance(device, source, apk_digest, output, runtime):
                     'passed': False, 'reason': error.reason,
                     'restorationAttempted': files.mutation_attempted,
                     'restorationVerified': files.restored,
+                    'preservationChanges': files.preservation_changes,
                     # Fixed slot names only: no hashes, values, paths or key bytes.
                     'changedSlots': [name for name in ('a-db', 'a-wal', 'b-db', 'b-wal', 'secure', 'secure-bak')
                                      if name in getattr(error, 'changed_slots', ())],

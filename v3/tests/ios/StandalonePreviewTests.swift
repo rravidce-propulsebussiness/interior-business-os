@@ -1,0 +1,241 @@
+import Foundation
+import XCUIAutomation
+import XCTest
+
+/// Drives only the ordinary UI of the previously verified, installed preview.
+/// The target has no app dependency or alternative application build product.
+@MainActor
+final class StandalonePreviewTests: XCTestCase {
+    private let bundleIdentifier = "in.sghomes.businessos.v3development"
+    private let draftA = "LocalIOSPreviewA123"
+    private let draftB = "LocalIOSPreviewB123"
+    private lazy var app = XCUIApplication(bundleIdentifier: bundleIdentifier)
+    private enum AcceptanceFailure: Error { case prerequisite }
+
+    private func require(_ condition: Bool, _ message: String) throws {
+        guard condition else {
+            XCTFail(message)
+            throw AcceptanceFailure.prerequisite
+        }
+    }
+
+    private func stage(_ name: String) {
+        print("BUSINESS_OS_IOS_STAGE=\(name)")
+    }
+
+    private func element(_ labels: [String], type: XCUIElement.ElementType = .any) -> XCUIElement {
+        app.descendants(matching: type).matching(
+            NSPredicate(format: "label IN %@ OR identifier IN %@", argumentArray: [labels, labels])
+        ).firstMatch
+    }
+
+    @discardableResult
+    private func wait(_ labels: [String], timeout: TimeInterval = 30) throws -> XCUIElement {
+        let result = element(labels)
+        try require(result.waitForExistence(timeout: timeout), "Expected synthetic preview control is missing")
+        return result
+    }
+
+    private func contentScroll() throws -> XCUIElement {
+        let content = app.descendants(matching: .any).matching(identifier: "workspace-content").firstMatch
+        try require(content.exists, "The preview content container is missing")
+        let scroll = content.scrollViews.firstMatch
+        try require(scroll.exists, "The preview content scroll container is missing")
+        return scroll
+    }
+
+    @discardableResult
+    private func seek(_ labels: [String]) throws -> XCUIElement {
+        for _ in 0..<12 {
+            let candidate = element(labels)
+            if candidate.exists && candidate.isHittable { return candidate }
+            let scroll = try contentScroll()
+            scroll.swipeUp()
+        }
+        XCTFail("Expected synthetic preview control was not reachable")
+        throw AcceptanceFailure.prerequisite
+    }
+
+    private func tap(_ labels: [String]) throws {
+        let control = try seek(labels)
+        control.tap()
+    }
+
+    private func route(_ path: String, title: String) throws {
+        let paths = ["/modules/leads", "/settings", "/quotations", "/boq"]
+        try require(paths.contains(path), "Only fixed synthetic preview routes are permitted")
+        guard let url = URL(string: "businessosv3dev://" + path) else {
+            throw AcceptanceFailure.prerequisite
+        }
+        app.open(url)
+        try require(app.wait(for: .runningForeground, timeout: 30), "Preview is not in the foreground")
+        try wait([title])
+    }
+
+    private func createDraft(_ value: String) throws {
+        try route("/modules/leads", title: "Leads")
+        try wait(["Open Sample villa enquiry", "Sample villa enquiry"])
+        try tap(["New local draft"])
+        try wait(["Saved locally · not submitted"])
+        let field = element(["Name *", "Name"], type: .textField)
+        try require(field.waitForExistence(timeout: 30) && field.isHittable, "Synthetic draft name field is missing")
+        field.tap()
+        field.typeText(value)
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            field.value as? String == value
+        }, object: nil)
+        try require(XCTWaiter.wait(for: [changed], timeout: 30) == .completed, "Exact synthetic draft value was not entered")
+        // A subsequent register read and actual process restart independently
+        // check persistence; a transient save badge alone is insufficient.
+        try wait(["Saved locally · not submitted"])
+        try route("/modules/leads", title: "Leads")
+        try wait(["Open " + value, value])
+    }
+
+    private func openDraft(_ value: String) throws {
+        try route("/modules/leads", title: "Leads")
+        try tap(["Open " + value, value])
+        let field = element(["Name *", "Name"], type: .textField)
+        try require(field.waitForExistence(timeout: 30), "Recovered draft field is missing")
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            field.value as? String == value
+        }, object: nil)
+        try require(XCTWaiter.wait(for: [restored], timeout: 30) == .completed, "Recovered raw draft value differs")
+        try wait(["Saved locally · not submitted"])
+    }
+
+    private func switchWorkspace(to name: String) throws {
+        try require(name == "A" || name == "B", "Only synthetic A/B workspaces are permitted")
+        try route("/settings", title: "Sync & settings")
+        try tap(["Switch to test workspace " + name])
+        try wait(["Active synthetic workspace: " + name])
+    }
+
+    private func absentDraft(_ value: String) throws {
+        try route("/modules/leads", title: "Leads")
+        try wait(["Open Sample villa enquiry", "Sample villa enquiry"])
+        try require(!element(["Open " + value, value]).exists, "A draft crossed the synthetic workspace boundary")
+    }
+
+    private func quotation(create: Bool) throws {
+        try route("/quotations", title: "Prepare quotation")
+        try wait(["Draft saved on this device"])
+        if create { try tap(["Add floor"]) }
+        for _ in 0..<12 {
+            let total = app.descendants(matching: .any).matching(
+                NSPredicate(format: "label MATCHES %@", "₹\\s*43,20,000\\.00")
+            ).firstMatch
+            if total.exists && total.isHittable { return }
+            let scroll = try contentScroll()
+            scroll.swipeUp()
+        }
+        XCTFail("The expected two-floor quotation total is missing")
+        throw AcceptanceFailure.prerequisite
+    }
+
+    private func boq(create: Bool) throws {
+        try route("/boq", title: "Construction BOQ")
+        try wait(["Local draft"])
+        if create {
+            try tap(["Add floor"])
+            // Generation is above the expanded floors in the normal form.
+            for _ in 0..<12 {
+                let generate = element(["Generate quantities"])
+                if generate.exists && generate.isHittable { break }
+                let scroll = try contentScroll()
+                scroll.swipeDown()
+            }
+            try tap(["Generate quantities"])
+        }
+        var countFound = false
+        var floorsFound = false
+        for _ in 0..<16 {
+            let count = app.descendants(matching: .any).matching(
+                NSPredicate(format: "label MATCHES %@", "[1-9][0-9]* calculated work items")
+            ).firstMatch
+            let floors = app.descendants(matching: .any).matching(
+                NSPredicate(format: "label MATCHES %@", "Generated from 2 floor\\(s\\)\\.\\s+Quantities and units follow the shared Business OS calculation engine\\.")
+            ).firstMatch
+            countFound = countFound || count.exists
+            floorsFound = floorsFound || floors.exists
+            if countFound && floorsFound { return }
+            let scroll = try contentScroll()
+            scroll.swipeUp()
+        }
+        XCTFail("The expected generated two-floor BOQ is missing")
+        throw AcceptanceFailure.prerequisite
+    }
+
+    private func restart() throws {
+        app.terminate()
+        try require(app.wait(for: .notRunning, timeout: 30), "The previous preview process did not terminate")
+        app.launch()
+        try require(app.wait(for: .runningForeground, timeout: 30), "The standalone preview did not relaunch")
+    }
+
+    func testStandaloneLocalRecovery() throws {
+        #if !targetEnvironment(simulator)
+        XCTFail("Physical-device execution is not permitted by this harness")
+        throw AcceptanceFailure.prerequisite
+        #endif
+        continueAfterFailure = false
+        guard let simulator = ProcessInfo.processInfo.environment["SIMULATOR_UDID"], UUID(uuidString: simulator) != nil else {
+            XCTFail("The simulator identity is unavailable")
+            throw AcceptanceFailure.prerequisite
+        }
+        guard let expected = Bundle(for: StandalonePreviewTests.self).object(forInfoDictionaryKey: "BusinessOSExpectedSimulatorUDID") as? String,
+              UUID(uuidString: expected) != nil,
+              simulator.lowercased() == expected.lowercased() else {
+            XCTFail("The UI test runner is not on the simulator owned by this run")
+            throw AcceptanceFailure.prerequisite
+        }
+        stage("launch")
+        app.launch()
+        try require(app.wait(for: .runningForeground, timeout: 30), "The standalone preview did not launch")
+        let connectivity = try wait(["Network available", "Offline · saved on device"])
+        let observedConnectivity: String
+        switch connectivity.label {
+        case "Network available": observedConnectivity = "network-available"
+        case "Offline · saved on device": observedConnectivity = "offline"
+        default: throw AcceptanceFailure.prerequisite
+        }
+        try route("/settings", title: "Sync & settings")
+        try wait(["Active synthetic workspace: A"])
+        try absentDraft(draftA)
+        try absentDraft(draftB)
+        stage("draft-a")
+        try createDraft(draftA)
+        stage("quotation")
+        try quotation(create: true)
+        stage("boq")
+        try boq(create: true)
+        stage("workspace-b")
+        try switchWorkspace(to: "B")
+        try absentDraft(draftA)
+        try createDraft(draftB)
+        try switchWorkspace(to: "A")
+        try absentDraft(draftB)
+        stage("restart-a")
+        try restart()
+        try openDraft(draftA)
+        stage("recover-calculations")
+        try quotation(create: false)
+        try boq(create: false)
+        try switchWorkspace(to: "B")
+        try absentDraft(draftA)
+        stage("restart-b")
+        try restart()
+        try openDraft(draftB)
+        stage("complete")
+        let result: [String: Any] = [
+            "version": 1, "bundleIdentifier": bundleIdentifier,
+            "simulatorUDID": simulator, "observedConnectivity": observedConnectivity,
+            "standaloneLaunch": true, "localDraftRecovered": true,
+            "workspaceIsolation": true, "bothWorkspacesRecovered": true,
+            "quotationRecovered": true, "boqRecovered": true,
+        ]
+        let data = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
+        guard let text = String(data: data, encoding: .utf8) else { throw AcceptanceFailure.prerequisite }
+        print("BUSINESS_OS_IOS_ACCEPTANCE=" + text)
+    }
+}

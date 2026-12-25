@@ -67,6 +67,8 @@ jobs:
           v3/scripts/*.test.mjs
       - name: Exercise native offline smoke harness guards
         run: python3 -m unittest discover -s v3/scripts -p 'test_android*.py'
+      - name: Exercise isolated iOS simulator harness guards
+        run: python3 -m unittest discover -s v3/scripts -p 'test_ios*.py'
       - name: Check universal and shared-engine strict types
         run: |
           pnpm --filter @business-os/universal typecheck
@@ -250,7 +252,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   ios-simulator-compile:
-    name: Compile unsigned iOS simulator application
+    name: Compile and exercise unsigned iOS simulator preview
     needs: data-foundation
     # SDK 58 requires Xcode 26.4+. This explicit image provides Xcode 26.6.
     # Sources: docs.expo.dev/versions/v58.0.0 and actions/runner-images.
@@ -288,33 +290,38 @@ jobs:
           node --print "require.resolve('expo/package.json')"
           node --print "require.resolve('react-native/package.json')"
           pod install 2>&1 | tee "$RUNNER_TEMP/v3-ios-pods.log"
-      - name: Compile simulator application without Apple signing
+      - name: Compile standalone Release simulator application without Apple signing
         run: |
           set -euo pipefail
           node v3/scripts/ios-workspace.mjs
           source .tools/v3-ci/ios-workspace.env
-          xcodebuild -workspace "$V3_IOS_WORKSPACE" -scheme "$V3_IOS_SCHEME" -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/v3-ios" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build | tee "$RUNNER_TEMP/v3-ios-build.log"
-          python3 - <<'PY'
-          import json, os, plistlib
-          from pathlib import Path
-          products = Path(os.environ['RUNNER_TEMP']) / 'v3-ios/Build/Products/Debug-iphonesimulator'
-          apps = list(products.glob('*.app'))
-          matches = []
-          for app in apps:
-              with (app / 'Info.plist').open('rb') as file:
-                  info = plistlib.load(file)
-              if info.get('CFBundleIdentifier') == 'in.sghomes.businessos.v3development':
-                  matches.append(app.name)
-          assert len(matches) == 1, 'Expected exactly one isolated development application'
-          Path('.tools/v3-ci/ios-integrity.json').write_text(json.dumps({'kind':'unsigned-simulator-build','bundleIdentifier':'in.sghomes.businessos.v3development','app':matches[0],'productionRelease':False,'deviceRuntimeVerified':False}, indent=2) + '\n')
-          PY
-      - name: Preserve unsigned simulator compile evidence
+          xcodebuild -workspace "$V3_IOS_WORKSPACE" -scheme "$V3_IOS_SCHEME" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/v3-ios" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build | tee "$RUNNER_TEMP/v3-ios-build.log"
+      - name: Verify isolated simulator identity and embedded release bundle
+        run: >-
+          python3 v3/scripts/ios_simulator_acceptance.py verify
+          --products "$RUNNER_TEMP/v3-ios/Build/Products/Release-iphonesimulator"
+          --source "$GITHUB_SHA"
+          --output .tools/v3-ci/ios-preview
+      - name: Verify standalone launch and local recovery on one fresh simulator
+        # This does not disable the runner's network or claim actual offline use.
+        # The separate test target cannot rebuild or substitute the verified app.
+        run: >-
+          python3 v3/scripts/ios_simulator_acceptance.py runtime
+          --artifact .tools/v3-ci/ios-preview
+          --source "$GITHUB_SHA"
+          --project v3/tests/ios/BusinessOSPreviewRuntime.xcodeproj
+          --output .tools/v3-ci/ios-runtime
+      - name: Preserve isolated simulator preview and qualified acceptance evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: v3-ios-simulator-compile-${{ github.sha }}
           path: |
-            .tools/v3-ci/ios-integrity.json
+            .tools/v3-ci/ios-preview/ios-integrity.json
+            .tools/v3-ci/ios-preview/ios-app-manifest.json
+            .tools/v3-ci/ios-preview/Business-OS-V3-Simulator-Preview.zip
+            .tools/v3-ci/ios-runtime/ios-runtime.json
+            .tools/v3-ci/ios-runtime/ios-runtime-failure.json
             apps/universal/ios/Podfile.lock
             ${{ runner.temp }}/v3-ios-pods.log
             ${{ runner.temp }}/v3-ios-build.log

@@ -288,8 +288,53 @@ class OpaqueFilesystemChecks(unittest.TestCase):
                 with self.assertRaises(native.EncryptionAcceptanceError) as caught:
                     f.files.verify_failure_preserved()
                 self.assertEqual(caught.exception.reason, 'preservation')
+                self.assertEqual(caught.exception.changed_slots, [slot])
+                self.assertEqual(f.files.preservation_changes, [{
+                    'slot': slot, 'beforePresent': case != 'missing-key',
+                    'afterPresent': True, 'contentChanged': case != 'missing-key',
+                }])
                 f.files.restore()
                 self.assertTrue(f.snapshot() == f.before, 'Every original opaque file must be restored')
+
+    def test_removed_committed_slot_remains_a_failure_with_presence_only_diagnostic(self):
+        with FilesystemFixture() as f:
+            f.files.prepare(); f.files.mutate()
+            f.local(native.fixed_slots()[0][1]).unlink()
+            with self.assertRaises(native.EncryptionAcceptanceError) as caught:
+                f.files.verify_failure_preserved()
+            self.assertEqual(caught.exception.reason, 'preservation')
+            self.assertEqual(f.files.preservation_changes, [{
+                'slot': 'a-db', 'beforePresent': True, 'afterPresent': False,
+                'contentChanged': False,
+            }])
+            f.files.restore()
+            self.assertTrue(f.snapshot() == f.before, 'Every original opaque file must be restored')
+
+    def test_preservation_diagnostic_is_bounded_to_fixed_slot_names_and_booleans(self):
+        files = native.NativeFiles(Device(), SOURCE, 'missing-key')
+        files.mutated = {name: {'bytes': 17, 'sha256': 'a' * 64} for name, _, _ in native.fixed_slots()}
+        current = {name: {'bytes': 23, 'sha256': 'b' * 64} for name, _, _ in native.fixed_slots()}
+        files.mutated['private-unrecognized-path'] = {'secret': 'do-not-export'}
+        current['private-unrecognized-path'] = {'secret': 'also-private'}
+        files.run = Mock(return_value=current)
+        with self.assertRaises(native.EncryptionAcceptanceError) as caught:
+            files.verify_failure_preserved()
+        self.assertEqual(caught.exception.reason, 'preservation')
+        expected = ('a-db', 'a-wal', 'b-db', 'b-wal', 'secure', 'secure-bak')
+        self.assertEqual(files.preservation_changes, [{
+            'slot': name, 'beforePresent': True, 'afterPresent': True,
+            'contentChanged': True,
+        } for name in expected])
+        encoded = json.dumps(files.preservation_changes)
+        for private in ('sha256', 'bytes', 'secret', 'private', 'a' * 64, 'b' * 64):
+            self.assertNotIn(private, encoded)
+
+    def test_unchanged_committed_slots_have_no_change_diagnostic(self):
+        files = native.NativeFiles(Device(), SOURCE, 'missing-key')
+        files.mutated = {name: None for name, _, _ in native.fixed_slots()}
+        files.run = Mock(return_value=dict(files.mutated))
+        self.assertTrue(files.verify_failure_preserved())
+        self.assertEqual(files.preservation_changes, [])
 
     def test_source_symlink_hardlink_world_write_and_wrong_owner_are_rejected(self):
         for kind in ('symlink', 'hardlink', 'mode', 'owner'):
@@ -499,6 +544,7 @@ class OrchestrationChecks(unittest.TestCase):
                 self.mutation_attempted = False
                 self.restored = False
                 self.restore_calls = 0
+                self.preservation_changes = []
                 instances.append(self)
             def prepare(self): return True
             def mutate(self):
@@ -541,6 +587,33 @@ class OrchestrationChecks(unittest.TestCase):
                 self.assertEqual(instances[0].restore_calls, 1)
                 self.assertEqual(device.uid, '2000')
                 device.launch.assert_not_called()
+
+    def test_preservation_failure_retains_only_fixed_diagnostic_and_still_restores(self):
+        device, instances, Files = self.setup_case()
+        diagnostic = [{
+            'slot': 'secure', 'beforePresent': False, 'afterPresent': True,
+            'contentChanged': False,
+        }]
+        def changed(files):
+            files.preservation_changes = diagnostic
+            error = native.EncryptionAcceptanceError('preservation')
+            error.changed_slots = ['secure']
+            raise error
+        Files.verify_failure_preserved = changed
+        with tempfile.TemporaryDirectory() as temp, patch.object(native, 'NativeFiles', Files), patch.object(native, 'create_canary'), patch.object(native, 'verify_canary'), patch.object(native, 'app_contains', return_value=False):
+            with self.assertRaises(native.EncryptionAcceptanceError) as caught:
+                native.run_acceptance(device, SOURCE, DIGEST, Path(temp), runtime())
+            self.assertEqual(caught.exception.reason, 'preservation')
+            failure = json.loads((Path(temp) / 'native-encryption-failure.json').read_text())
+            self.assertEqual(failure['preservationChanges'], diagnostic)
+            self.assertEqual(failure['changedSlots'], ['secure'])
+            self.assertEqual(failure['phase'], 'preservation')
+            self.assertFalse(failure['passed'])
+            self.assertTrue(failure['restorationVerified'])
+            self.assertEqual(instances[0].restore_calls, 1)
+            self.assertEqual(device.uid, '2000')
+            self.assertFalse((Path(temp) / 'native-encryption-acceptance.json').exists())
+            device.launch.assert_not_called()
 
     def test_both_ci_gates_include_the_new_suite_and_positive_launch_remains_strict(self):
         root = Path(__file__).parents[2]
