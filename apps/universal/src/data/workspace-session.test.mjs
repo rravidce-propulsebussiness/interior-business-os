@@ -19,10 +19,27 @@ function fixture(t) {
   ];
   let activeAdmission = true;
   const retirement = new Set();
+  const lifecycleListeners = new Set();
+  const timers = new Set();
+  const readActions = ['record:read', 'projection:replace', 'projection:delta'];
+  const makeAuthority = (actions) =>
+    Object.freeze({
+      capabilities: Object.freeze([
+        Object.freeze({
+          module: 'leads',
+          domain: 'lead',
+          projection: 'lead-root-v1',
+          scope: Object.freeze({ kind: 'organization' }),
+          actions: Object.freeze([...actions]),
+        }),
+      ]),
+    });
+  let authority = makeAuthority(readActions);
   const admission = {
     options: {
       scope: { userId: 'staging-user', organizationId: 'staging-company' },
-      access: { kind: 'verified' },
+      access: { kind: 'verified', getAuthority: () => authority },
+      now: () => Date.parse('2026-12-25T12:00:00Z'),
     },
     recordCount: 1,
     observedAt: '2026-12-25T12:00:00Z',
@@ -34,6 +51,18 @@ function fixture(t) {
       calls.push(['install', store]);
       this.assertCurrent();
       store.installed = true;
+    },
+    createSynchronizer(store, policy) {
+      calls.push(['coordinator', store]);
+      return {
+        async refresh() {
+          if (!policy.enabled() || !policy.online()) return 'blocked';
+          calls.push(['refresh', store]);
+          return 'unchanged';
+        },
+        nextAllowedAt: () => 0,
+        close: () => admission.close(),
+      };
     },
     subscribeRetirement(callback) {
       if (!activeAdmission) callback();
@@ -49,6 +78,18 @@ function fixture(t) {
   };
   const dependencies = {
     fixtures,
+    lifecycle: {
+      isForeground: () => true,
+      subscribe(listener) {
+        lifecycleListeners.add(listener);
+        return () => lifecycleListeners.delete(listener);
+      },
+    },
+    schedule(callback, delay) {
+      const timer = { callback, delay };
+      timers.add(timer);
+      return () => timers.delete(timer);
+    },
     async open(options) {
       calls.push(['open', options]);
       let active = true;
@@ -105,8 +146,21 @@ function fixture(t) {
     },
   };
   const session = new WorkspaceSession(dependencies);
+  session.setOnline(true);
   t.after(() => session.dispose());
-  return { calls, stores, session, dependencies, admission };
+  return {
+    calls,
+    stores,
+    session,
+    dependencies,
+    admission,
+    timers,
+    lifecycleListeners,
+    setActions: (actions) => {
+      authority = makeAuthority(actions);
+    },
+    readActions,
+  };
 }
 
 test('installs a fresh staging read before publishing it in the same workspace', async (t) => {
@@ -197,14 +251,16 @@ test('expiry during a pending installation never publishes its records', async (
 test('disposal while native storage is opening closes the late connection', async (t) => {
   const f = fixture(t);
   const opened = deferred();
+  const entered = deferred();
   const original = f.dependencies.open;
   f.dependencies.open = async (options) => {
     const store = await original(options);
+    entered.resolve();
     await opened.promise;
     return store;
   };
   const starting = f.session.start();
-  await Promise.resolve();
+  await entered.promise;
   await f.session.dispose();
   opened.resolve();
   await assert.rejects(starting, /retired/);
@@ -287,4 +343,97 @@ test('a voluntary switch clears the retired staging view before asynchronous clo
   await returning;
   assert.equal(f.session.getSnapshot().store.mode, 'fixture');
   assert.equal(f.session.getSnapshot().switching, false);
+});
+
+test('automatic read pause is session state and manual refresh does not write workspace settings', async (t) => {
+  const f = fixture(t);
+  await f.session.start();
+  await f.session.openStaging();
+  assert.equal(f.timers.size, 1);
+  assert.equal([...f.timers][0].delay, 30_000);
+  f.session.setStagingReadsPaused(true);
+  assert.equal(f.timers.size, 0);
+  assert.equal(await f.session.refreshStagingLeads(), 'unchanged');
+  assert.equal(f.session.getSnapshot().readSync.paused, true);
+  assert.equal(f.timers.size, 0);
+  assert.equal(f.calls.filter(([name]) => name === 'refresh').length, 1);
+  assert.equal(f.calls.filter(([name]) => name === 'sync').length, 0);
+  f.session.setOnline(false);
+  assert.equal(await f.session.refreshStagingLeads(), 'blocked');
+  f.session.setStagingReadsPaused(false);
+  assert.equal(f.timers.size, 0);
+  f.session.setOnline(true);
+  assert.equal(f.timers.size, 1);
+  assert.equal([...f.timers][0].delay, 1);
+});
+
+test('a physical lifecycle event cancels scheduling and requires a fresh explicit admission', async (t) => {
+  const f = fixture(t);
+  await f.session.start();
+  await f.session.openStaging();
+  assert.equal(f.timers.size, 1);
+  for (const listener of [...f.lifecycleListeners]) listener();
+  assert.equal(f.timers.size, 0);
+  assert.equal(f.session.getSnapshot().store, null);
+  assert.equal(f.session.getSnapshot().readSync, null);
+  for (const listener of [...f.lifecycleListeners]) listener();
+  f.session.setOnline(true);
+  assert.equal(await f.session.refreshStagingLeads(), 'revoked');
+  assert.equal(f.calls.filter(([name]) => name === 'admission').length, 1);
+});
+
+test('an offline open cannot dispatch a bootstrap and retains the fixture owner', async (t) => {
+  const f = fixture(t);
+  await f.session.start();
+  const previous = f.session.getSnapshot().store;
+  f.session.setOnline(false);
+  await assert.rejects(f.session.openStaging(), /Connect before/);
+  assert.equal(f.session.getSnapshot().store, previous);
+  assert.equal(f.calls.filter(([name]) => name === 'admission').length, 0);
+});
+
+for (const kind of [
+  'initial-edit-capability',
+  'later-edit-admission',
+  'intrinsic-store-edit-history',
+]) {
+  test(`${kind} permanently preserves unresolved editor failure barriers`, async (t) => {
+    const f = fixture(t);
+    if (kind === 'initial-edit-capability')
+      f.setActions([...f.readActions, 'draft:write']);
+    await f.session.start();
+    await f.session.openStaging();
+    const store = f.session.getSnapshot().store;
+    if (kind === 'later-edit-admission') f.session.noteEditingAdmitted(store);
+    if (kind === 'intrinsic-store-edit-history')
+      Object.defineProperty(store, 'hasEverAdmittedEdit', { get: () => true });
+    // Even if current permissions return to read-only after an edit grant
+    // expires, previously accepted unsaved work must still block a switch.
+    f.setActions(f.readActions);
+    store.flush = async () => {
+      throw new Error('unsaved editor');
+    };
+    await assert.rejects(f.session.returnToFixture(), /unsaved editor/);
+    assert.equal(f.session.getSnapshot().store, store);
+    assert.equal(f.session.getSnapshot().kind, 'staging');
+    assert.equal(store.isActive(), true);
+    assert.equal(f.calls.filter(([name]) => name === 'revoke').length, 0);
+  });
+}
+
+test('a canceled timer cannot dispatch or clear a newer resumed timer even if its callback is already queued', async (t) => {
+  const f = fixture(t);
+  await f.session.start();
+  await f.session.openStaging();
+  const canceled = [...f.timers][0];
+  f.session.setStagingReadsPaused(true);
+  f.session.setStagingReadsPaused(false);
+  const current = [...f.timers][0];
+  assert.notEqual(current, canceled);
+  canceled.callback();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(f.calls.filter(([name]) => name === 'refresh').length, 0);
+  assert.equal(f.timers.has(current), true);
+  f.session.setStagingReadsPaused(true);
+  assert.equal(f.timers.size, 0);
 });

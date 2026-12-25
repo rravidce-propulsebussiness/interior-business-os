@@ -5,16 +5,17 @@ type Query = Readonly<{
   offset?: number;
   includeDrafts?: boolean;
 }>;
+type SourceQuery = Query & Readonly<{ after?: string }>;
 type Source<D extends Identified, R extends Identified> = {
-  listDrafts(module: string, query: Query): Promise<D[]>;
-  list(module: string, query: Query): Promise<R[]>;
+  listDrafts(module: string, query: SourceQuery): Promise<D[]>;
+  list(module: string, query: SourceQuery): Promise<R[]>;
   getDraft(module: string, id: string): Promise<D | null>;
 };
 export type RegisterEntry<D extends Identified, R extends Identified> =
   { kind: 'draft'; row: D } | { kind: 'record'; row: R };
 
 // Drafts take precedence across the entire register, not just the current page.
-// Read bounded local batches and count visible rows, never two independent offsets.
+// Read bounded ID-keyset batches and count visible rows, never two independent offsets.
 // Callers invalidate the query when the workspace owner or durable generation changes.
 export async function readRegisterPage<
   D extends Identified,
@@ -54,24 +55,29 @@ export async function readRegisterPage<
     hasMore: rows.length > limit,
   });
   const batch = 50;
-  for (let position = 0; query.includeDrafts !== false; position += batch) {
+  let after: string | undefined;
+  while (query.includeDrafts !== false) {
     check();
     const page = await source.listDrafts(module, {
       search: query.search,
       limit: batch,
-      offset: position,
+      after,
     });
     check();
     if (page.length > batch) throw Error('Invalid draft page size');
     for (const row of page) if (take({ kind: 'draft', row })) return result();
     if (page.length < batch) break;
+    const next = page.at(-1)!.id;
+    if (next === after) throw Error('Invalid draft page progression');
+    after = next;
   }
-  for (let position = 0; ; position += batch) {
+  after = undefined;
+  for (;;) {
     check();
     const page = await source.list(module, {
       search: query.search,
       limit: batch,
-      offset: position,
+      after,
     });
     check();
     if (page.length > batch) throw Error('Invalid confirmed page size');
@@ -88,6 +94,9 @@ export async function readRegisterPage<
       if (take({ kind: 'record', row })) return result();
     }
     if (page.length < batch) break;
+    const next = page.at(-1)!.id;
+    if (next === after) throw Error('Invalid confirmed page progression');
+    after = next;
   }
   return result();
 }

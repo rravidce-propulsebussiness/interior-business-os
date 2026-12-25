@@ -1,7 +1,7 @@
 {
   "version": 1,
   "checkpointDate": "2026-12-25",
-  "scope": "Local development integration evidence after published 020dc344 and c7c9139 checkpoints, including subsequent focused notification-boundary work. Passing evidence applies only to each stated run and source scope.",
+  "scope": "Universal read-v2, scoped lead-edit contract/admission and register keyset source checkpoint, extending published b9123f92. Each check applies only to its stated source/run; production, all-module, hosted and physical-device acceptance remain false.",
   "productionReleaseAccepted": false,
   "allModuleParityAccepted": false,
   "hostedStagingAccepted": false,
@@ -33,14 +33,15 @@
     {
       "id": "root-vitest",
       "status": "passed_with_skips",
-      "filesPassed": 543,
+      "filesPassed": 548,
       "filesSkipped": 43,
-      "testsPassed": 8114,
+      "testsPassed": 8359,
       "testsSkipped": 45,
-      "seconds": 208.59,
+      "seconds": 234.97,
       "exitCode": 0,
-      "command": "node node_modules/vitest/vitest.mjs run --maxWorkers=2",
-      "limitation": "Predates the latest UI/integration edits. Skipped tests are not evidence of live integration."
+      "evidenceFile": "current-root-vitest-result.json",
+      "scope": "Whole-root run for the 082f4024 read-workspace/notification/calling stage before later edit/read-v2 additions.",
+      "limitation": "Skipped checks were not executed; newer additions have separate focused evidence."
     },
     {
       "id": "targeted-server-auth",
@@ -53,36 +54,42 @@
     {
       "id": "foundation-node",
       "status": "passed",
-      "testsPassed": 166,
+      "testsPassed": 179,
       "testsSkipped": 0,
-      "scope": "All data/platform Node tests after module/fingerprint authority and eight root workspace-session tests; excludes V3 build guard scripts.",
-      "command": "node --experimental-strip-types --test apps/universal/src/data/*.test.mjs apps/universal/src/platform/*.test.mjs",
-      "reportedBy": "architecture_validation",
-      "pendingSourceTestCount": 167,
-      "limitation": "Recorded complete run passed166; root reports167 source cases after a ninth workspace-session regression and will update the final full-run result."
+      "seconds": 5.99,
+      "exitCode": 0,
+      "sourceHead": "8dce09da5ebc54a6efc2761efa11c99d9488c7c6",
+      "scope": "All data/platform Node tests, including the ninth workspace-session case and merged update activation/scheduler tests; excludes V3 build guard scripts.",
+      "evidenceFiles": [
+        "integrated-foundation-8dce.log",
+        "integrated-foundation-8dce-result.json"
+      ],
+      "limitation": "Fixture engine/storage/policy, not native-device behavior."
     },
     {
       "id": "browser-storage",
       "status": "passed",
-      "testsPassed": 17,
+      "testsPassed": 19,
       "runtime": "Real Chromium",
       "source": "apps/universal/src/platform/browser-storage.browser.mjs",
-      "scope": "Real Chromium encrypted storage, attachments, concurrency and module-authority fixtures at the current storage stage.",
-      "reportedBy": "architecture_validation",
+      "scope": "Real Chromium encrypted storage, attachments, concurrency, module-authority and keyset pagination fixtures.",
+      "reportedBy": "repository_inventory",
       "limitation": "Fixture storage/lifecycle; later shared staging UI additions have separate acceptance runs."
     },
     {
       "id": "universal-browser-ui",
       "status": "passed",
       "testsPassed": 11,
-      "seconds": 47.5,
+      "seconds": 43.67,
       "source": "v3/tests/workspace.spec.ts",
-      "report": "test-results/universal/results.json",
-      "scope": "Locally exported fixture app: desktop/mobile layout, offline reload/process reopen, account isolation, quotation/cutlist decimals, drafts and attachments, unconfigured auth/update gates, custom panel offline CSV, explicit settings/regeneration replacement, and an actual seven-page 62x60mm label PDF.",
+      "scope": "Unchanged full exported-app browser suite after mobile viewport-transition overflow fix. The same suite subsequently passed in facc665 CI.",
+      "evidenceFiles": [
+        "mobile-overflow-full-playwright-result.json",
+        "github-facc-ci-status.json"
+      ],
+      "sourceCommit": "facc66541e898b27bd67afb14644a688a288c9f7",
       "hosted": false,
-      "evidenceFile": "universal-browser-final.log",
-      "reportedBy": "root",
-      "limitation": "Browser generation and download checks do not prove physical printing or native behavior."
+      "limitation": "Synthetic app data and Chromium, not physical printing or native behavior."
     },
     {
       "id": "expo-dependency-compatibility",
@@ -93,13 +100,12 @@
       "id": "universal-js-exports",
       "status": "passed",
       "platforms": ["web", "android", "ios"],
+      "sourceCommit": "facc66541e898b27bd67afb14644a688a288c9f7",
+      "runId": 51786993777,
+      "jobId": 160099702653,
       "nativeCompilation": false,
-      "latestPeerPinRerun": {
-        "web": "passed",
-        "android": "passed",
-        "ios": "passed"
-      },
-      "limitation": "All three exports completed after exact native peer pins and before the final pure ReferenceField UI addition; CI must re-export the published checkpoint. JavaScript exports are not native compilation."
+      "scope": "All three exports, Expo compatibility and browser acceptance passed in this published CI job.",
+      "limitation": "Later source checkpoints require their own runs; JavaScript export does not compile a native binary."
     },
     {
       "id": "database-strict-types",
@@ -113,31 +119,27 @@
     {
       "id": "business-app-full-type-build",
       "status": "passed",
-      "observed": "Full production build, including TypeScript and static-page generation, completed successfully.",
       "exitCode": 0,
+      "seconds": 359.44,
       "compiler": "Next.js production webpack",
-      "compileSeconds": 63,
-      "typecheckSeconds": 19.4,
-      "staticPages": 36,
-      "evidenceFile": "next-business-build-merged.log",
-      "limitation": "This run predates the fixed gate transport seam and subsequent shared-engine ID factory additions; those paths have separate focused checks."
+      "compileSeconds": 84,
+      "evidenceFile": "current-business-build-result.json",
+      "scope": "Full production build including TypeScript/static generation after the lead read/notification/calling server stage.",
+      "limitation": "Predates new lead-edit/read-v2 routes. No deployment occurred."
     },
     {
       "id": "root-eslint",
-      "status": "passed",
-      "seconds": 287.36,
-      "exitCode": 0,
-      "errors": 0,
-      "warnings": 0,
-      "command": "node node_modules/eslint/bin/eslint.js . --max-warnings=0",
-      "evidenceFile": "root-eslint-final-result.json",
-      "scope": "Integrated source scan after SDK correction and native dependency pin updates; before the later lead snapshot and notification sources.",
-      "limitation": "New backend and client additions have focused checks; this whole-root pass predates them."
+      "status": "whole_run_failed_focused_fix_passed",
+      "seconds": 253.37,
+      "errors": 1,
+      "evidenceFile": "current-root-eslint-result.json",
+      "scope": "Full-root run found one prefer-const issue in lead snapshot timer initialization. Explicit undefined initialization fixed it, and focused lint passed.",
+      "limitation": "No newer whole-root clean pass claimed; subsequent sources have focused checks."
     },
     {
       "id": "root-format",
-      "status": "pending_corrections",
-      "observed": "Full format scan found 64 newly integrated V3/universal paths at its checkpoint. Owners are correcting their files; no whole-root pass is claimed."
+      "status": "pending_integrated_full_scan",
+      "observed": "Stable changed sources and new owner-specific files passed focused formatting; merged update test files were formatted. A final whole-root scan is still pending while read-v2 admission work continues."
     },
     {
       "id": "isolated-postgresql-baseline",
@@ -163,16 +165,37 @@
     },
     {
       "id": "android-native-compile",
-      "status": "blocked_initial_sdk_setup_fix_ready",
-      "observed": "The first CI Android job failed before compilation because platforms;android-37 is not a Google package ID. Official stable API37 is platforms;android-37.0. Installer now pins command-line tools17093898 (24.0), installs that exact package, and validates installed SDK metadata before Gradle.",
-      "sourceCommit": "3793291942e7b3765258cedd39e6ee08a7f1a034",
-      "jobId": 160081748951,
-      "limitation": "Four resolver/metadata guard tests pass; the corrected CI installation and actual native compilation still require a successful run. Scratch CLI listing reached its official Android CLI bootstrap but that download was connection-refused locally."
+      "status": "compilation_passed_signer_validation_failed",
+      "sourceCommit": "facc66541e898b27bd67afb14644a688a288c9f7",
+      "runId": 51786993777,
+      "jobId": 160099702654,
+      "sdkInstallationAndMetadataVerification": "passed",
+      "nativePrebuild": "passed",
+      "observed": "Gradle configuration could not resolve pinned Foojay convention plugin1.0.0. No APK was produced or verified.",
+      "evidenceFile": "github-8dce-android.log",
+      "followupCommit": "8dce09da5ebc54a6efc2761efa11c99d9488c7c6",
+      "followup": "Official HTTPS artifact preflight; preserved first error; one narrowly matched refresh retry; info/stderr logs. No dependency/compiler or mirror substitution.",
+      "limitation": "Native compilation and emulator/device proof remain unaccepted.",
+      "followupRunId": 51788229746,
+      "followupJobId": 160103553450,
+      "followupObserved": "8dce assembleRelease succeeded in15m10s (959 tasks); verify-android-preview.py rejected the APK signer. Offline emulator job skipped. Signer mismatch versus parser behavior is under diagnosis.",
+      "followupNativeCompilation": "passed",
+      "artifactIntegrityAccepted": false,
+      "offlineEmulatorAccepted": false
     },
     {
       "id": "ios-native-compile",
-      "status": "configured_not_run",
-      "observed": "Native pod/autolinking configuration inspected; actual CocoaPods/Xcode simulator compilation requires the configured macOS runner."
+      "status": "failed_google_dependency_module_maps_fix_published",
+      "sourceCommit": "8dce09da5ebc54a6efc2761efa11c99d9488c7c6",
+      "runId": 51788229746,
+      "jobId": 160103553494,
+      "xcode": "26.6 selected successfully",
+      "nativePrebuild": "passed",
+      "observed": "Correct working directory resolved Expo/RN. CocoaPods then rejected AppCheckCore Swift imports from GoogleUtilities and RecaptchaInterop without module maps; Xcode compilation did not run.",
+      "evidenceFile": "github-8dce-ios-compile.log",
+      "followupCommit": "b9123f923c06ae2671c0ff7840aba4687bf4a46b",
+      "followup": "Targeted per-pod modular headers passed actual isolated Expo prebuild; macOS CI pending.",
+      "limitation": "Unsigned simulator compilation is still unaccepted and cannot establish production signing."
     },
     {
       "id": "integrated-backend-gate-regression",
@@ -243,11 +266,12 @@
     },
     {
       "id": "source-and-built-artifact-secret-scan",
-      "status": "passed",
-      "filesScanned": 5139,
-      "reportedBy": "root",
-      "scope": "Source and built artifacts including current universal/data/platform integration, before the new lead snapshot stage is accepted.",
-      "limitation": "Snapshot pattern scan; not proof that later files or all repository history contain no secrets."
+      "status": "passed_selected_patterns",
+      "filesScanned": 5211,
+      "matches": 0,
+      "evidenceFile": "security-secrets-merged.log",
+      "scope": "Source and completed build artifacts after Business build; before later read-v2/edit additions.",
+      "limitation": "Selected configured-value/pattern scan; not proof that every secret form or subsequent file is absent."
     },
     {
       "id": "browser-scope-lifecycle",
@@ -310,13 +334,12 @@
     {
       "id": "universal-domain-auth-final",
       "status": "passed",
-      "filesPassed": 13,
-      "testsPassed": 74,
+      "filesPassed": 19,
+      "testsPassed": 183,
       "testsSkipped": 0,
-      "seconds": 6.54,
-      "evidenceFile": "universal-domain-final.log",
-      "reportedBy": "root",
-      "scope": "Universal domain/auth Vitest configuration after native peer pins."
+      "seconds": 4.1,
+      "scope": "Universal auth/domain run after lead snapshot timer fix and before lead-edit client additions.",
+      "limitation": "Later client additions have separate focused runs."
     },
     {
       "id": "production-dependency-audit",
@@ -400,17 +423,197 @@
     },
     {
       "id": "lead-read-only-shared-ui",
-      "status": "awaiting_root_validation",
-      "scope": "The shared lead screen is connected to the staging read snapshot/module-authority boundary; final UI and integrated runs are pending.",
+      "status": "passed_fixture_browser",
+      "testsPassed": 9,
+      "combinedBrowserCases": 40,
+      "sourceCommit": "facc66541e898b27bd67afb14644a688a288c9f7",
+      "scope": "Historical v1 shared staging UI boundary; active staging selection now uses the separately recorded read-v2 session/UI stage.",
       "productionAccepted": false,
       "hostedStagingAccepted": false,
-      "reportedBy": "root"
+      "limitation": "Synthetic UI I/O; actual SQLite storage composition has separate eight-case proof."
+    },
+    {
+      "id": "historical-git-secret-review",
+      "status": "passed_selected_patterns",
+      "objectsEnumerated": 88987,
+      "textBlobsScanned": 30077,
+      "textBytesScanned": 646245911,
+      "excludedBinaryOrOversizeBlobs": 591,
+      "matches": 0,
+      "sensitivePathCandidates": 19,
+      "candidateClassification": "Example environment-file paths only",
+      "evidenceFiles": [
+        "historical-secret-pattern-scan.json",
+        "historical-sensitive-path-inventory.json",
+        "Business_OS_History_Secret_Review_2026-12-25.md"
+      ],
+      "limitation": "Fetched reachable Git history only; no external issue/artifact/provider scan, no exhaustive-secret-absence claim or provider credential test."
+    },
+    {
+      "id": "isolated-postgresql-lead-snapshot",
+      "status": "passed",
+      "runtime": "PostgreSQL17.7",
+      "migrations": 391,
+      "proofGroups": 9,
+      "seconds": 66.71,
+      "productionAccess": false,
+      "scope": "Fresh local RLS/MVCC snapshot, authority, row bounds, pending transaction and concurrency proof.",
+      "limitation": "Not hosted Supabase or physical device evidence."
+    },
+    {
+      "id": "lead-edit-server-receipts",
+      "status": "passed",
+      "coreHttpTestsPassed": 84,
+      "postgresProofGroupsPassed": 18,
+      "postgresSeconds": 36.77,
+      "productionAccess": false,
+      "evidenceFiles": [
+        "universal-lead-edit-source-fingerprints.json",
+        "isolated-postgresql-universal-lead-edit-proof-results.json"
+      ],
+      "scope": "Working-tree fixed wrapper around crm_save; exact lexical original, immutable receipt, duplicate/concurrency/rollback/deletion/authorization proof.",
+      "limitation": "No live edit UI or command authority enabled."
+    },
+    {
+      "id": "lead-edit-client-outbox",
+      "status": "passed",
+      "transportTestsPassed": 41,
+      "realSqliteIntegrationTestsPassed": 6,
+      "testsSkipped": 0,
+      "evidenceFile": "lead-edit-client-validation.json",
+      "independentReview": "Return-gap reproduced and closed across72 public-method/event/microtask combinations.",
+      "scope": "Working-tree fixed commit/receipt client using existing worker and SQLite outbox with fixture HTTP.",
+      "limitation": "No provider/hosted/physical proof and no live edit grant. Missing receipts never enable replay."
+    },
+    {
+      "id": "read-v2-server-boundary",
+      "status": "passed",
+      "coreHttpTestsPassed": 341,
+      "postgresProofGroupsPassed": 11,
+      "postgresSeconds": 49.01,
+      "productionAccess": false,
+      "evidenceFile": "isolated-postgresql-universal-lead-read-v2-final-proof-results.json",
+      "scope": "Working-tree v2 contract, stable authority epochs, complete snapshot and bounded authoritative root deltas. Final fresh PostgreSQL proof included generated catalog --check with unchanged source.",
+      "limitation": "Focused backend/core TypeScript and lint passed; new client admission is separately in progress. No hosted or device acceptance.",
+      "sourceFilesChanged": []
+    },
+    {
+      "id": "update-polling-and-activation",
+      "status": "passed",
+      "testsPassed": 12,
+      "scope": "Merged338426af update scheduler/activation suites; disabled runtime makes no check and activation respects work holds.",
+      "productionEnabled": false,
+      "limitation": "Native package remains configured with updates disabled; no live channel or device acceptance."
+    },
+    {
+      "id": "android-offline-emulator-harness",
+      "status": "unit_guards_passed_execution_pending",
+      "testsPassed": 2,
+      "scope": "Merged338426af artifact identity and exact UI-target guards; emulator job requires a verified standalone preview.",
+      "emulatorExecutionAccepted": false,
+      "physicalDeviceAccepted": false
+    },
+    {
+      "id": "lead-edit-admission-server",
+      "status": "passed",
+      "coreTestsPassed": 51,
+      "httpTestsPassed": 39,
+      "postgresProofGroupsPassed": 13,
+      "postgresSeconds": 46.04,
+      "sourceFilesChanged": [],
+      "serverStopped": true,
+      "databaseCatalogCheck": "passed",
+      "coreTypeScript": "passed",
+      "businessAppFullTypeScript": "passed",
+      "focusedEslint": "passed",
+      "migrationSha256": "5a086a6bda7af603d52f0a49fa743046dddc0b2a7b9061d998b436c2556843ae",
+      "evidenceFiles": [
+        "isolated-postgresql-universal-lead-edit-admission-proof-results.json",
+        "universal-lead-edit-admission-source-fingerprints.json"
+      ],
+      "scope": "Fresh read-only exact-record command or historical receipt-recovery admission; original read deadline, private write incarnation and raw baseline retained. Local PostgreSQL17.7 and synthetic HTTP only.",
+      "limitation": "Does not enable draft persistence, UI submission, production enrollment or offline reopening."
+    },
+    {
+      "id": "lead-read-v2-client",
+      "status": "passed",
+      "newTransportTestsPassed": 39,
+      "retainedV1TransportTestsPassed": 29,
+      "actualSqliteV2TestsPassed": 9,
+      "retainedV1SqliteTestsPassed": 8,
+      "evidenceFile": "lead-read-v2-client-validation.json",
+      "scope": "Shared v1/v2 ephemeral owner, exact installed store, bounded delta coordinator, original deadline and latest-request commit fences. Later session/UI integration has separate evidence.",
+      "limitation": "Synthetic HTTP with actual SQLite. The earlier report recorded one concurrent test-fixture type error, subsequently fixed and full universal TypeScript passed."
+    },
+    {
+      "id": "register-query-keyset",
+      "status": "passed",
+      "storageRegressionTestsPassed": 57,
+      "actualChromiumStorageTestsPassed": 19,
+      "finalFocusedNodeTestsPassed": 14,
+      "finalFocusedChromiumTestsPassed": 2,
+      "sourceOutputsCompared": 42,
+      "identicalOrderedResults": 42,
+      "rowsPerModule": 1000,
+      "draftsPerModule": 20,
+      "modules": ["leads", "projects", "quotations"],
+      "syntheticVerifiedAuthority": true,
+      "sqlite": "3.54.1",
+      "chromium": "158.0.8127.0",
+      "denseSearchAtOffset500": {
+        "pageSize": 25,
+        "payloadRowsBefore": 4200,
+        "payloadRowsAfter": 550,
+        "browserCursorVisitsBefore": 6800,
+        "browserCursorVisitsAfter": 550
+      },
+      "schemaOrEncryptionChanged": false,
+      "evidenceFiles": [
+        "register-capacity-comparison.json",
+        "Business_OS_Local_Register_Capacity_2026-12-25.md"
+      ],
+      "scope": "Existing indexed ID seeks replace repeated prefix offsets; draft-first/global-shadow ordering, literal substrings, scope and raw values retained.",
+      "limitation": "Single timing samples, not device capacity. Absent substring still decrypts every candidate;546 draft-shadow point reads remain, and individual overlay/absent-search cases became slower."
+    },
+    {
+      "id": "ios-google-module-headers",
+      "status": "isolated_prebuild_passed_ci_pending",
+      "pluginTestsPassed": 4,
+      "universalTypeScript": "passed",
+      "focusedEslint": "passed",
+      "prebuildExitCode": 0,
+      "sourceCommit": "b9123f923c06ae2671c0ff7840aba4687bf4a46b",
+      "scope": "Generated iOS app target has modular_headers only for GoogleUtilities and RecaptchaInterop, retaining existing framework/linkage configuration.",
+      "evidenceFile": "ios-modular-headers-prebuild-evidence.json",
+      "limitation": "Linux prebuild only; CocoaPods and Xcode compilation must pass in the macOS job."
+    },
+    {
+      "id": "lead-edit-admission-client",
+      "status": "passed",
+      "testsPassed": 28,
+      "testsSkipped": 0,
+      "evidenceFile": "lead-edit-admission-client-vitest.json",
+      "scope": "Fixed fresh admission HTTP, runtime parent identity, original monotonic deadline, shared request sequencing, cross-purpose incarnation/target retirement and fresh denial handling.",
+      "limitation": "No stored proof reopens authority; draft/outbox wiring is a subsequent stage."
+    },
+    {
+      "id": "lead-read-v2-session-ui",
+      "status": "passed",
+      "sessionTestsPassed": 16,
+      "actualV2SqliteSessionTestsPassed": 15,
+      "actualChromiumStagingUiTestsPassed": 11,
+      "retainedChromiumScopeTestsPassed": 6,
+      "universalTypeScript": "passed",
+      "focusedEslint": "passed",
+      "evidenceFile": "lead-read-v2-client-validation.json",
+      "scope": "Active staging Open selects v2. One bounded page per30second foreground/online tick or explicit refresh; pause, no overlap, original expiry, exact owner, pre-publication read drain and safe read-only cache retirement.",
+      "limitation": "Synthetic staging HTTP. No edit/command activation; hosted and device acceptance remain false."
     }
   ],
   "unverifiedCapabilities": [
     "Complete canonical route/action behavioral parity",
     "Production write delivery and exact server receipt reconciliation",
-    "Authoritative incremental synchronization, deletion and reset handling",
+    "Hosted acceptance and complete-domain coverage for incremental synchronization, deletion and reset handling",
     "Live staging auth/provider/RLS and tenant acceptance",
     "Native SQLCipher, wrong-key, key-loss and device lifecycle acceptance",
     "Physical Android and iOS calling, notifications and background execution",
@@ -418,10 +621,10 @@
     "External deployment reference ownership and deletion eligibility"
   ],
   "publishedCiCheckpoint": {
-    "commit": "020dc344b9253573a2480f2bf44146704821d5be",
-    "tree": "799957346430f47bb2cd09c04769c1df87854815",
+    "commit": "b9123f923c06ae2671c0ff7840aba4687bf4a46b",
+    "tree": "5843ffa58bdf9bb82fe896f5342bb2b0661c3d30",
     "productionDeployment": false,
-    "scope": "Exact integrated checkpoint with verified tree; the later c7c9139 workflow correction is recorded separately below."
+    "scope": "Latest observed published native fix: targeted iOS Google dependency module maps, isolated Expo prebuild verified. Read-v2/edit/keyset source checkpoint follows this commit."
   },
   "databaseEvidenceArtifacts": [
     {
@@ -497,6 +700,55 @@
       "iosConclusion": "cancelled_before_start",
       "nativeCompilation": false,
       "evidenceFile": "github-67946-ci-status.json"
+    },
+    {
+      "commit": "a902af10fca84d549387548accf7815b9aefd417",
+      "runId": 51784938404,
+      "status": "failed",
+      "reason": "Mobile viewport transition overflow (10/11 browser workflows); native jobs skipped. Fixed in facc665."
+    },
+    {
+      "commit": "082f40241d6ef031fc7bb570f8b511a615fa8c7f",
+      "runId": 51786214797,
+      "status": "failed",
+      "reason": "Staging browser tests used a local-only Chromium path; data and three exports passed. Fixed in facc665."
+    },
+    {
+      "commit": "facc66541e898b27bd67afb14644a688a288c9f7",
+      "runId": 51786993777,
+      "status": "failed",
+      "dataAuthJobId": 160099315581,
+      "dataAuthConclusion": "success",
+      "bundleJobId": 160099702653,
+      "bundleConclusion": "success",
+      "androidJobId": 160099702654,
+      "androidConclusion": "failed_foojay_plugin_resolution",
+      "iosJobId": 160099702646,
+      "iosConclusion": "failed_pod_install_cwd",
+      "nativeCompilation": false,
+      "evidenceFile": "github-facc-ci-status.json"
+    },
+    {
+      "commit": "8dce09da5ebc54a6efc2761efa11c99d9488c7c6",
+      "runId": 51788229746,
+      "status": "failed",
+      "dataAuthJobId": 160103256880,
+      "dataAuthConclusion": "success",
+      "bundleJobId": 160103553404,
+      "bundleConclusion": "success",
+      "androidJobId": 160103553450,
+      "androidConclusion": "compile_passed_signer_validation_failed",
+      "iosJobId": 160103553494,
+      "iosConclusion": "failed_google_dependency_module_maps",
+      "nativeCompilation": true,
+      "artifactIntegrityAccepted": false,
+      "offlineEmulatorConclusion": "skipped"
+    },
+    {
+      "commit": "b9123f923c06ae2671c0ff7840aba4687bf4a46b",
+      "runId": 51789752314,
+      "status": "in_progress",
+      "scope": "Targeted iOS dependency module-header fix; no native success observed at checkpoint"
     }
   ],
   "ciConcurrency": {

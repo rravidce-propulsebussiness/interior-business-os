@@ -24,6 +24,7 @@ import {
   ui,
 } from '../../../ui/components';
 import { colors } from '../../../ui/tokens';
+import { StagingReadControls } from '../../../ui/StagingReadControls';
 
 export default function Register() {
   const params = useLocalSearchParams<{ module: string }>();
@@ -103,6 +104,7 @@ export default function Register() {
             : 'Search authorized records'
         }
       />
+      {id === 'leads' && <StagingReadControls />}
       {error && <Notice error>{error}</Notice>}
       <Card style={{ flex: 1, minHeight: 150 }}>
         {loading && !rows.length ? (

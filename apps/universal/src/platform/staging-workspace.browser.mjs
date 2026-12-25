@@ -18,7 +18,7 @@ before(async () => {
       export function deferred() { let resolve;const promise=new Promise(done=>{resolve=done;});return {promise,resolve}; }
       const parameters=new URL(location.href).searchParams;
       export const fixture=window.fixture={
-        path:parameters.get('route')??'/modules/leads',listeners:new Set(),calls:[],apiCalls:[],openRequests:[],
+        path:parameters.get('route')??'/modules/leads',listeners:new Set(),calls:[],apiCalls:[],openRequests:[],readRequests:[],readPauses:[],
         pending:[],delays:[],mounts:[],commits:[],networkCalls:[],history:[],
       };
       window.fetch=async (...args)=>{fixture.networkCalls.push(args);throw Error('No network in this UI fixture');};
@@ -27,7 +27,7 @@ before(async () => {
         data:{name:key==='A'?'Private staging lead A':'Staging lead B',phone:'+91 9000000000',email:key.toLowerCase()+'@fixture.test',notes:'Authorized fixture note'},
         status:'open',revision:null,updatedAt:1000,confirmation:'server'});
       const makeStore=(key,mode)=>({key,mode,active:true,scope:row(key==='fixture'?'A':key).scope,
-        can(action,module){return this.active&&(mode==='fixture'||module==='leads'&&['record:read','projection:replace'].includes(action));},
+        can(action,module){return this.active&&(mode==='fixture'||module==='leads'&&['record:read','projection:replace','projection:delta'].includes(action));},
         isActive(){return this.active;},
         async read(method,module,query){
           fixture.calls.push({owner:key,mode,method,module,query});
@@ -51,7 +51,8 @@ before(async () => {
       fixture.stores={A:makeStore('A','verified'),B:makeStore('B','verified'),fixture:makeStore('fixture','fixture')};
       fixture.record=row;
       fixture.snapshot={store:fixture.stores[fixture.path==='/login'?'fixture':'A'],kind:fixture.path==='/login'?'fixture':'staging',
-        account:0,generation:0,switching:false,online:true,error:null,devices:null,syncEnabled:false,admission:{recordCount:1}};
+        account:0,generation:0,switching:false,online:true,error:null,devices:null,syncEnabled:false,admission:{recordCount:1},
+        readSync:fixture.path==='/login'?null:{paused:false,refreshing:false,lastResult:null}};
     `,
     'react-native': `
       import React from 'react';
@@ -87,8 +88,12 @@ before(async () => {
       const Context=createContext(null);
       const isCurrentScope=store=>!!store&&store===fixture.snapshot.store&&store.isActive()&&!fixture.snapshot.switching;
       let publish=()=>{throw Error('Fixture provider not mounted');};
-      const openStagingWorkspace=async()=>{const pending=deferred();fixture.openRequests.push(pending);publish({switching:true});await pending.promise;publish({store:fixture.stores.A,kind:'staging',switching:false});};
-      const returnToTestWorkspace=async()=>publish({store:fixture.stores.fixture,kind:'fixture',switching:false});
+      const openStagingWorkspace=async()=>{const pending=deferred();fixture.openRequests.push(pending);publish({switching:true});await pending.promise;publish({store:fixture.stores.A,kind:'staging',switching:false,readSync:{paused:false,refreshing:false,lastResult:null}});};
+      const returnToTestWorkspace=async()=>publish({store:fixture.stores.fixture,kind:'fixture',switching:false,readSync:null});
+      const refreshStagingLeads=async()=>{const owner=fixture.snapshot.store;if(!isCurrentScope(owner))return 'revoked';const pending=deferred();fixture.readRequests.push(pending);
+        publish({readSync:{...fixture.snapshot.readSync,refreshing:true}});const result=await pending.promise;
+        if(isCurrentScope(owner))publish({readSync:{...fixture.snapshot.readSync,refreshing:false,lastResult:result}});return result;};
+      const setStagingReadsPaused=paused=>{fixture.readPauses.push(paused);publish({readSync:{...fixture.snapshot.readSync,paused}});};
       export function FixtureWorkspace({children}){
         const [snapshot,setSnapshot]=useState(fixture.snapshot);
         useLayoutEffect(()=>{
@@ -99,7 +104,7 @@ before(async () => {
           fixture.beginSwitch=()=>{publish({switching:true});return document.getElementById('root').textContent;};
           fixture.refresh=()=>publish({generation:fixture.snapshot.generation+1});
         },[]);
-        return React.createElement(Context.Provider,{value:{...snapshot,isCurrentScope,openStagingWorkspace,returnToTestWorkspace}},children);
+        return React.createElement(Context.Provider,{value:{...snapshot,isCurrentScope,openStagingWorkspace,returnToTestWorkspace,refreshStagingLeads,setStagingReadsPaused}},children);
       }
       export const useWorkspace=()=>useContext(Context);
     `,
@@ -484,6 +489,73 @@ test('organization directory lookup and selection require explicit Open staging 
   assert.equal(
     await page.evaluate(() => window.fixture.path),
     '/modules/leads',
+  );
+  await assertNoVerifiedDraftCalls(page);
+});
+
+test('staging read controls pause only automatic updates and allow one explicit paused refresh', async (t) => {
+  const page = await openFixture(t);
+  await page.getByRole('button', { name: 'Refresh leads' }).waitFor();
+  await page.getByRole('button', { name: 'Pause automatic updates' }).click();
+  await page
+    .getByRole('button', { name: 'Resume automatic updates' })
+    .waitFor();
+  await page.getByText('Automatic updates paused.', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.fixture.readPauses), [
+    true,
+  ]);
+  await page.getByRole('button', { name: 'Refresh leads' }).click();
+  await page.waitForFunction(() => window.fixture.readRequests.length === 1);
+  assert.equal(
+    await page.getByRole('button', { name: 'Refresh leads' }).isDisabled(),
+    true,
+  );
+  assert.equal(
+    await page.evaluate(() => window.fixture.openRequests.length),
+    0,
+  );
+  await page.evaluate(() => window.fixture.readRequests[0].resolve('updated'));
+  await page.getByText('Automatic updates paused.', { exact: true }).waitFor();
+  assert.equal(
+    await page.evaluate(() => window.fixture.snapshot.readSync.paused),
+    true,
+  );
+  await page.evaluate(() => window.fixture.publish({ online: false }));
+  assert.equal(
+    await page.getByRole('button', { name: 'Refresh leads' }).isDisabled(),
+    true,
+  );
+  await page.getByRole('button', { name: 'Resume automatic updates' }).click();
+  assert.deepEqual(await page.evaluate(() => window.fixture.readPauses), [
+    true,
+    false,
+  ]);
+  assert.equal(
+    await page.evaluate(() => window.fixture.readRequests.length),
+    1,
+  );
+  await assertNoVerifiedDraftCalls(page);
+});
+
+test('read controls disappear immediately on retirement and ignore a pending result from the old view', async (t) => {
+  const page = await openFixture(t);
+  await page.getByRole('button', { name: 'Refresh leads' }).click();
+  await page.waitForFunction(() => window.fixture.readRequests.length === 1);
+  const retired = await page.evaluate(() => window.fixture.expire());
+  assert.equal(retired.includes('Private staging lead A'), false);
+  assert.equal(
+    await page.getByRole('button', { name: 'Refresh leads' }).count(),
+    0,
+  );
+  await page.evaluate(() => window.fixture.readRequests[0].resolve('updated'));
+  await page.waitForTimeout(20);
+  assert.equal(
+    await page.getByRole('button', { name: 'Refresh leads' }).count(),
+    0,
+  );
+  assert.equal(
+    await page.evaluate(() => window.fixture.openRequests.length),
+    0,
   );
   await assertNoVerifiedDraftCalls(page);
 });

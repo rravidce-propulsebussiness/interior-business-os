@@ -39,7 +39,10 @@
     "./structural-concrete": "./src/structural-concrete.ts",
     "./project-gate": "./src/project-gate.ts",
     "./universal-lead-snapshot": "./src/universal-lead-snapshot.ts",
-    "./universal-calling-read": "./src/universal-calling-read.ts"
+    "./universal-calling-read": "./src/universal-calling-read.ts",
+    "./universal-lead-read-v2": "./src/universal-lead-read-v2.ts",
+    "./universal-lead-edit": "./src/universal-lead-edit.ts",
+    "./universal-lead-edit-admission": "./src/universal-lead-edit-admission.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

@@ -330,10 +330,12 @@ export function createWorkspaceStore(
     module: string,
     query: WorkspaceQuery = {},
   ): Promise<WorkspaceRow[]> {
-    assertIdentity(module);
+    assertIdentity(module, query.after);
     assertModuleRead(kind, module);
     const limit = query.limit ?? 50;
     const offset = query.offset ?? 0;
+    const status = query.status;
+    let after = query.after;
     if (
       !Number.isSafeInteger(limit) ||
       limit < 1 ||
@@ -349,17 +351,21 @@ export function createWorkspaceStore(
       return persistence.list(kind, module, {
         limit,
         offset,
-        status: query.status,
+        status,
+        after,
       });
     const result: WorkspaceRow[] = [];
-    let scanned = 0;
     let matches = 0;
     while (result.length < limit) {
       guard();
+      // Both backends seek within their existing scoped module/status index. Keep payload
+      // batches bounded and never revisit the scanned prefix when search or grants filter it.
+      const batch = Math.min(200, Math.max(50, limit - result.length));
       const page = await persistence.list(kind, module, {
-        limit: 200,
-        offset: scanned,
-        status: query.status,
+        limit: batch,
+        offset: 0,
+        status,
+        after,
       });
       for (const row of page) {
         if (!mayReadRow(row)) continue;
@@ -372,8 +378,11 @@ export function createWorkspaceStore(
         if (matches++ >= offset) result.push(row);
         if (result.length === limit) break;
       }
-      scanned += page.length;
-      if (page.length < 200) break;
+      if (page.length < batch) break;
+      const next = page.at(-1)!.id;
+      if (after !== undefined && next <= after)
+        throw new Error('Invalid local page progression');
+      after = next;
     }
     return result;
   }

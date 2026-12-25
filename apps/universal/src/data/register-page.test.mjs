@@ -4,10 +4,17 @@ import { readRegisterPage } from './register-page.ts';
 
 function fixture(drafts, records) {
   const calls = [];
-  const page = (rows, query) =>
-    rows
+  const page = (rows, query) => {
+    const start =
+      query.after === undefined
+        ? 0
+        : rows.findIndex((row) => row.id === query.after) + 1;
+    const offset = query.offset ?? 0;
+    return rows
+      .slice(start)
       .filter((row) => !query.search || row.name.includes(query.search))
-      .slice(query.offset, query.offset + query.limit);
+      .slice(offset, offset + query.limit);
+  };
   return {
     calls,
     async listDrafts(module, query) {
@@ -128,4 +135,45 @@ test('read-only authority pages confirmed records without reading or shadowing i
   });
   assert.deepEqual(ids(page), ['1', '2']);
   assert.ok(page.rows.every((entry) => entry.kind === 'record'));
+});
+
+test('later logical pages advance ID keysets without restarting source offsets', async () => {
+  const source = fixture(
+    [],
+    Array.from({ length: 1000 }, (_, i) => row(i)),
+  );
+  const page = await readRegisterPage(source, 'projects', {
+    offset: 500,
+    limit: 25,
+    includeDrafts: false,
+  });
+  assert.deepEqual(
+    ids(page),
+    Array.from({ length: 25 }, (_, i) => String(500 + i)),
+  );
+  const reads = source.calls.filter((call) => call[0] === 'records');
+  assert.equal(reads.length, 11);
+  assert.deepEqual(
+    reads.map((call) => call[2].after),
+    [
+      undefined,
+      ...Array.from({ length: 10 }, (_, i) => String((i + 1) * 50 - 1)),
+    ],
+  );
+  assert.ok(reads.every((call) => call[2].offset === undefined));
+});
+
+test('a source that ignores continuation fails instead of repeatedly scanning forever', async () => {
+  const source = fixture(
+    [],
+    Array.from({ length: 50 }, (_, i) => row(i)),
+  );
+  source.list = async () => Array.from({ length: 50 }, (_, i) => row(i));
+  await assert.rejects(
+    readRegisterPage(source, 'leads', {
+      offset: 500,
+      includeDrafts: false,
+    }),
+    /progression/,
+  );
 });

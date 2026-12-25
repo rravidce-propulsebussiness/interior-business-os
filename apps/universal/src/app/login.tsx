@@ -12,6 +12,7 @@ import { authController, universalApi } from '../auth/client';
 import { googleAvailable } from '../auth/google-credentials';
 import { AuthClientError, safeAuthError } from '../auth/errors';
 import type { OrganizationChoice } from '../auth/scoped-api';
+import { StagingReadControls } from '../ui/StagingReadControls';
 import {
   Badge,
   Button,
@@ -183,8 +184,14 @@ function CredentialsForm({
 }
 
 export default function SignIn() {
-  const { openStagingWorkspace, returnToTestWorkspace, kind, switching } =
-    useWorkspace();
+  const {
+    openStagingWorkspace,
+    returnToTestWorkspace,
+    kind,
+    switching,
+    store,
+    online,
+  } = useWorkspace();
   const auth = useSyncExternalStore(
     authController.subscribe,
     authController.getSnapshot,
@@ -356,16 +363,15 @@ export default function SignIn() {
             busy={busy}
             onSelect={(organization) => void select(organization)}
           />
-          <Button
-            title={
-              kind === 'staging'
-                ? 'Refresh staging leads'
-                : 'Open staging leads'
-            }
-            busy={busy}
-            disabled={!auth.organizationId}
-            onPress={() => void openWorkspace()}
-          />
+          {(kind !== 'staging' || !store) && (
+            <Button
+              title="Open staging leads"
+              busy={busy}
+              disabled={!auth.organizationId || !online}
+              onPress={() => void openWorkspace()}
+            />
+          )}
+          <StagingReadControls />
           <Button title="Sign out" secondary onPress={() => void signOut()} />
         </Card>
       ) : (

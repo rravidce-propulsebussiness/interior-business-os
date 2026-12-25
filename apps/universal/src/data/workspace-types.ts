@@ -36,6 +36,9 @@ export type WorkspaceQuery = Readonly<{
   limit?: number;
   offset?: number;
   status?: string;
+  // Local ID keyset only. This does not authorize a row or advance a server feed cursor.
+  // Logical offset is counted among matching, authorized rows after this ID.
+  after?: string;
 }>;
 export type WorkspaceRecord = Readonly<{
   scope: Scope;

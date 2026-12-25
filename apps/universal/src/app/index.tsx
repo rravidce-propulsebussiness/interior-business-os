@@ -35,8 +35,7 @@ const shortcuts = [
 ];
 const emptyStats = { leads: 0, projects: 0, customers: 0, drafts: 0 };
 export default function Dashboard() {
-  const { store, generation, online, admission, isCurrentScope } =
-    useWorkspace();
+  const { store, generation, online, isCurrentScope } = useWorkspace();
   const staging = store?.mode === 'verified';
   const [loaded, setStats] = useState<{
     owner: ScopedWorkspaceStore;
@@ -84,9 +83,7 @@ export default function Dashboard() {
         {[
           {
             label: 'Leads on this device',
-            value: staging
-              ? (admission?.recordCount ?? stats.leads)
-              : stats.leads,
+            value: stats.leads >= 500 ? '500+' : stats.leads,
             available: store?.can('record:read', 'leads'),
           },
           {
@@ -113,7 +110,7 @@ export default function Dashboard() {
               <Text style={s.statLabel}>{label}</Text>
               <Text style={s.statValue}>{value}</Text>
               <Text style={ui.muted}>
-                {staging ? 'Authorized staging snapshot' : 'Test workspace'}
+                {staging ? 'Authorized staging records' : 'Test workspace'}
               </Text>
             </View>
           ))}
@@ -140,7 +137,7 @@ export default function Dashboard() {
       <Card title="Work wherever you are">
         <Text style={ui.body}>
           {staging
-            ? 'View the latest authorized lead records on this device. Return to Account & sign-in to refresh them.'
+            ? 'View authorized lead records on this device. Open Leads to refresh them or pause automatic updates.'
             : online
               ? 'Records and drafts are read from protected local storage. Turning off your connection keeps the same workspace available.'
               : 'You are offline. Continue working with records already on this device. Your draft edits are saved locally.'}

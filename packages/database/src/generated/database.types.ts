@@ -14843,6 +14843,30 @@ export interface Database {
         Returns: Json;
       };
       universal_lead_authority: { Args: { p_org: string }; Returns: Json };
+      universal_lead_edit_admission: {
+        Args: { p_org: string; p_lead: string; p_purpose: string };
+        Returns: Json;
+      };
+      universal_lead_edit_commit: {
+        Args: { p_org: string; p_submission: string; p_original: string };
+        Returns: Json;
+      };
+      universal_lead_edit_receipt_read: {
+        Args: { p_org: string; p_submission: string; p_original: string };
+        Returns: Json;
+      };
+      universal_lead_read_v2_authority: {
+        Args: { p_org: string };
+        Returns: Json;
+      };
+      universal_lead_read_v2_delta: {
+        Args: { p_org: string; p_expected: Json; p_limit?: number };
+        Returns: Json;
+      };
+      universal_lead_read_v2_snapshot: {
+        Args: { p_org: string };
+        Returns: Json;
+      };
       universal_lead_snapshot: { Args: { p_org: string }; Returns: Json };
       website_asset_manage: {
         Args: {

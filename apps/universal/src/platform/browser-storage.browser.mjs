@@ -28,6 +28,10 @@ const files = new Map([
     new URL('../data/workspace-authority.ts', import.meta.url),
   ],
   ['data/record-store.ts', new URL('../data/record-store.ts', import.meta.url)],
+  [
+    'data/register-page.ts',
+    new URL('../data/register-page.ts', import.meta.url),
+  ],
   ['data/draft-store.ts', new URL('../data/draft-store.ts', import.meta.url)],
   [
     'data/workspace-projection.ts',
@@ -1323,4 +1327,177 @@ test('Chromium tombstone tokens reject stale initially-empty editors and permit 
     revision: 3,
     name: 'Explicit new editor',
   });
+});
+
+test('Chromium encrypted register keysets scan each matching prefix once in every representative module', async (t) => {
+  const page = await pageFor(t);
+  const result = await page.evaluate(async () => {
+    const { openWorkspaceStore } = await import('/data/workspace-store.web.ts');
+    const { readRegisterPage } = await import('/data/register-page.ts');
+    const scope = {
+      userId: 'query-user',
+      organizationId: 'query-organization',
+    };
+    const store = await openWorkspaceStore({
+      scope,
+      access: { kind: 'fixture' },
+    });
+    const originalDecrypt = SubtleCrypto.prototype.decrypt;
+    const originalContinue = IDBCursor.prototype.continue;
+    let metrics;
+    SubtleCrypto.prototype.decrypt = function (...args) {
+      if (metrics) metrics.decrypts++;
+      return originalDecrypt.apply(this, args);
+    };
+    IDBCursor.prototype.continue = function (...args) {
+      if (metrics) metrics.cursorSteps++;
+      return originalContinue.apply(this, args);
+    };
+    const observed = [];
+    let cursor = null;
+    try {
+      for (const moduleKey of ['leads', 'projects', 'quotations']) {
+        const nextCursor = moduleKey + '-unchanged';
+        await store.applyChangeBatch({
+          scope,
+          expectedCursor: cursor,
+          nextCursor,
+          changes: Array.from({ length: 250 }, (_, n) => ({
+            kind: 'upsert',
+            module: moduleKey,
+            id: 'row-' + String(n).padStart(4, '0'),
+            revision: 1,
+            data: {
+              name: 'Interior ' + n,
+              amount: '00113.0600',
+              raw: 'किरण café 100% _ \\value',
+            },
+          })),
+        });
+        cursor = nextCursor;
+        metrics = { decrypts: 0, cursorSteps: 0 };
+        const found = await readRegisterPage(store, moduleKey, {
+          search: 'interior',
+          offset: 150,
+          limit: 25,
+          includeDrafts: false,
+        });
+        const matched = { ...metrics };
+        metrics = { decrypts: 0, cursorSteps: 0 };
+        const missing = await store.list(moduleKey, {
+          search: 'absent-token',
+          limit: 25,
+        });
+        observed.push({
+          module: moduleKey,
+          matched,
+          missingMetrics: { ...metrics },
+          missing: missing.length,
+          ids: found.rows.map((entry) => entry.row.id),
+          amount: found.rows[0].row.data.amount,
+          raw: found.rows[0].row.data.raw,
+          hasMore: found.hasMore,
+          cursor: await store.getCursor(),
+        });
+        metrics = undefined;
+      }
+    } finally {
+      SubtleCrypto.prototype.decrypt = originalDecrypt;
+      IDBCursor.prototype.continue = originalContinue;
+      await store.close();
+    }
+    return observed;
+  });
+  for (const entry of result) {
+    assert.deepEqual(entry.matched, { decrypts: 200, cursorSteps: 200 });
+    assert.deepEqual(entry.missingMetrics, { decrypts: 250, cursorSteps: 250 });
+    assert.equal(entry.missing, 0);
+    assert.deepEqual(
+      entry.ids,
+      Array.from(
+        { length: 25 },
+        (_, n) => 'row-' + String(n + 150).padStart(4, '0'),
+      ),
+    );
+    assert.equal(entry.hasMore, true);
+    assert.equal(entry.amount, '00113.0600');
+    assert.equal(entry.raw, 'किरण café 100% _ \\value');
+    assert.equal(entry.cursor, entry.module + '-unchanged');
+  }
+});
+
+test('Chromium keysets keep nonmatching drafts shadowed and reject authority loss during decryption', async (t) => {
+  const page = await authorityPage(t);
+  const result = await page.evaluate(async () => {
+    const { openWorkspaceStore } = await import('/data/workspace-store.web.ts');
+    const { readRegisterPage } = await import('/data/register-page.ts');
+    const f = window.authorityFixture;
+    const grant = f.grant('a', 0, [
+      'record:read',
+      'projection:replace',
+      'draft:read',
+      'draft:write',
+    ]);
+    let current = grant;
+    const options = f.options(grant);
+    const store = await openWorkspaceStore({
+      ...options,
+      access: { ...options.access, getAuthority: () => current },
+    });
+    await store.replaceSnapshot(
+      f.snapshot(
+        grant,
+        Array.from({ length: 60 }, (_, n) => [
+          n + 100,
+          'Old searchable ' + n,
+          22,
+        ]),
+        null,
+        '9007199254740993',
+      ),
+    );
+    await store.saveDraft(
+      'leads',
+      f.id(151),
+      { name: 'Renamed local draft' },
+      null,
+    );
+    const visible = await readRegisterPage(store, 'leads', {
+      search: 'old',
+      offset: 49,
+      limit: 5,
+    });
+    const after = await store.list('leads', {
+      search: 'old',
+      after: f.id(151),
+      offset: 1,
+      limit: 2,
+    });
+    const cursor = await store.cursor('lead');
+    const originalDecrypt = SubtleCrypto.prototype.decrypt;
+    SubtleCrypto.prototype.decrypt = function (...args) {
+      current = null;
+      return originalDecrypt.apply(this, args);
+    };
+    let rejected = false;
+    try {
+      await store.list('leads', { search: 'missing', after: f.id(100) });
+    } catch {
+      rejected = true;
+    } finally {
+      SubtleCrypto.prototype.decrypt = originalDecrypt;
+      await store.close();
+    }
+    return {
+      visible: visible.rows.map((entry) => entry.row.id),
+      after: after.map((row) => row.id),
+      cursor,
+      rejected,
+    };
+  });
+  const id = (n) => '00000000-0000-0000-0000-' + String(n).padStart(12, '0');
+  assert.deepEqual(result.visible, [149, 150, 152, 153, 154].map(id));
+  assert.deepEqual(result.after, [153, 154].map(id));
+  assert.equal(result.cursor.revision, '9007199254740993');
+  assert.equal(result.rejected, true);
 });

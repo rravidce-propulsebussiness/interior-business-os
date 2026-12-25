@@ -125,6 +125,12 @@ if (!initializeOnly) {
   // This proof creates its own fresh loopback database. Its nested verifier
   // uses --initialize-only, so the real RLS/MVCC suite executes exactly once.
   await import('./test-universal-lead-snapshot.mjs');
+  // Independent read-v2 authority, bounded deltas and real competing writers.
+  await import('./test-universal-lead-read-v2.mjs');
+  // The fixed edit wrapper reuses crm_save and proves exact receipts, unknown
+  // recovery, authorization waits and transaction rollback in its own new DB.
+  await import('./test-universal-lead-edit.mjs');
+  await import('./test-universal-lead-edit-admission.mjs');
 } else {
   console.log(
     'Fresh schema/seed initialization only; no regression PASS is claimed.',

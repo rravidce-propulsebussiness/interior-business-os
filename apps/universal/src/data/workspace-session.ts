@@ -1,5 +1,10 @@
-import type { LeadReadAdmission } from '../auth/lead-snapshot-transport.ts';
+import type { AdmissionLifecycle } from '../auth/admission-lifecycle-types.ts';
+import type {
+  LeadReadV2Admission,
+  LeadReadV2Synchronizer,
+} from '../auth/lead-read-v2-transport.ts';
 import type { DeviceServices } from '../platform/device-types.ts';
+import type { FeedSyncResult } from './feed-sync.ts';
 import type { Scope } from './outbox.ts';
 import type {
   ScopedWorkspaceStore,
@@ -11,6 +16,11 @@ export type WorkspaceAdmissionInfo = Readonly<{
   observedAt: string;
   expiresAt: string;
 }>;
+export type WorkspaceReadSync = Readonly<{
+  paused: boolean;
+  refreshing: boolean;
+  lastResult: FeedSyncResult | null;
+}>;
 export type WorkspaceSessionSnapshot = Readonly<{
   store: ScopedWorkspaceStore | null;
   devices: DeviceServices | null;
@@ -20,6 +30,7 @@ export type WorkspaceSessionSnapshot = Readonly<{
   error: string | null;
   switching: boolean;
   syncEnabled: boolean;
+  readSync: WorkspaceReadSync | null;
   generation: number;
 }>;
 type Dependencies = Readonly<{
@@ -27,17 +38,63 @@ type Dependencies = Readonly<{
   open(options: WorkspaceOptions): Promise<ScopedWorkspaceStore>;
   seed(store: ScopedWorkspaceStore): Promise<void>;
   devices(options: WorkspaceOptions): DeviceServices;
-  loadAdmission(): Promise<LeadReadAdmission>;
+  loadAdmission(): Promise<LeadReadV2Admission>;
+  lifecycle: AdmissionLifecycle;
+  /** Testable timer boundary only. It grants no authority and owns no data. */
+  schedule?(callback: () => void, delayMs: number): () => void;
 }>;
 type Owner = {
   store: ScopedWorkspaceStore;
   devices: DeviceServices | null;
-  admission: LeadReadAdmission | null;
+  admission: LeadReadV2Admission | null;
+  synchronizer: LeadReadV2Synchronizer | null;
+  refreshing: boolean;
+  manualRefresh: boolean;
+  pendingRead: Promise<FeedSyncResult> | null;
+  lastReadResult: FeedSyncResult | null;
+  readOnlyProjection: boolean;
+  everAdmittedEditing: boolean;
   retired: boolean;
   stopStore: () => void;
   stopAdmission: () => void;
   release: Promise<void> | null;
 };
+
+// A failed cached-read write is disposable only for the exact immutable V2
+// projection constructed by the reviewed read admission. This predicate cannot
+// be recomputed after an edit grant expires: the owner also carries a sticky
+// everAdmittedEditing fence for later command/editor integration.
+function readOnlyLeadProjection(
+  admission: LeadReadV2Admission | null,
+): boolean {
+  try {
+    const access = admission?.options.access;
+    if (!access || access.kind !== 'verified') return false;
+    const authority = access.getAuthority();
+    const capability = authority?.capabilities[0];
+    if (!authority || !capability) return false;
+    return (
+      Object.isFrozen(authority) &&
+      Object.isFrozen(authority.capabilities) &&
+      Object.isFrozen(capability) &&
+      Object.isFrozen(capability.actions) &&
+      Object.isFrozen(capability.scope) &&
+      authority.capabilities.length === 1 &&
+      capability.module === 'leads' &&
+      capability.domain === 'lead' &&
+      capability.projection === 'lead-root-v1' &&
+      Object.keys(capability).length === 5 &&
+      capability.scope.kind === 'organization' &&
+      Object.keys(capability.scope).length === 1 &&
+      capability.actions.length === 3 &&
+      ['record:read', 'projection:replace', 'projection:delta'].every(
+        (action) => capability.actions.includes(action as never),
+      )
+    );
+  } catch {
+    return false;
+  }
+}
 
 export const emptyWorkspaceSession: WorkspaceSessionSnapshot = Object.freeze({
   store: null,
@@ -48,6 +105,7 @@ export const emptyWorkspaceSession: WorkspaceSessionSnapshot = Object.freeze({
   error: null,
   switching: false,
   syncEnabled: false,
+  readSync: null,
   generation: 0,
 });
 
@@ -58,10 +116,21 @@ export class WorkspaceSession {
   private owner: Owner | null = null;
   private closed = false;
   private sequence = 0;
+  private online = false;
+  private readPaused = false;
+  private cancelReadTimer: (() => void) | null = null;
+  private readTimerGeneration = 0;
+  private readonly stopLifecycle: () => void;
   private readonly listeners = new Set<() => void>();
   private readonly dependencies: Dependencies;
   constructor(dependencies: Dependencies) {
     this.dependencies = dependencies;
+    this.stopLifecycle = dependencies.lifecycle.subscribe(() => {
+      this.stopReadTimer();
+      // Every physical lifecycle transition ends a staging admission. A resume
+      // can never restart its timer or reopen records from cached proof.
+      this.owner?.admission?.close();
+    });
   }
   getSnapshot = (): WorkspaceSessionSnapshot => this.state;
   subscribe = (listener: () => void) => {
@@ -84,16 +153,131 @@ export class WorkspaceSession {
     if (this.closed || attempt !== this.sequence)
       throw new Error('Workspace activation was retired');
   }
+  private stopReadTimer() {
+    this.readTimerGeneration++;
+    this.cancelReadTimer?.();
+    this.cancelReadTimer = null;
+  }
+  private scheduleRead(owner: Owner, immediate = false) {
+    this.stopReadTimer();
+    if (
+      this.owner !== owner ||
+      !owner.synchronizer ||
+      !owner.admission ||
+      owner.refreshing ||
+      this.readPaused ||
+      !this.online ||
+      !this.dependencies.lifecycle.isForeground() ||
+      !this.isCurrentScope(owner.store)
+    )
+      return;
+    try {
+      owner.admission.assertCurrent();
+      const now = owner.admission.options.now!();
+      const remaining = Date.parse(owner.admission.expiresAt) - now;
+      const backoff = Math.max(0, owner.synchronizer.nextAllowedAt() - now);
+      const delay = Math.max(
+        1,
+        Math.min(remaining, Math.max(immediate ? 0 : 30_000, backoff)),
+      );
+      const schedule =
+        this.dependencies.schedule ??
+        ((callback: () => void, delayMs: number) => {
+          const timer = setTimeout(callback, delayMs);
+          return () => clearTimeout(timer);
+        });
+      const generation = this.readTimerGeneration;
+      this.cancelReadTimer = schedule(() => {
+        if (generation !== this.readTimerGeneration || this.owner !== owner)
+          return;
+        this.cancelReadTimer = null;
+        void this.refreshOwner(owner, false);
+      }, delay);
+    } catch {
+      this.retire(owner);
+    }
+  }
+  private async refreshOwner(
+    owner: Owner,
+    manual: boolean,
+  ): Promise<FeedSyncResult> {
+    if (
+      this.owner !== owner ||
+      !owner.synchronizer ||
+      !owner.admission ||
+      !this.isCurrentScope(owner.store)
+    )
+      return 'revoked';
+    if (owner.refreshing) return 'busy';
+    if (
+      !this.online ||
+      !this.dependencies.lifecycle.isForeground() ||
+      (!manual && this.readPaused)
+    )
+      return 'blocked';
+    this.stopReadTimer();
+    owner.refreshing = true;
+    owner.manualRefresh = manual;
+    let finishRead!: (result: FeedSyncResult) => void;
+    const completion = new Promise<FeedSyncResult>((resolve) => {
+      finishRead = resolve;
+    });
+    // Publish only after the drain can see this accepted operation. Subscribers
+    // can synchronously request a switch or retirement from that publication.
+    owner.pendingRead = completion;
+    this.publish({
+      readSync: {
+        paused: this.readPaused,
+        refreshing: true,
+        lastResult: this.state.readSync?.lastResult ?? null,
+      },
+    });
+    let result: FeedSyncResult = 'error';
+    try {
+      if (
+        this.owner !== owner ||
+        !this.isCurrentScope(owner.store) ||
+        !this.online ||
+        !this.dependencies.lifecycle.isForeground() ||
+        (!manual && this.readPaused)
+      )
+        result = 'blocked';
+      else result = await owner.synchronizer.refresh();
+    } catch {
+      result = 'error';
+    } finally {
+      owner.refreshing = false;
+      owner.manualRefresh = false;
+      if (owner.pendingRead === completion) owner.pendingRead = null;
+      owner.lastReadResult = result;
+      finishRead(result);
+      if (this.owner === owner && this.isCurrentScope(owner.store)) {
+        this.publish({
+          readSync: {
+            paused: this.readPaused,
+            refreshing: false,
+            lastResult: result,
+          },
+        });
+        this.scheduleRead(owner);
+      }
+    }
+    return this.isCurrentScope(owner.store) && this.owner === owner
+      ? result
+      : 'revoked';
+  }
   private release(owner: Owner, revoked: boolean): Promise<void> {
     if (owner.release) return owner.release;
     owner.retired = true;
     if (this.owner === owner) {
+      this.stopReadTimer();
       this.owner = null;
       this.publish({
         store: null,
         devices: null,
         admission: null,
         syncEnabled: false,
+        readSync: null,
         generation: this.state.generation + 1,
       });
     }
@@ -115,12 +299,14 @@ export class WorkspaceSession {
   private retire(owner: Owner) {
     if (owner.retired) return;
     if (this.owner === owner) {
+      this.stopReadTimer();
       this.owner = null;
       this.publish({
         store: null,
         devices: null,
         admission: null,
         syncEnabled: false,
+        readSync: null,
         generation: this.state.generation + 1,
         error: owner.admission
           ? 'Staging access ended. Return to Account & sign-in to verify access again.'
@@ -131,11 +317,18 @@ export class WorkspaceSession {
   }
   private observe(
     store: ScopedWorkspaceStore,
-    admission: LeadReadAdmission | null,
+    admission: LeadReadV2Admission | null,
   ): Owner {
     const owner: Owner = {
       store,
       admission,
+      synchronizer: null,
+      refreshing: false,
+      manualRefresh: false,
+      pendingRead: null,
+      lastReadResult: null,
+      readOnlyProjection: readOnlyLeadProjection(admission),
+      everAdmittedEditing: false,
       devices: null,
       retired: false,
       stopStore: () => {},
@@ -155,7 +348,7 @@ export class WorkspaceSession {
   }
   private async candidate(
     options: WorkspaceOptions,
-    admission: LeadReadAdmission | null,
+    admission: LeadReadV2Admission | null,
     attempt: number,
   ): Promise<{ owner: Owner; syncEnabled: boolean }> {
     let owner: Owner | null = null;
@@ -165,8 +358,21 @@ export class WorkspaceSession {
       const store = await this.dependencies.open(options);
       owner = this.observe(store, admission);
       this.assertAttempt(attempt);
-      if (admission) await admission.install(store);
-      else await this.dependencies.seed(store);
+      if (admission) {
+        await admission.install(store);
+        const captured = owner;
+        owner.synchronizer = admission.createSynchronizer(store, {
+          enabled: () =>
+            this.owner === captured &&
+            !this.closed &&
+            !captured.retired &&
+            store.isActive() &&
+            (captured.manualRefresh || !this.readPaused),
+          online: () =>
+            this.online && this.dependencies.lifecycle.isForeground(),
+          limit: 100,
+        });
+      } else await this.dependencies.seed(store);
       this.assertAttempt(attempt);
       admission?.assertCurrent();
       if (owner.retired || !store.isActive())
@@ -189,16 +395,45 @@ export class WorkspaceSession {
   private async transition(kind: 'fixture' | 'staging', account: number) {
     if (this.closed || this.state.switching)
       throw new Error('Workspace is busy');
+    if (kind === 'staging' && !this.online)
+      throw new Error('Connect before opening staging leads');
     const scope = this.dependencies.fixtures[account];
     if (!scope) throw new Error('Unknown test workspace');
     const attempt = ++this.sequence;
     const previous = this.owner;
     let next: Owner | null = null;
     let drained = false;
+    this.stopReadTimer();
     this.publish({ switching: true, error: null });
     try {
       // A failed voluntary drain leaves the same editor and raw input mounted.
-      await previous?.store.flush();
+      // An already accepted read may finish under its captured authority while
+      // the old view is hidden. No new refresh can start during this drain.
+      try {
+        await previous?.pendingRead;
+        await previous?.store.flush();
+      } catch (error) {
+        if (
+          !previous?.admission ||
+          !previous.readOnlyProjection ||
+          previous.everAdmittedEditing ||
+          // The pre-edit store has no overlay. The following storage stage
+          // supplies this intrinsic monotonic getter before exposing any edit
+          // admission; no caller can undo it by forgetting the session note.
+          ![undefined, false].includes(
+            (
+              previous.store as ScopedWorkspaceStore & {
+                readonly hasEverAdmittedEdit?: boolean;
+              }
+            ).hasEverAdmittedEdit,
+          )
+        )
+          throw error;
+        // This owner has never admitted editor work. Retire the whole read
+        // admission and revoke only its confirmed cache instead of clearing a
+        // failure barrier or reusing the old grant. Drafts/outbox remain stored.
+        await this.release(previous, true);
+      }
       drained = true;
       this.assertAttempt(attempt);
       const admission =
@@ -236,6 +471,9 @@ export class WorkspaceSession {
             })
           : null,
         syncEnabled: prepared.syncEnabled,
+        readSync: next.synchronizer
+          ? { paused: this.readPaused, refreshing: false, lastResult: null }
+          : null,
         error: null,
         generation: this.state.generation + 1,
       });
@@ -255,6 +493,7 @@ export class WorkspaceSession {
                 devices: null,
                 admission: null,
                 syncEnabled: false,
+                readSync: null,
               }
             : {}),
           error: !drained
@@ -264,8 +503,21 @@ export class WorkspaceSession {
       }
       throw error;
     } finally {
-      if (!this.closed && attempt === this.sequence)
-        this.publish({ switching: false });
+      if (!this.closed && attempt === this.sequence) {
+        this.publish({
+          switching: false,
+          ...(this.owner?.synchronizer
+            ? {
+                readSync: {
+                  paused: this.readPaused,
+                  refreshing: this.owner.refreshing,
+                  lastResult: this.owner.lastReadResult,
+                },
+              }
+            : {}),
+        });
+        if (this.owner) this.scheduleRead(this.owner);
+      }
     }
   }
   start = () => this.transition('fixture', 0);
@@ -276,6 +528,45 @@ export class WorkspaceSession {
       'fixture',
       (this.state.account + 1) % this.dependencies.fixtures.length,
     );
+  setOnline = (online: boolean) => {
+    if (this.closed) return;
+    const changed = this.online !== online;
+    this.online = online;
+    if (!online) this.stopReadTimer();
+    else if (changed && this.owner) this.scheduleRead(this.owner, true);
+  };
+  setStagingReadsPaused = (paused: boolean) => {
+    const owner = this.owner;
+    if (
+      typeof paused !== 'boolean' ||
+      !owner?.synchronizer ||
+      !this.isCurrentScope(owner.store)
+    )
+      throw new Error('Staging lead updates are not available');
+    this.readPaused = paused;
+    this.stopReadTimer();
+    this.publish({
+      readSync: {
+        paused,
+        refreshing: owner.refreshing,
+        lastResult: this.state.readSync?.lastResult ?? null,
+      },
+    });
+    if (!paused) this.scheduleRead(owner, true);
+  };
+  refreshStagingLeads = (): Promise<FeedSyncResult> => {
+    const owner = this.owner;
+    return owner?.synchronizer
+      ? this.refreshOwner(owner, true)
+      : Promise.resolve('revoked');
+  };
+  /** Later editor integration must call this before accepting any editing
+   * authority/work into this owner. It is deliberately sticky through expiry. */
+  noteEditingAdmitted = (store: ScopedWorkspaceStore) => {
+    if (!this.isCurrentScope(store) || this.owner?.store !== store)
+      throw new Error('Workspace activation was retired');
+    this.owner.everAdmittedEditing = true;
+  };
   isCurrentScope = (
     store: ScopedWorkspaceStore | null,
     devices?: DeviceServices | null,
@@ -304,6 +595,8 @@ export class WorkspaceSession {
   async dispose() {
     if (this.closed) return;
     this.closed = true;
+    this.stopReadTimer();
+    this.stopLifecycle();
     this.sequence++;
     const owner = this.owner;
     this.owner = null;
@@ -313,6 +606,7 @@ export class WorkspaceSession {
       store: null,
       devices: null,
       admission: null,
+      readSync: null,
       switching: false,
     };
     if (owner) await this.release(owner, owner.admission !== null);

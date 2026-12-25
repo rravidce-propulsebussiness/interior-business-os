@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sourceDigest": "23bcc4e94205544d8b076722f5883fc54eddd14f960628bc5cc6a6108cc41664",
+  "sourceDigest": "09031abd6ba6d15a0c52c8bdf995440db79f59b7690af5b0c186e771a5b4df7b",
   "scope": "Every current Business app Next route file and explicit export in files with a use-server directive, plus registered mobile module/editor contracts. Dynamic UI event reachability, permissions and behavior require separate verification; no route or action is declared migrated by this inventory.",
   "sources": [
     {
@@ -25,7 +25,7 @@
     "editorKinds": 67,
     "simpleEditors": 13,
     "screens": 139,
-    "routeHandlers": 108,
+    "routeHandlers": 113,
     "exportedServerActions": 273
   },
   "moduleRoutes": {
@@ -820,10 +820,50 @@
       "actionParity": "pending"
     },
     {
+      "route": "/api/universal/leads/edit/admission",
+      "source": "apps/business-app/src/app/api/universal/leads/edit/admission/route.ts",
+      "kind": "handler",
+      "sha256": "007ae31a58583d32aebe4ff3782c6867709e3836078d5570b3aaedf2d924a034",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
+      "route": "/api/universal/leads/edit/commit",
+      "source": "apps/business-app/src/app/api/universal/leads/edit/commit/route.ts",
+      "kind": "handler",
+      "sha256": "802aaebe6de782d860ed9b7d19513a8aec5ab824d6e636fd63be1dae84ce8dff",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
+      "route": "/api/universal/leads/edit/receipt",
+      "source": "apps/business-app/src/app/api/universal/leads/edit/receipt/route.ts",
+      "kind": "handler",
+      "sha256": "c0a99bc3447e7e89e1fc7b166adc79895913eb456601243ec7dd80fc76fbdb17",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
       "route": "/api/universal/leads/snapshot",
       "source": "apps/business-app/src/app/api/universal/leads/snapshot/route.ts",
       "kind": "handler",
       "sha256": "2b3b4c8644642e2963fbfd8281b0e57421669039953f1fe093b7bf659c86e169",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
+      "route": "/api/universal/leads/v2/delta",
+      "source": "apps/business-app/src/app/api/universal/leads/v2/delta/route.ts",
+      "kind": "handler",
+      "sha256": "9c09098aa153b7b991399f7567be0ea2751025a44d2186a2022407d4503b1888",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
+      "route": "/api/universal/leads/v2/snapshot",
+      "source": "apps/business-app/src/app/api/universal/leads/v2/snapshot/route.ts",
+      "kind": "handler",
+      "sha256": "ad6b7a4d44b771de6291ccfc0cf2e791c39d90ec81a601a29d25cbaf324a9532",
       "migration": "unverified",
       "actionParity": "pending"
     },

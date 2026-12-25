@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -10,7 +11,8 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 import { useNetworkState } from 'expo-network';
-import { createLeadSnapshotTransport } from '../auth/client';
+import { createLeadReadV2Transport } from '../auth/client';
+import { admissionLifecycle } from '../auth/admission-lifecycle';
 import { createDeviceServices } from '../platform/device-services';
 import type { DeviceServices } from '../platform/device-types';
 import { openWorkspaceStore } from './workspace-store';
@@ -20,6 +22,7 @@ import {
   emptyWorkspaceSession,
   type WorkspaceSessionSnapshot,
 } from './workspace-session';
+import type { FeedSyncResult } from './feed-sync';
 import type {
   ScopedWorkspaceStore,
   WorkspaceDraft,
@@ -31,6 +34,9 @@ type Context = WorkspaceSessionSnapshot & {
   switchAccount(): Promise<void>;
   openStagingWorkspace(): Promise<void>;
   returnToTestWorkspace(): Promise<void>;
+  refreshStagingLeads(): Promise<FeedSyncResult>;
+  setStagingReadsPaused(value: boolean): void;
+  noteEditingAdmitted(store: ScopedWorkspaceStore): void;
   setSyncEnabled(value: boolean): Promise<void>;
   isCurrentScope(
     store: ScopedWorkspaceStore | null,
@@ -44,15 +50,22 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const session = useRef<WorkspaceSession | null>(null);
   const network = useNetworkState();
   const online = network.isInternetReachable ?? network.isConnected ?? false;
+  const connectivity = useRef(online);
+  useLayoutEffect(() => {
+    connectivity.current = online;
+    session.current?.setOnline(online);
+  }, [online]);
   useEffect(() => {
     const owner = new WorkspaceSession({
       fixtures: demoScopes,
       open: openWorkspaceStore,
       seed: seedDemoWorkspace,
       devices: createDeviceServices,
-      loadAdmission: () => createLeadSnapshotTransport().load(),
+      loadAdmission: () => createLeadReadV2Transport().load(),
+      lifecycle: admissionLifecycle,
     });
     session.current = owner;
+    owner.setOnline(connectivity.current);
     const stop = owner.subscribe(() => setSnapshot(owner.getSnapshot()));
     void owner.start().catch(() => undefined);
     const foreground = AppState.addEventListener('change', (state) => {
@@ -81,6 +94,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     () => requireSession().returnToFixture(),
     [requireSession],
   );
+  const refreshStagingLeads = useCallback(
+    () => requireSession().refreshStagingLeads(),
+    [requireSession],
+  );
+  const setStagingReadsPaused = useCallback(
+    (value: boolean) => requireSession().setStagingReadsPaused(value),
+    [requireSession],
+  );
+  const noteEditingAdmitted = useCallback(
+    (store: ScopedWorkspaceStore) =>
+      requireSession().noteEditingAdmitted(store),
+    [requireSession],
+  );
   const setSyncEnabled = useCallback(
     (value: boolean) => requireSession().setSyncEnabled(value),
     [requireSession],
@@ -98,6 +124,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         switchAccount,
         openStagingWorkspace,
         returnToTestWorkspace,
+        refreshStagingLeads,
+        setStagingReadsPaused,
+        noteEditingAdmitted,
         setSyncEnabled,
         isCurrentScope,
       }}

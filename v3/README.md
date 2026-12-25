@@ -8,10 +8,13 @@ the acceptance work below.
 
 ## What is implemented
 
-The shared lead UI is now connected to the staging-only read snapshot and
-module-authority boundary. Its final UI and integrated validation are being run
-by the coordinating owner; this new UI stage has not been accepted for hosted
-staging or production. The current release acceptance flags remain false.
+The shared lead UI is connected to the staging-only v2 snapshot/delta and
+module-authority boundary. Automatic reads run one bounded page per foreground,
+online interval; explicit Refresh and Pause controls retain the original
+authority deadline. Its read-only UI, actual SQLite composition, all
+three JavaScript exports and browser workflow suites passed their recorded
+checks. Hosted staging, physical-device, all-module and production acceptance
+remain false. The app is still a development candidate.
 
 - Expo SDK 58, the root frozen pnpm lockfile, shared UI, local company workspaces,
   forms and domain calculations are connected to the existing repository.
@@ -32,7 +35,10 @@ staging or production. The current release acceptance flags remain false.
   snapshot. A fixed staging-only project-gate adapter now reuses the existing
   commit and receipt-read RPCs with the exact retained original. It does not
   start a worker, enable UI submission or retry an uncertain delivery. Other
-  command families and authoritative incremental synchronization remain pending.
+  command families and live synchronization integration remain pending. The
+  [lead edit contract](../docs/v3-universal-lead-edit.md) now adds exact retained
+  receipts around the existing canonical writer and a fixed client/outbox
+  adapter. The separate exact-record edit admission now has core, HTTP and real PostgreSQL proof; live draft/outbox composition and submission UX remain required.
 - Local platform adapters and tests cover protected attachments, file/PDF
   actions, device permission policy and browser storage. Their existence does
   not establish physical-device or notification-delivery parity.
@@ -63,11 +69,19 @@ provider lines. It rechecks current bearer/RLS/line authority, fences lifecycle
 interruptions and exposes no control or provider dispatch. Physical notification
 and calling behavior remains unverified.
 
-The latest native validation attempt passed SDK installation and integrity
-checks but was cancelled during Android compilation by a later branch push;
-iOS did not start. The validation concurrency group now includes the commit
-SHA so distinct commits can finish their native gates. Duplicate runs of the
-same ref and commit may still cancel each other. This changes no deployment gate.
+The published `facc6654` run passed shared data/auth checks, three exports and
+the full browser job. Android passed SDK validation and prebuild, then failed
+to resolve the pinned Gradle Foojay plugin. iOS passed Xcode 26.6 selection and
+prebuild, then failed because CocoaPods resolved Expo from the repository root.
+The `8dce09da` checkpoint preserves the exact pinned toolchain, adds official
+artifact diagnostics and a bounded resolution retry, and runs CocoaPods from
+the generated app directory with retained logs. The follow-up Android release compile succeeded in15m10s; the subsequent signer validation failed and is under diagnosis. iOS then exposed missing module maps in Google Sign-In dependencies; `b9123f92` adds targeted per-pod configuration, verified by isolated Expo prebuild. No APK or simulator compilation success is claimed. A guarded Android emulator
+offline-launch/draft-recovery job is configured to run only after a verified
+standalone preview exists.
+
+The validation concurrency group includes the commit SHA so distinct commits
+can finish their native gates. Duplicate runs of the same ref and commit may
+still cancel each other. This changes no deployment gate.
 
 ## Verified evidence at the 25 December 2026 checkpoint
 
@@ -76,23 +90,29 @@ Results belong to their stated checkpoint. Concurrent work on the remote branch
 must be integrated and revalidated before release; a successful earlier run is
 not evidence for later changes.
 
-| Check                              | Observed result                                                                                                            | Limit                                                                                                        |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Repository enumeration             | 765 branches, 756 PRs including 48 open, four tags, four releases, 29 active workflow definitions, 3,987 Actions artifacts | Snapshot at the recorded SHAs; provider deployment mappings are not independently verified                   |
-| Recovery bundle                    | Bundle verification, fresh mirror restore and full `git fsck` passed; all 770 saved refs matched exactly                   | Covers the captured Git history, not later commits, uncommitted changes or database/provider state           |
-| Root Vitest                        | 543 files passed, 43 skipped; 8,114 tests passed, 45 skipped; exit 0                                                       | Predates the latest UI/integration edits; skipped live/database checks are not passes                        |
-| Server auth and API regressions    | Seven targeted suites, 134 tests passed                                                                                    | Includes mocked provider boundaries; no live provider or hosted RLS acceptance claim                         |
-| Integrated backend gate regression | Twelve test files, 338 tests passed with zero skips; strict TypeScript and lint passed                                     | Includes 66 new gate HTTP cases and 138 existing gate cases; hosted delivery remains unverified              |
-| Isolated PostgreSQL baseline       | All 390 existing migrations and the unchanged verifier passed: 2,153 SQL PASS markers in 898.31 seconds                    | Fresh PostgreSQL 17.7 on loopback only; all 533 database-source fingerprints unchanged; no production access |
-| Canonical gate receipts            | Existing retained-original harness: 77 SQL PASS markers; existing concurrency harness: five PASS markers                   | Local PostgreSQL transactions; no hosted auth or mobile-device claim                                         |
-| Foundation Node tests              | 166 passed, zero skipped                                                                                                   | All data/platform Node tests; preview configuration/artifact guards separately pass nine checks              |
-| Browser storage and lifecycle      | 31 real Chromium tests passed                                                                                              | Seventeen storage, six scope lifecycle and eight React UI lifecycle tests; fixture data only                 |
-| Exported universal browser UI      | Eleven Playwright tests passed in 47.5 seconds                                                                             | Local exported app with fixture data; no hosted staging acceptance                                           |
-| Expo dependencies                  | `expo install --check` passed                                                                                              | Compatibility check, not native runtime acceptance                                                           |
-| Universal exports                  | Web, Android and iOS JavaScript exports completed                                                                          | JavaScript exports are not native APK/IPA compilation                                                        |
-| Strict types                       | Database package and focused server/API compile passed; universal/shared package checks are recorded by their owners       | Whole existing Business app type/build gates remain separately tracked                                       |
-| Existing application builds        | Business, admin and websites production webpack builds completed with exit 0, including TypeScript                         | Predates the new gate seam and latest shared-engine ID additions; those have separate focused checks         |
-| Native builds                      | First Android CI attempt stopped at SDK package setup; exact official package mapping and metadata guard now corrected     | Corrected CI native compilation is pending; no APK, IPA or device pass is claimed                            |
+| Check                              | Observed result                                                                                                                         | Limit                                                                                                                    |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Repository enumeration             | 765 branches, 756 PRs including 48 open, four tags, four releases, 29 active workflow definitions, 3,987 Actions artifacts              | Snapshot at the recorded SHAs; provider deployment mappings are not independently verified                               |
+| Recovery bundle                    | Bundle verification, fresh mirror restore and full `git fsck` passed; all 770 saved refs matched exactly                                | Covers the captured Git history, not later commits, uncommitted changes or database/provider state                       |
+| Root Vitest                        | 548 files passed, 43 skipped; 8,359 tests passed, 45 skipped; exit 0                                                                    | Read-workspace/notification/calling stage; later edit/read-v2 sources have focused tests; skips are not passes           |
+| Server auth and API regressions    | Seven targeted suites, 134 tests passed                                                                                                 | Includes mocked provider boundaries; no live provider or hosted RLS acceptance claim                                     |
+| Integrated backend gate regression | Twelve test files, 338 tests passed with zero skips; strict TypeScript and lint passed                                                  | Includes 66 new gate HTTP cases and 138 existing gate cases; hosted delivery remains unverified                          |
+| Isolated PostgreSQL baseline       | All 390 existing migrations and the unchanged verifier passed: 2,153 SQL PASS markers in 898.31 seconds                                 | Fresh PostgreSQL 17.7 on loopback only; all 533 database-source fingerprints unchanged; no production access             |
+| Canonical gate receipts            | Existing retained-original harness: 77 SQL PASS markers; existing concurrency harness: five PASS markers                                | Local PostgreSQL transactions; no hosted auth or mobile-device claim                                                     |
+| Foundation Node tests              | 179 passed, zero skipped, after integrating update polling and activation checks                                                        | All data/platform Node tests; V3 preview/configuration guards are separate                                               |
+| Browser storage and lifecycle      | 40 real Chromium tests passed                                                                                                           | Seventeen storage, six scope lifecycle, eight React lifecycle and nine staging UI cases; synthetic data                  |
+| Exported universal browser UI      | Eleven Playwright tests passed locally in 43.67 seconds and in the published facc6654 CI job                                            | Original assertions retained after viewport transition fix; no hosted staging acceptance                                 |
+| Expo dependencies                  | `expo install --check` passed                                                                                                           | Compatibility check, not native runtime acceptance                                                                       |
+| Universal exports                  | Web, Android and iOS JavaScript exports completed                                                                                       | JavaScript exports are not native APK/IPA compilation                                                                    |
+| Strict types                       | Database package and focused server/API compile passed; universal/shared package checks are recorded by their owners                    | Whole existing Business app type/build gates remain separately tracked                                                   |
+| Existing application builds        | Business build, TypeScript and static generation passed after the read/calling/notification stage; earlier admin/websites builds passed | New edit/read-v2 routes have separate focused checks and still need their integrated build                               |
+| Native builds                      | SDK/prebuild passed; facc6654 Android failed Gradle plugin resolution and iOS failed pod-install cwd                                    | Follow-up build fixes published in 8dce09da; no successful APK, simulator build or device run yet                        |
+| Lead edit receipts and client      | 84 core/HTTP tests, 18 PostgreSQL proof groups, and 47 client/outbox tests passed                                                       | Working-tree stage; real SQL/SQLite with synthetic HTTP; no live edit authority/UI                                       |
+| Incremental lead read-v2           | 341 core/HTTP tests, 11 PostgreSQL proof groups, 68 shared v1/v2 transport tests and 17 SQLite composition tests passed                 | Original deadlines, exact installed owner, bounded deltas and tombstones; UI/session checks are separately recorded      |
+| Read-v2 session and UI             | 16 session tests, 15 actual SQLite/session cases and 17 Chromium staging/provider cases passed                                          | Automatic/manual refresh, pause, safe owner drain and original expiry; synthetic HTTP, no command activation             |
+| Exact-record edit admission        | 51 core tests, 39 HTTP tests, 13 PostgreSQL proof groups; core/business-app TypeScript passed                                           | Read-only observation and explicit command versus receipt purposes; no verified draft or outbox activation yet           |
+| Local register pagination          | 57 storage regressions and 19 real Chromium storage cases passed; all 42 benchmark outputs match                                        | Dense offset-500 payload reads 4,200→550; absent searches still scan all candidates and draft overlay point reads remain |
+| Reachable history secret review    | 30,077 text blobs scanned; zero selected-pattern matches; sensitive-path candidates were example files                                  | Excludes 591 binary/oversized objects and external issue/artifact/provider state; not proof of all-secret absence        |
 
 The eleven UI checks exercise desktop/mobile layout, persisted lead drafts after
 navigation and reload, browser-process/profile reopen while offline, account and
@@ -104,7 +124,7 @@ not establish all-module behavioral parity.
 
 [module-parity.json](module-parity.json) is the current generated inventory of the
 canonical Business application. At this checkpoint it discovers 139 screens,
-108 route handlers, 273 exported server actions, 73 module feeds, 67 editor
+113 route handlers, 273 exported server actions, 73 module feeds, 67 editor
 kinds and 13 simple editors. Every route and action keeps its unverified or
 pending status until a corresponding workflow has been exercised. Navigation
 entries, generic forms, registered feeds and passing fixtures do not constitute
@@ -174,7 +194,7 @@ The chosen Apple toolchain is documented by the
   Verify the fixed project-gate adapter in hosted staging and extend any future
   command family against exact durable receipts and existing transactions before
   enabling delivery.
-- Implement and verify incremental feed resets, tombstones, attachment transfer,
+- Complete hosted and cross-domain acceptance for the implemented lead incremental feed resets and tombstones; implement attachment transfer,
   authorization revocation and offline entitlement expiry. A paginated directory
   cursor is never a deletion certificate or proof that synchronization completed.
 - Decide the production sync engine from the documented PowerSync feasibility

@@ -9,6 +9,10 @@ import { AuthClientError } from './errors';
 import { googleCredentials } from './google-credentials';
 import { ProjectGateTransport } from './project-gate-transport';
 import { LeadSnapshotTransport } from './lead-snapshot-transport';
+import { LeadReadV2Transport } from './lead-read-v2-transport';
+import { LeadEditTransport } from './lead-edit-transport';
+import { LeadEditAdmissionTransport } from './lead-edit-admission-transport';
+import type { LeadReadAdmission } from './lead-snapshot-transport';
 import { ScopedApiTransport } from './scoped-api';
 import { sessionStorage } from './session-storage';
 
@@ -62,6 +66,15 @@ export function createLeadSnapshotTransport() {
   });
 }
 
+/** Explicit opt-in factory. The active workspace stays on the v1 default;
+ * V2 bootstrap and bounded refresh use the same owner and workspace engine. */
+export function createLeadReadV2Transport() {
+  return new LeadReadV2Transport(configuration, authController, {
+    requestId: randomUUID,
+    lifecycle: admissionLifecycle,
+  });
+}
+
 /** Explicit registration only. Creating this adapter never asks for permission or registers a token. */
 export function createAndroidNotificationRegistration() {
   return new AndroidNotificationRegistration(configuration, authController);
@@ -75,4 +88,22 @@ export function createCallingReadTransport(connectionId: string) {
     connectionId,
     admissionLifecycle,
   );
+}
+
+/** A fixed commit/receipt adapter only. A fresh edit capability and durable
+ * outbox admission are separate requirements; this factory never submits. */
+export function createLeadEditTransport() {
+  return new LeadEditTransport(
+    configuration,
+    authController,
+    admissionLifecycle,
+  );
+}
+
+/** Fresh record-specific edit/recovery observation bound to an existing read owner. */
+export function createLeadEditAdmissionTransport(parent: LeadReadAdmission) {
+  return new LeadEditAdmissionTransport(configuration, authController, parent, {
+    requestId: randomUUID,
+    lifecycle: admissionLifecycle,
+  });
 }
