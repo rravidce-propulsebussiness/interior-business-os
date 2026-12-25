@@ -1,0 +1,63 @@
+name: V3 universal validation
+on:
+  push:
+    branches: [business-os-v3]
+    paths:
+      - 'v3/**'
+      - '.github/workflows/v3-universal.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v3-universal-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  data-foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: node --experimental-strip-types --test v3/universal/src/data/*.test.mjs
+      - run: node --test v3/scripts/audit-refs.test.mjs
+  universal-bundles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: v3/universal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      # Bootstrap only until the first dependency lock is verified and committed.
+      - name: Resolve candidate dependency graph
+        run: |
+          if test -f pnpm-lock.yaml; then
+            pnpm install --frozen-lockfile
+          else
+            pnpm install --no-frozen-lockfile
+          fi
+      - name: Preserve exact dependency resolution
+        uses: actions/upload-artifact@v4
+        with:
+          name: v3-candidate-lockfile
+          path: v3/universal/pnpm-lock.yaml
+          if-no-files-found: error
+      - run: pnpm exec expo install --check
+      - run: pnpm typecheck
+      - run: pnpm build:web --output-dir dist/web
+      - run: pnpm build:android-bundle --output-dir dist/android
+      - run: pnpm build:ios-bundle --output-dir dist/ios
+      - name: Validate development native configuration
+        run: pnpm exec expo prebuild --no-install --clean
+      - name: Preserve synthetic web build
+        uses: actions/upload-artifact@v4
+        with:
+          name: v3-synthetic-web
+          path: v3/universal/dist/web
+          if-no-files-found: error
