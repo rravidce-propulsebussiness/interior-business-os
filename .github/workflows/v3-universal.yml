@@ -79,6 +79,8 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
       - name: Verify isolated preview configuration
