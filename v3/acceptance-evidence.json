@@ -1,7 +1,7 @@
 {
   "version": 1,
   "checkpointDate": "2026-12-25",
-  "scope": "Universal shared lead editing, exact receipt-linked draft completion and strict app/test TypeScript boundary, extending the published b08c7045 development checkpoint. Each check applies only to its stated source/run; production, all-module, hosted and physical-device acceptance remain false.",
+  "scope": "Shared lead completion, captured project-transport lifetime, register retry regression coverage and bounded native smoke diagnostics. Integrated on the preserved 0bd88a90f incoming presentation/routing checkpoint. Each check applies only to its stated source/run; production, all-module, hosted and physical-device acceptance remain false.",
   "productionReleaseAccepted": false,
   "allModuleParityAccepted": false,
   "hostedStagingAccepted": false,
@@ -868,6 +868,134 @@
       "evidenceFile": "dashboard-harness-rebase-evidence.json",
       "scope": "Combined concurrent pageerror/B-data assertions with non-vacuous A-count, first-B-render, semantic query routing and bounded pagination/stale-search checks. This test-only merge followed the full73-browser pass; all production files remain identical.",
       "limitation": "The8 focused cases overlap the73 integrated cases and must not be added as distinct tests."
+    },
+    {
+      "id": "project-gate-captured-lifetime",
+      "status": "passed",
+      "sourceBase": "2de3fa6f2ad05348698f60786edcc0ce00a51a02",
+      "targetedTestsPassed": 30,
+      "authDomainFilesPassed": 26,
+      "authDomainTestsPassed": 456,
+      "appTypeScript": "6.0.3",
+      "sourceFilesVerified": 275,
+      "sourceDriftObserved": false,
+      "evidenceFile": "project-gate-lifetime-integrated-validation.json",
+      "scope": "Mandatory existing lifecycle plus public final-return guard; foreground, epoch and deadline retirement remain live through token/network/body completion. Exact original, receipt and no-replay semantics are unchanged.",
+      "limitation": "No project admission or UI delivery is granted by this transport fix; no physical native lifecycle acceptance."
+    },
+    {
+      "id": "register-retry-rendered-regressions",
+      "status": "passed",
+      "testsPassed": 17,
+      "newRegisterCases": 6,
+      "sourceFilesVerified": 46,
+      "sourceDriftObserved": false,
+      "evidenceFile": "Business_OS_3_Register_Retry_Gate_2026-12-25.json",
+      "scope": "Actual React/Chromium local-read retry, first-commit verified freshness, latest retry and exact-owner result fencing; fixture cache behavior retained.",
+      "limitation": "These17 cases overlap the full80-browser run; synthetic store/auth/router services, no hosted acceptance."
+    },
+    {
+      "id": "post-79ac-integrated-browser",
+      "status": "passed",
+      "sourceBase": "79ac6661f76decc03175f4ad9366f167befade19",
+      "testsPassed": 80,
+      "testsSkipped": 0,
+      "seconds": 82.189,
+      "sourceFilesVerified": 265,
+      "sourceDriftObserved": false,
+      "evidenceFile": "post-79ac-integrated-browser-result.json",
+      "scope": "All eight actual Chromium platform suites with project lifetime changes, six register regressions and connection-stable admitted lead UI.",
+      "limitation": "Actual browser storage and shared UI with synthetic provider/platform boundaries; not native/hosted acceptance."
+    },
+    {
+      "id": "post-79ac-platform-exports-and-exported-ui",
+      "status": "passed",
+      "sourceBase": "79ac6661f76decc03175f4ad9366f167befade19",
+      "platforms": ["web", "android", "ios"],
+      "exportedPlaywrightTestsPassed": 12,
+      "exportedPlaywrightSeconds": 54.4,
+      "sourceFilesVerified": 291,
+      "sourceDriftObserved": false,
+      "appTypeScript": "6.0.3",
+      "strictRuntimeAndTestProjects": "passed",
+      "evidenceFiles": [
+        "post-79ac-exported-ui-result.json",
+        "post-79ac-app6-result.json",
+        "online-offline-presentation-79ac-source-review.json"
+      ],
+      "scope": "Development JS/Hermes exports, offline web manifest, actual exported-app UI and shared component identity across connectivity changes.",
+      "limitation": "Later0bd settings/expanded browser and native-harness changes have separate checks. JavaScript exports are not native compilation."
+    },
+    {
+      "id": "native-smoke-post-0bd-diagnostics",
+      "status": "local_guards_passed_runtime_unobserved",
+      "sourceBase": "0bd88a90fece9fabcecb8aafdb85a69219aa86fa",
+      "pythonTestsPassed": 32,
+      "nodeNativeGuardsPassed": 19,
+      "evidenceFile": "native-emulator-diagnostics-post-0bd-validation.json",
+      "sourceHashes": {
+        "v3/scripts/android-offline-smoke.py": "bbb3122a6946975ddc16d66518616a8f84f77b72304df3e1c190a09f66a4c193",
+        "v3/scripts/test_android_offline_smoke.py": "7263cfc9f04851a5b03a908867aba4172ee5e3855d15f01abe27147b894390ab"
+      },
+      "scope": "Fixed launcher, exact install/status, bounded public command diagnostics, fresh-qemu provenance and original UID restoration; preserves incoming same-process native reconnect presentation assertions.",
+      "limitation": "Actual root capability, app UI runtime, SQLCipher wrong-key/key-loss, SecureStore and physical-device acceptance remain unobserved.",
+      "independentSourceReview": "clear at exact hashes; reviewer did not repeat tests"
+    },
+    {
+      "id": "published-2de3-data-bundles-browser-ci",
+      "status": "passed_for_stated_jobs",
+      "sourceCommit": "2de3fa6f2ad05348698f60786edcc0ce00a51a02",
+      "runId": 51797183851,
+      "dataJobId": 160131799896,
+      "bundlesAndBrowserJobId": 160132236247,
+      "browserTestsPassed": 73,
+      "exportedPlaywrightTestsPassed": 11,
+      "platforms": ["web", "android", "ios"],
+      "evidenceFiles": [
+        "github-2de3-native-observation-141235.json",
+        "github-2de3-bundles-browser-success.log"
+      ],
+      "scope": "Exact published lead-completion source passed data/auth, all three exports and real browser checks in GitHub Actions.",
+      "limitation": "Native and Foundation jobs have separate results; later follow-ups are not covered by this earlier CI source."
+    },
+    {
+      "id": "android-b08c-independent-preview-verification",
+      "status": "passed_artifact_only",
+      "sourceCommit": "b08c7045e0775eedb30afc9b57e69c01e1044c44",
+      "runId": 51795350601,
+      "jobId": 160126401706,
+      "artifactId": 17852308559,
+      "artifactSha256": "e0a32f13ba8df61c4e0b97c8ee3a14da4c958ef445d74ff3fa800227b6a2493d",
+      "apkSha256": "3be2e7d125908d6cb72541cff86619527f68e782bce9f2798ba27790a98ca3a3",
+      "apkBytes": 69722851,
+      "evidenceFile": "android-b08c-verified/independent-verification.json",
+      "scope": "Release-variant development package, expected single development signer, APKv2, non-debuggable identity, both required ABIs and embedded JavaScript independently checked.",
+      "limitation": "Includes initial shared lead editor but predates completed draft handoff; no runtime, encryption, physical-device or production acceptance."
+    },
+    {
+      "id": "android-39d1-explicit-launch-emulator",
+      "status": "failed_before_workspace_ui",
+      "sourceCommit": "39d1d95ec519360f634164276b2241d55d1294a2",
+      "runId": 51795912551,
+      "jobId": 160133473334,
+      "diagnosticArtifactId": 17852579375,
+      "diagnosticArtifactSha256": "03a405ae119bc7b6d78b00215f09718638dd9a806345af547a72aa6f7f0560f9",
+      "evidenceFile": "android-39d1-emulator-failure.inventory.json",
+      "scope": "Explicit component command returned without a subprocess failure, but expected workspace UI was not observed; failure accessibility capture showed Pixel Launcher ANR.",
+      "limitation": "ANR capture is not a proven causal diagnosis. This source predates exact Status:ok and the pending combined bounded diagnostic proof."
+    },
+    {
+      "id": "post-0bd-expanded-exported-ui",
+      "status": "passed",
+      "sourceBase": "0bd88a90fece9fabcecb8aafdb85a69219aa86fa",
+      "testsPassed": 13,
+      "testsSkipped": 0,
+      "processSeconds": 85.96,
+      "sourceFilesVerified": 291,
+      "sourceDriftObserved": false,
+      "evidenceFile": "post-0bd-expanded-ui-result.json",
+      "scope": "Fresh web export/offline manifest and all exported Playwright cases, including desktop/mobile reconnect comparisons on the original5 and remaining12 local fixture screens.",
+      "limitation": "Fixture register and shared-renderer parity is not full canonical module behavior, hosted synchronization or native runtime acceptance."
     }
   ],
   "unverifiedCapabilities": [
@@ -883,10 +1011,10 @@
     "Complete normalized-domain local storage and all command-family delivery"
   ],
   "publishedCiCheckpoint": {
-    "commit": "b08c7045e0775eedb30afc9b57e69c01e1044c44",
-    "tree": "1e132b0953acc30d9b0c196680774293f94f12c0",
+    "commit": "2de3fa6f2ad05348698f60786edcc0ce00a51a02",
+    "tree": "97a29aea43ac30b8441f240b06b5b8038b0efe2d",
     "productionDeployment": false,
-    "scope": "Strict app/test type boundary published after shared lead editor90bfa and concurrent dashboard/register improvements. Native run51795350601 scoped data job passed; complete native/foundation results remain separately observed. Earlier3319 Android candidate passed independent artifact checks; its iOS job could not acquire a hosted runner and did not compile."
+    "scope": "Published exact lead-completion checkpoint passed data/auth plus all three exports,73 actual browser cases and11 exported-app cases. Later79ac/0bd presentation changes and transport/native follow-ups have separate local evidence; native/whole-root acceptance remains separately observed."
   },
   "databaseEvidenceArtifacts": [
     {

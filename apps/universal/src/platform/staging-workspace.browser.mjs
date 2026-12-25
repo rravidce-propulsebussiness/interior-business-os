@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import test, { before, after } from 'node:test';
 import { build } from 'esbuild';
 import { chromium } from '@playwright/test';
@@ -11,15 +14,18 @@ import { chromium } from '@playwright/test';
 let browser;
 let server;
 let origin;
+let dependencyHashes;
+const hash = (path) =>
+  createHash('sha256').update(readFileSync(path)).digest('hex');
 before(async () => {
   const directory = fileURLToPath(new URL('../', import.meta.url));
   const stubs = {
     'test-runtime': `
-      export function deferred() { let resolve;const promise=new Promise(done=>{resolve=done;});return {promise,resolve}; }
+      export function deferred() { let resolve;let reject;const promise=new Promise((done,fail)=>{resolve=done;reject=fail;});return {promise,resolve,reject}; }
       const parameters=new URL(location.href).searchParams;
       export const fixture=window.fixture={
         path:parameters.get('route')??'/modules/leads',listeners:new Set(),calls:[],apiCalls:[],openRequests:[],readRequests:[],readPauses:[],
-        pending:[],delays:[],mounts:[],commits:[],networkCalls:[],history:[],
+        pending:[],delays:[],mounts:[],commits:[],networkCalls:[],history:[],datasets:{},registerCommits:[],
       };
       window.fetch=async (...args)=>{fixture.networkCalls.push(args);throw Error('No network in this UI fixture');};
       const identities={A:'11111111-1111-4111-8111-111111111111',B:'22222222-2222-4222-8222-222222222222'};
@@ -33,11 +39,11 @@ before(async () => {
           fixture.calls.push({owner:key,mode,method,module,query});
           if(mode==='verified'&&!this.can('record:read',module))throw Error('Unauthorized fixture read');
           const held=fixture.delays.findIndex(item=>item.owner===key&&item.method===method);
-          if(held>=0){fixture.delays.splice(held,1);const pending=deferred();fixture.pending.push({owner:key,method,module,...pending});return pending.promise;}
-          const value=row(key==='fixture'?'A':key);
-          if(method==='get')return query===value.id?value:null;
-          const matches=!query.search||JSON.stringify(value).toLowerCase().includes(query.search.toLowerCase());
-          return matches&&(query.offset??0)===0?[value]:[];
+          if(held>=0){fixture.delays.splice(held,1);const pending=deferred();fixture.pending.push({owner:key,method,module,query,...pending});return pending.promise;}
+          const values=fixture.datasets[key]??[row(key==='fixture'?'A':key)];
+          if(method==='get')return values.find(value=>query===value.id)??null;
+          return [...values].sort((a,b)=>a.id.localeCompare(b.id)).filter(value=>(!query.search||JSON.stringify(value).toLowerCase().includes(query.search.toLowerCase()))&&
+            (query.after===undefined||value.id>query.after)).slice(query.offset??0,(query.offset??0)+(query.limit??50));
         },
         list(module,query={}){return this.read('list',module,query);},get(module,id){return this.read('get',module,id);},
         draft(method,module){fixture.calls.push({owner:key,mode,method,module});if(mode==='verified')throw Error('Read-only UI called '+method);},
@@ -50,9 +56,11 @@ before(async () => {
       });
       fixture.stores={A:makeStore('A','verified'),B:makeStore('B','verified'),fixture:makeStore('fixture','fixture')};
       fixture.record=row;
-      fixture.snapshot={store:fixture.stores[fixture.path==='/login'?'fixture':'A'],kind:fixture.path==='/login'?'fixture':'staging',
+      fixture.rows=(key,name,count)=>Array.from({length:count},(_,index)=>({...row(key==='fixture'?'A':key),id:key+'-'+String(index).padStart(4,'0'),data:{name:name+String(index).padStart(4,'0')}}));
+      const fixtureMode=fixture.path==='/login'||parameters.get('workspace')==='fixture';
+      fixture.snapshot={store:fixture.stores[fixtureMode?'fixture':'A'],kind:fixtureMode?'fixture':'staging',
         account:0,generation:0,switching:false,online:true,error:null,devices:null,syncEnabled:false,admission:{recordCount:1},
-        readSync:fixture.path==='/login'?null:{paused:false,refreshing:false,lastResult:null}};
+        readSync:fixtureMode?null:{paused:false,refreshing:false,lastResult:null}};
     `,
     'react-native': `
       import React from 'react';
@@ -124,11 +132,25 @@ before(async () => {
     `,
     google: `export const googleAvailable=()=>false;`,
     updates: `export const useUpdates=()=>({hold(){throw Error('Read-only fixture requested a mutation hold');}});`,
+    'register-hook': `
+      import {useLayoutEffect} from 'react';import {flushSync} from 'react-dom';import {fixture} from 'test-runtime';
+      import {useWorkspace} from 'workspace';import {useRegisterPage as actualUseRegisterPage} from 'actual-register-hook';
+      // Observe the real hook's public result; no query or state behavior is replaced.
+      export function useRegisterPage(module,search,offset){
+        const result=actualUseRegisterPage(module,search,offset);const {store,generation}=useWorkspace();
+        fixture.register=result;fixture.registerQuery={module,search,offset};
+        fixture.retryRegister=()=>flushSync(()=>result.retry());
+        useLayoutEffect(()=>{fixture.registerCommits.push({owner:store?.key??null,generation,module,search,offset,
+          rows:result.rows.map(entry=>entry.row.data.name),loading:result.loading,error:result.error,text:document.getElementById('root').textContent});});
+        return result;
+      }
+    `,
   };
   const result = await build({
     absWorkingDir: directory,
     write: false,
     bundle: true,
+    metafile: true,
     format: 'iife',
     platform: 'browser',
     target: 'es2022',
@@ -174,6 +196,8 @@ before(async () => {
         name: 'synthetic-boundary-adapters',
         setup(builder) {
           builder.onResolve({ filter: /.*/ }, ({ path }) => {
+            if (path === 'actual-register-hook')
+              return { path: resolve(directory, 'data/use-register-page.ts') };
             const alias = /(?:^|\/)WorkspaceProvider(?:\.tsx)?$/.test(path)
               ? 'workspace'
               : /(?:^|\/)auth\/client(?:\.ts)?$/.test(path)
@@ -182,7 +206,9 @@ before(async () => {
                   ? 'google'
                   : /(?:^|\/)UpdateProvider(?:\.tsx)?$/.test(path)
                     ? 'updates'
-                    : path;
+                    : /(?:^|\/)use-register-page(?:\.ts)?$/.test(path)
+                      ? 'register-hook'
+                      : path;
             return Object.hasOwn(stubs, alias)
               ? { path: alias, namespace: 'fixture' }
               : undefined;
@@ -199,6 +225,18 @@ before(async () => {
       },
     ],
   });
+  const repository = resolve(directory, '../../../');
+  const inputs = Object.keys(result.metafile.inputs)
+    .filter((path) => !path.startsWith('fixture:') && path !== '<stdin>')
+    .map((path) => resolve(directory, path))
+    .filter(
+      (path) =>
+        path.startsWith(repository + '/') && !path.includes('/node_modules/'),
+    );
+  inputs.push(fileURLToPath(import.meta.url));
+  dependencyHashes = Object.fromEntries(
+    [...new Set(inputs)].sort().map((path) => [path, hash(path)]),
+  );
   const script = result.outputFiles[0].text;
   server = createServer((request, response) => {
     response.writeHead(200, {
@@ -223,8 +261,29 @@ before(async () => {
 after(async () => {
   await browser?.close();
   if (server) await new Promise((resolve) => server.close(resolve));
+  if (process.env.BUSINESS_OS_REGISTER_EVIDENCE && dependencyHashes) {
+    const after = Object.fromEntries(
+      Object.keys(dependencyHashes).map((path) => [path, hash(path)]),
+    );
+    writeFileSync(
+      process.env.BUSINESS_OS_REGISTER_EVIDENCE,
+      JSON.stringify(
+        {
+          before: dependencyHashes,
+          after,
+          sourceFilesChanged: Object.keys(after).filter(
+            (path) => after[path] !== dependencyHashes[path],
+          ),
+          scope:
+            'Actual bundled register/UI/hook dependencies with synthetic local/auth/router adapters; no production tenant or native-device proof.',
+        },
+        null,
+        2,
+      ) + '\n',
+    );
+  }
 });
-async function openFixture(t, path = '/modules/leads') {
+async function openFixture(t, path = '/modules/leads', workspace = 'verified') {
   const context = await browser.newContext();
   t.after(() => context.close());
   await context.route('**/*', (route) =>
@@ -239,7 +298,9 @@ async function openFixture(t, path = '/modules/leads') {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
-  await page.goto(`${origin}/?route=${encodeURIComponent(path)}`);
+  await page.goto(
+    `${origin}/?route=${encodeURIComponent(path)}&workspace=${workspace}`,
+  );
   await page.waitForFunction(
     () => window.fixture?.ready && document.getElementById('root').textContent,
   );
@@ -564,4 +625,328 @@ test('read controls disappear immediately on retirement and ignore a pending res
     0,
   );
   await assertNoVerifiedDraftCalls(page);
+});
+
+test('register retry preserves the failed search and page and performs only another local read', async (t) => {
+  const page = await openFixture(t);
+  await page
+    .getByRole('button', { name: 'Open Private staging lead A' })
+    .waitFor();
+  await page.evaluate(() => {
+    window.fixture.datasets.A = window.fixture.rows('A', 'Needle ', 30);
+  });
+  await page.getByRole('textbox', { name: 'Search leads' }).fill('Needle');
+  await page.getByRole('button', { name: 'Open Needle 0000' }).waitFor();
+  assert.equal(
+    await page.getByRole('button', { name: 'Next page' }).isDisabled(),
+    false,
+  );
+  await page.evaluate(() =>
+    window.fixture.delays.push({ owner: 'A', method: 'list' }),
+  );
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await page.waitForFunction(() => window.fixture.pending.length === 1);
+  await page.evaluate(() =>
+    window.fixture.pending[0].reject(Error('Synthetic local read failure')),
+  );
+  await page.getByText('Local records unavailable', { exact: true }).waitFor();
+  assert.equal(
+    await page.getByText('No local records', { exact: true }).count(),
+    0,
+  );
+  const failed = await page.evaluate(() => ({
+    query: window.fixture.registerQuery,
+    sourceQuery: window.fixture.pending[0].query,
+    listCalls: window.fixture.calls.filter((call) => call.method === 'list')
+      .length,
+  }));
+  assert.deepEqual(failed.query, {
+    module: 'leads',
+    search: 'Needle',
+    offset: 25,
+  });
+  assert.equal(
+    await page.getByRole('textbox', { name: 'Search leads' }).inputValue(),
+    'Needle',
+  );
+  await page.getByText('Page 2', { exact: true }).waitFor();
+  await page.evaluate(() =>
+    window.fixture.delays.push({ owner: 'A', method: 'list' }),
+  );
+  await page.getByRole('button', { name: 'Retry local records' }).click();
+  await page.waitForFunction(() => window.fixture.pending.length === 2);
+  const retry = await page.evaluate(() => ({
+    query: window.fixture.registerQuery,
+    sourceQuery: window.fixture.pending[1].query,
+    listCalls: window.fixture.calls.filter((call) => call.method === 'list')
+      .length,
+    error: window.fixture.register.error,
+    loading: window.fixture.register.loading,
+    rows: window.fixture.register.rows.length,
+  }));
+  assert.deepEqual(retry.query, failed.query);
+  assert.deepEqual(retry.sourceQuery, failed.sourceQuery);
+  assert.equal(retry.listCalls, failed.listCalls + 1);
+  assert.equal(retry.error, null);
+  assert.equal(retry.loading, true);
+  assert.equal(retry.rows, 0);
+  assert.equal(
+    await page.getByText('Local records unavailable', { exact: true }).count(),
+    0,
+  );
+  await page.evaluate(() =>
+    window.fixture.pending[1].resolve(window.fixture.datasets.A),
+  );
+  await page.getByRole('button', { name: 'Open Needle 0025' }).waitFor();
+  await page.getByText('Page 2', { exact: true }).waitFor();
+  assert.equal(
+    await page.getByRole('button', { name: 'Open Needle 0000' }).count(),
+    0,
+  );
+  assert.equal(
+    await page.getByRole('button', { name: 'Retry local records' }).count(),
+    0,
+  );
+  assert.deepEqual(
+    await page.evaluate(() => ({
+      directory: window.fixture.apiCalls.length,
+      admission: window.fixture.openRequests.length,
+      transport: window.fixture.readRequests.length,
+      network: window.fixture.networkCalls.length,
+    })),
+    { directory: 0, admission: 0, transport: 0, network: 0 },
+  );
+  await assertNoVerifiedDraftCalls(page);
+});
+
+test('verified register hides the old generation and attempt in their first React commits', async (t) => {
+  const page = await openFixture(t);
+  await page
+    .getByRole('button', { name: 'Open Private staging lead A' })
+    .waitFor();
+  const generation = await page.evaluate(() => {
+    window.fixture.delays.push({ owner: 'A', method: 'list' });
+    window.fixture.refresh();
+    return window.fixture.registerCommits.at(-1);
+  });
+  assert.equal(generation.owner, 'A');
+  assert.equal(generation.generation, 1);
+  assert.deepEqual(generation.rows, []);
+  assert.equal(generation.loading, true);
+  assert.equal(generation.error, null);
+  assert.equal(generation.text.includes('Private staging lead A'), false);
+  await page.waitForFunction(() => window.fixture.pending.length === 1);
+  await page.evaluate(() =>
+    window.fixture.pending[0].resolve(
+      window.fixture.rows('A', 'Fresh generation ', 1),
+    ),
+  );
+  await page
+    .getByRole('button', { name: 'Open Fresh generation 0000' })
+    .waitFor();
+  const attempt = await page.evaluate(() => {
+    window.fixture.delays.push({ owner: 'A', method: 'list' });
+    window.fixture.retryRegister();
+    return window.fixture.registerCommits.at(-1);
+  });
+  assert.equal(attempt.generation, generation.generation);
+  assert.deepEqual(attempt.rows, []);
+  assert.equal(attempt.loading, true);
+  assert.equal(attempt.error, null);
+  assert.equal(attempt.text.includes('Fresh generation 0000'), false);
+  await page.waitForFunction(() => window.fixture.pending.length === 2);
+  await page.evaluate(() =>
+    window.fixture.pending[1].resolve(
+      window.fixture.rows('A', 'Fresh attempt ', 1),
+    ),
+  );
+  await page.getByRole('button', { name: 'Open Fresh attempt 0000' }).waitFor();
+  await assertNoVerifiedDraftCalls(page);
+});
+
+for (const staleOutcome of ['success', 'failure']) {
+  test(`register ignores an earlier ${staleOutcome} after a newer retry has succeeded`, async (t) => {
+    const page = await openFixture(t);
+    await page
+      .getByRole('button', { name: 'Open Private staging lead A' })
+      .waitFor();
+    await page.evaluate(() => {
+      window.fixture.delays.push({ owner: 'A', method: 'list' });
+      window.fixture.refresh();
+    });
+    await page.waitForFunction(() => window.fixture.pending.length === 1);
+    await page.evaluate(() => {
+      window.fixture.delays.push({ owner: 'A', method: 'list' });
+      window.fixture.retryRegister();
+    });
+    await page.waitForFunction(() => window.fixture.pending.length === 2);
+    await page.evaluate(() =>
+      window.fixture.pending[1].resolve(
+        window.fixture.rows('A', 'Latest retry ', 1),
+      ),
+    );
+    await page
+      .getByRole('button', { name: 'Open Latest retry 0000' })
+      .waitFor();
+    await page.evaluate(async (outcome) => {
+      const old = window.fixture.pending[0];
+      if (outcome === 'success')
+        old.resolve(window.fixture.rows('A', 'Obsolete read ', 1));
+      else old.reject(Error('Obsolete local failure'));
+      await old.promise.catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }, staleOutcome);
+    assert.deepEqual(
+      await page.evaluate(() => ({
+        rows: window.fixture.register.rows.map((entry) => entry.row.data.name),
+        loading: window.fixture.register.loading,
+        error: window.fixture.register.error,
+      })),
+      { rows: ['Latest retry 0000'], loading: false, error: null },
+    );
+    assert.equal(
+      await page
+        .getByRole('button', { name: 'Open Latest retry 0000' })
+        .count(),
+      1,
+    );
+    assert.equal(
+      await page.getByText(/Obsolete read|Local records unavailable/).count(),
+      0,
+    );
+    await assertNoVerifiedDraftCalls(page);
+  });
+}
+
+test('register ignores a rejected retry after the workspace owner has changed', async (t) => {
+  const page = await openFixture(t);
+  await page
+    .getByRole('button', { name: 'Open Private staging lead A' })
+    .waitFor();
+  await page.evaluate(() => {
+    window.fixture.delays.push({ owner: 'A', method: 'list' });
+    window.fixture.retryRegister();
+  });
+  await page.waitForFunction(() => window.fixture.pending.length === 1);
+  const replacement = await page.evaluate(() => {
+    const text = window.fixture.switchScope();
+    return { text, commit: window.fixture.registerCommits.at(-1) };
+  });
+  assert.equal(replacement.text.includes('Private staging lead A'), false);
+  assert.equal(replacement.commit.owner, 'B');
+  assert.deepEqual(replacement.commit.rows, []);
+  await page.getByRole('button', { name: 'Open Staging lead B' }).waitFor();
+  await page.evaluate(async () => {
+    const old = window.fixture.pending[0];
+    old.reject(Error('Old owner failed after replacement'));
+    await old.promise.catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(
+    await page.evaluate(() => ({
+      owner: window.fixture.snapshot.store.key,
+      rows: window.fixture.register.rows.map((entry) => entry.row.data.name),
+      error: window.fixture.register.error,
+      loading: window.fixture.register.loading,
+    })),
+    { owner: 'B', rows: ['Staging lead B'], error: null, loading: false },
+  );
+  assert.equal(
+    await page
+      .getByText(/Private staging lead A|Local records unavailable/)
+      .count(),
+    0,
+  );
+  await assertNoVerifiedDraftCalls(page);
+});
+
+test('fixture register keeps a successful same-query page during refresh and retry loading', async (t) => {
+  const page = await openFixture(t, '/modules/leads', 'fixture');
+  await page
+    .getByRole('button', { name: 'Open Private staging lead A' })
+    .waitFor();
+  await page.evaluate(() => {
+    window.fixture.datasets.fixture = window.fixture.rows(
+      'fixture',
+      'Cached fixture ',
+      30,
+    );
+    window.fixture.refresh();
+  });
+  await page
+    .getByRole('button', { name: 'Open Cached fixture 0000' })
+    .waitFor();
+  assert.equal(
+    await page.getByRole('button', { name: 'Next page' }).isDisabled(),
+    false,
+  );
+  const writesBefore = await page.evaluate(
+    () =>
+      window.fixture.calls.filter((call) => call.method === 'saveDraft').length,
+  );
+  const refreshing = await page.evaluate(() => {
+    window.fixture.delays.push({ owner: 'fixture', method: 'list' });
+    window.fixture.refresh();
+    return window.fixture.registerCommits.at(-1);
+  });
+  assert.equal(refreshing.rows.length, 25);
+  assert.equal(refreshing.rows[0], 'Cached fixture 0000');
+  assert.equal(refreshing.loading, true);
+  assert.equal(refreshing.error, null);
+  assert.equal(refreshing.text.includes('Cached fixture 0000'), true);
+  assert.equal(
+    await page.getByRole('button', { name: 'Next page' }).isDisabled(),
+    true,
+  );
+  await page.waitForFunction(() => window.fixture.pending.length === 1);
+  await page.evaluate(() =>
+    window.fixture.pending[0].resolve(
+      window.fixture.rows('fixture', 'Refreshed fixture ', 30),
+    ),
+  );
+  await page
+    .getByRole('button', { name: 'Open Refreshed fixture 0000' })
+    .waitFor();
+  const retrying = await page.evaluate(() => {
+    window.fixture.delays.push({ owner: 'fixture', method: 'list' });
+    window.fixture.retryRegister();
+    return window.fixture.registerCommits.at(-1);
+  });
+  assert.equal(retrying.rows.length, 25);
+  assert.equal(retrying.rows[0], 'Refreshed fixture 0000');
+  assert.equal(retrying.loading, true);
+  assert.equal(retrying.error, null);
+  assert.equal(retrying.text.includes('Refreshed fixture 0000'), true);
+  await page.waitForFunction(() => window.fixture.pending.length === 2);
+  await page.evaluate(() =>
+    window.fixture.pending[1].reject(Error('Current fixture read failed')),
+  );
+  await page.getByText('Local records unavailable', { exact: true }).waitFor();
+  assert.equal(
+    await page
+      .getByRole('button', { name: 'Open Refreshed fixture 0000' })
+      .count(),
+    0,
+  );
+  assert.equal(
+    await page.getByText('No local records', { exact: true }).count(),
+    0,
+  );
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.fixture.calls.filter((call) => call.method === 'saveDraft')
+          .length,
+    ),
+    writesBefore,
+  );
+  assert.deepEqual(
+    await page.evaluate(() => ({
+      directory: window.fixture.apiCalls.length,
+      admission: window.fixture.openRequests.length,
+      transport: window.fixture.readRequests.length,
+      network: window.fixture.networkCalls.length,
+    })),
+    { directory: 0, admission: 0, transport: 0, network: 0 },
+  );
 });

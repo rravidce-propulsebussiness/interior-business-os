@@ -121,18 +121,18 @@ not evidence for later changes.
 | Isolated PostgreSQL baseline       | All 390 existing migrations and the unchanged verifier passed: 2,153 SQL PASS markers in 898.31 seconds                                 | Fresh PostgreSQL 17.7 on loopback only; all 533 database-source fingerprints unchanged; no production access              |
 | Canonical gate receipts            | Existing retained-original harness: 77 SQL PASS markers; existing concurrency harness: five PASS markers                                | Local PostgreSQL transactions; no hosted auth or mobile-device claim                                                      |
 | Foundation Node tests              | 284 passed, zero skipped, after the final completion and derived-baseline retry fixes                                                   | All data/platform Node tests; V3 preview/configuration guards are separate                                                |
-| Browser storage and lifecycle      | 73 real Chromium cases passed, zero skips, in the final integrated platform suite                                                       | Actual encrypted storage and shared React routes with synthetic provider/platform services; no physical-device acceptance |
-| Exported universal browser UI      | Eleven Playwright tests passed locally in 43.67 seconds and in the published facc6654 CI job                                            | Original assertions retained after viewport transition fix; no hosted staging acceptance                                  |
+| Browser storage and lifecycle      | 80 actual Chromium cases passed, zero skips, on integrated 79ac with the lifetime/register follow-ups                                   | Actual encrypted storage and shared React routes with synthetic provider/platform services; no physical-device acceptance |
+| Exported universal browser UI      | 13 Playwright tests passed after a fresh web export on 0bd88a90f; earlier 79ac and published 2de3 checks remain recorded                | Desktop/mobile connectivity presentation across 17 local fixture screens; no full-module or hosted acceptance             |
 | Expo dependencies                  | `expo install --check` passed                                                                                                           | Compatibility check, not native runtime acceptance                                                                        |
 | Universal exports                  | Web, Android and iOS JavaScript exports completed                                                                                       | JavaScript exports are not native APK/IPA compilation                                                                     |
-| Strict types                       | App TypeScript6.0.3 strict runtime and Node-test projects passed; historical root5.9.3 checks remain separately qualified               | Exact b08c scoped CI data job passed; whole-root and native runs remain separately tracked                                |
+| Strict types                       | App TypeScript 6.0.3 strict runtime and Node-test projects passed; historical root5.9.3 checks remain separately qualified              | Exact b08c scoped CI data job passed; whole-root and native runs remain separately tracked                                |
 | Existing application builds        | Business build, TypeScript and static generation passed after the read/calling/notification stage; earlier admin/websites builds passed | New edit/read-v2 routes have separate focused checks and still need their integrated build                                |
-| Native builds                      | Android3319 compile and independent APK verification passed; first emulator launch failed before app UI; iOS3319 had no hosted runner   | Exact source-specific artifact proof; runtime, SQLCipher, iOS and physical-device acceptance remain pending               |
+| Native builds                      | Android 3319 and b08c compilation/independent APK verification passed; 39d1 emulator did not reach workspace UI                         | Development artifact evidence only; iOS, native runtime, SQLCipher and physical-device acceptance remain separate         |
 | Lead edit receipts and client      | 84 core/HTTP tests, 18 PostgreSQL proof groups, and 47 client/outbox tests passed                                                       | Working-tree stage; real SQL/SQLite with synthetic HTTP; no live edit authority/UI                                        |
 | Incremental lead read-v2           | 341 core/HTTP tests, 11 PostgreSQL proof groups, 68 shared v1/v2 transport tests and 17 SQLite composition tests passed                 | Original deadlines, exact installed owner, bounded deltas and tombstones; UI/session checks are separately recorded       |
 | Read-v2 session and UI             | 22 session tests, 15 actual SQLite/session cases and 17 Chromium staging/provider cases passed                                          | Automatic/manual refresh, exact installed-parent bridge, safe owner drain and original expiry; synthetic HTTP             |
 | Exact-record edit admission        | 51 core tests, 39 HTTP tests, 13 PostgreSQL proof groups; core/business-app TypeScript passed                                           | Read-only server observation; the separate client composition below provides the draft/command integration                |
-| Universal client auth/domain       | 26 files / 441 tests passed; both strict runtime/test projects passed with app TypeScript 6.0.3                                         | Focused follow-up overlaps the full suite; counts are not additive                                                        |
+| Universal client auth/domain       | 26 files / 456 tests passed, including 30 project transport cases; app TypeScript 6.0.3 runtime/test projects passed                    | Focused cases overlap the full suite and are not additive; no new project UI authority                                    |
 | Shared lead editing                | 32 actual SQLite/HTTP compositions, 73 command-policy cases, 40 common-store cases and eight rendered Chromium workflows passed         | Overlapping focused scopes; four existing-lead fields, synthetic HTTP and no hosted/native acceptance                     |
 | Draft privacy and lifetime         | 83 focused Node storage cases, 27 Chromium storage cases and five actual React memory cases passed                                      | Same-origin draft access only; no cross-enrollment recovery or long-lived offline lease                                   |
 | Local register pagination          | 57 storage regressions and 19 real Chromium storage cases passed; all 42 benchmark outputs match                                        | Dense offset-500 payload reads 4,200→550; absent searches still scan all candidates and draft overlay point reads remain  |
@@ -143,11 +143,27 @@ After the full73-browser pass, concurrent dashboard-fixture improvements from
 cases and focused lint passed again, preserving both sets of assertions. These
 focused cases overlap the full suite.
 
-The eleven UI checks exercise desktop/mobile layout, persisted lead drafts after
+The exported UI checks exercise desktop/mobile layout, persisted lead drafts after
 navigation and reload, browser-process/profile reopen while offline, account and
 company separation, shared decimal quotation calculations, cutlist draft
 preservation, attachment persistence, offline custom-panel CSV downloads, explicit settings/regeneration replacement, seven-page label PDF generation and unconfigured auth/update gates. They do
 not establish all-module behavioral parity.
+
+The project-gate transport now retains its captured session epoch, foreground
+lifetime and deadline through its public return. A retired request cannot return
+a receipt after logout or a background/resume transition. This adds no project
+editing authority; exact-project admission and shared-store integration remain
+implementation work.
+
+Six register regressions exercise failed local reads, retries, first-render
+verified freshness and old-owner/old-attempt results. The 17-case register harness
+is included in the 80-case integrated browser suite, so those counts overlap.
+
+The native smoke harness preserves the incoming reconnect/presentation checks
+and adds bounded public diagnostics, exact install/launch assertions, fresh-qemu
+provenance and restoration of the original shell UID before installation. Its
+combined 32 Python cases and 19 native build guards passed locally. Actual emulator
+root capability and encrypted-storage/device acceptance have not been observed.
 
 ## Parity and retained work
 

@@ -17,6 +17,98 @@ QUOTE_TOTAL = re.compile(r'₹\s*43,20,000\.00')
 BOQ_COUNT = re.compile(r'[1-9][0-9]* calculated work items')
 BOQ_FLOORS = re.compile(r'Generated from 2 floor\(s\)\.\s+Quantities and units follow the shared Business OS calculation engine\.')
 ROUTES = {'/quotations', '/boq', '/modules/leads'}
+PUBLIC_DEVICE_PROPERTIES = (
+    'ro.kernel.qemu', 'ro.boot.qemu', 'ro.build.version.sdk',
+    'ro.build.version.release', 'ro.build.type', 'ro.debuggable',
+    'ro.product.cpu.abi', 'ro.product.model', 'ro.product.manufacturer',
+)
+COMMAND_OUTPUT_LIMIT = 4096
+LAUNCHER_COMPONENTS = (PACKAGE + '/.MainActivity', PACKAGE + '/' + PACKAGE + '.MainActivity')
+RESOLVE_LAUNCHER = (
+    'shell', 'cmd', 'package', 'resolve-activity', '--brief',
+    '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', PACKAGE,
+)
+
+
+def bounded_output(value, limit=COMMAND_OUTPUT_LIMIT):
+    encoded = value if isinstance(value, bytes) else (value or '').encode('utf-8', 'replace')
+    return encoded[:limit].decode('utf-8', 'ignore'), len(encoded) > limit
+
+
+def command_observation(result):
+    stdout, stdout_truncated = bounded_output(getattr(result, 'stdout', None))
+    stderr, stderr_truncated = bounded_output(getattr(result, 'stderr', None))
+    return {
+        'exitCode': getattr(result, 'returncode', None),
+        'timedOut': isinstance(result, subprocess.TimeoutExpired),
+        'stdout': stdout, 'stderr': stderr,
+        'stdoutTruncated': stdout_truncated, 'stderrTruncated': stderr_truncated,
+        'outputLimitBytes': COMMAND_OUTPUT_LIMIT,
+    }
+
+
+def public_adb_diagnostic(args):
+    # Keep useful incoming adb diagnostics without exposing arbitrary private
+    # command output. These operations have fixed public/synthetic inputs.
+    if args in (('root',), ('unroot',), ('wait-for-device',),
+                ('shell', 'id', '-u'), ('shell', 'pm', 'path', PACKAGE),
+                ('shell', 'am', 'start'), RESOLVE_LAUNCHER):
+        return True
+    if len(args) == 3 and args[:2] == ('shell', 'getprop'):
+        return args[2] in PUBLIC_DEVICE_PROPERTIES
+    if len(args) == 6 and args[:5] == ('shell', 'am', 'start', '-W', '-n'):
+        return args[5] in LAUNCHER_COMPONENTS
+    if len(args) == 2 and args[0] == 'install':
+        return Path(args[1]).name == 'Business-OS-V3-Development-Preview.apk'
+    return any(args == ('shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW',
+                        '-d', 'businessosv3dev://' + path, '-p', PACKAGE) for path in ROUTES)
+
+
+class AdbCommandError(RuntimeError):
+    def __init__(self, args, result):
+        self.returncode = result.returncode
+        if public_adb_diagnostic(args):
+            self.observation = command_observation(result)
+            detail = bounded_output((self.observation['stdout'] + '\n' + self.observation['stderr']).strip(), 4000)[0]
+        else:
+            self.observation = command_observation(subprocess.CompletedProcess([], result.returncode, '', ''))
+            detail = 'output omitted for a command outside the public diagnostic allowlist'
+        super().__init__('adb command failed (' + str(result.returncode) + '): ' + detail)
+
+
+class PreviewLaunchError(RuntimeError):
+    def __init__(self, error, operation, message='The fixed development launcher command failed'):
+        self.operation = operation
+        self.observation = error.observation if isinstance(error, AdbCommandError) else command_observation(error)
+        super().__init__(message)
+
+
+def failure_evidence(source, error):
+    evidence = {
+        'sourceCommit': source, 'passed': False,
+        'productionReleaseAccepted': False, 'error': str(error),
+    }
+    # Only the fixed public launch command exposes its bounded output. Never
+    # collect arbitrary adb output, logcat, private files or a complete getprop dump.
+    if isinstance(error, PreviewLaunchError):
+        evidence['launchCommand'] = {
+            'operation': error.operation, 'package': PACKAGE,
+            **error.observation,
+        }
+    return evidence
+
+
+def preserve_failure_ui(device, output):
+    # A qemu device can still contain preexisting private application data.
+    # Only the device proven fresh by this same run may contribute synthetic UI.
+    if device is None or getattr(device, 'synthetic_ui_allowed', False) is not True:
+        return False
+    try:
+        device.require_emulator()
+        (output / 'failure-ui.xml').write_text(device.xml())
+        return True
+    except Exception:
+        return False
 
 
 def verify_artifact(directory, source):
@@ -79,22 +171,93 @@ def visible_presentation(xml):
 
 class Emulator:
     def __init__(self):
+        self.synthetic_ui_allowed = False
         self.serial = os.environ.get('ANDROID_SERIAL', 'emulator-5554')
         if not re.fullmatch(r'emulator-\d+', self.serial):
             raise ValueError('Physical devices are not permitted')
-        if self.adb('shell', 'getprop', 'ro.kernel.qemu').strip() != '1' and self.adb('shell', 'getprop', 'ro.boot.qemu').strip() != '1':
-            raise ValueError('An isolated emulator is required')
+        self.require_emulator()
 
-    def adb(self, *args, check=True):
+    def adb_result(self, *args, check=True):
         result = subprocess.run(['adb', '-s', self.serial, *args], text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 check=False, timeout=60)
         if check and result.returncode:
-            raise RuntimeError(
-                'adb ' + ' '.join(args[:4]) + ' failed (' + str(result.returncode)
-                + '): ' + (result.stdout + '\n' + result.stderr).strip()[-4000:]
-            )
-        return result.stdout
+            raise AdbCommandError(args, result)
+        return result
+
+    def adb(self, *args, check=True):
+        return self.adb_result(*args, check=check).stdout
+
+    def require_emulator(self):
+        if not re.fullmatch(r'emulator-\d+', self.serial):
+            raise ValueError('Physical devices are not permitted')
+        qemu = {
+            name: self.adb('shell', 'getprop', name).strip()
+            for name in ('ro.kernel.qemu', 'ro.boot.qemu')
+        }
+        if '1' not in qemu.values():
+            raise ValueError('An isolated emulator is required')
+        return qemu
+
+    def require_fresh(self):
+        self.require_emulator()
+        packages = self.adb('shell', 'pm', 'list', 'packages').splitlines()
+        if any('package:' + package in packages for package in (PACKAGE, ORIGINAL)):
+            raise RuntimeError('A fresh emulator with no existing Business OS installation is required')
+
+    def shell_uid(self):
+        uid = self.adb('shell', 'id', '-u').strip()
+        if uid not in ('0', '2000'):
+            raise RuntimeError('The emulator shell identity is not recognized')
+        return uid
+
+    def observe_capabilities(self, source, output):
+        # Probe only a confirmed fresh disposable emulator. Restore its original
+        # shell uid before installing/launching: root must not mask a shell-level
+        # launch failure. Root availability is separate from encryption acceptance.
+        self.synthetic_ui_allowed = False
+        self.require_fresh()
+        properties = {
+            name: bounded_output(self.adb('shell', 'getprop', name).strip(), 256)[0]
+            for name in PUBLIC_DEVICE_PROPERTIES
+        }
+        before = self.shell_uid()
+        evidence = {
+            'sourceCommit': source, 'emulator': self.serial,
+            'publicProperties': properties, 'freshBeforeProbe': True,
+            'rootCapability': {'attempted': False, 'available': False, 'originalUid': before},
+            'originalShellUidRestored': False, 'freshBeforeInstall': False,
+            'nativeEncryptionVerified': False, 'privateDataRead': False,
+        }
+        output.mkdir(parents=True, exist_ok=True)
+        try:
+            try:
+                evidence['rootCapability']['attempted'] = True
+                result = self.adb_result('root', check=False)
+                evidence['rootCapability']['rootCommand'] = command_observation(result)
+                self.adb('wait-for-device')
+                evidence['rootCapability']['qemuAfterReconnect'] = self.require_emulator()
+                uid = self.shell_uid()
+                evidence['rootCapability']['observedUid'] = uid
+                evidence['rootCapability']['available'] = result.returncode == 0 and uid == '0'
+            except (subprocess.SubprocessError, OSError, RuntimeError, ValueError) as error:
+                evidence['rootCapability']['observationError'] = type(error).__name__
+            finally:
+                self.require_emulator()
+                if before == '2000':
+                    self.adb('unroot')
+                    self.adb('wait-for-device')
+                restored = self.shell_uid()
+                evidence['rootCapability']['restoredUid'] = restored
+                if restored != before:
+                    raise RuntimeError('The original emulator shell identity was not restored')
+                evidence['originalShellUidRestored'] = True
+                self.require_fresh()
+                evidence['freshBeforeInstall'] = True
+                self.synthetic_ui_allowed = True
+        finally:
+            (output / 'emulator-runtime.json').write_text(json.dumps(evidence, indent=2) + '\n')
+        return evidence
 
     def xml(self):
         self.adb('shell', 'rm', '-f', DUMP)
@@ -148,18 +311,30 @@ class Emulator:
         self.adb('shell', 'input', 'tap', str(x), str(y))
 
     def launch(self):
-        resolved = self.adb(
-            'shell', 'cmd', 'package', 'resolve-activity', '--brief',
-            '-a', 'android.intent.action.MAIN',
-            '-c', 'android.intent.category.LAUNCHER',
-            PACKAGE,
-        ).strip().splitlines()
+        try:
+            output = self.adb(*RESOLVE_LAUNCHER)
+        except (AdbCommandError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            raise PreviewLaunchError(error, 'resolve-main-launcher') from error
+        output, truncated = bounded_output(output)
+        if truncated:
+            raise RuntimeError('Launcher resolution output exceeded its bound')
+        resolved = output.strip().splitlines()
         component = resolved[-1].strip() if resolved else ''
-        if not component.startswith(PACKAGE + '/'):
+        # The independently inspected preview manifest declares this fixed activity.
+        # Accept Android's short and fully qualified forms, never arbitrary targets.
+        if component not in LAUNCHER_COMPONENTS:
             raise RuntimeError('Unable to resolve launcher activity for ' + PACKAGE)
-        started = self.adb('shell', 'am', 'start', '-W', '-n', component)
-        if not re.search(r'^Status: ok\s*$', started, re.MULTILINE):
-            raise RuntimeError('Native preview did not launch: ' + started[-4000:])
+        try:
+            started = self.adb('shell', 'am', 'start', '-W', '-n', component)
+        except (AdbCommandError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            raise PreviewLaunchError(error, 'am-start-resolved-launcher') from error
+        _, truncated = bounded_output(started)
+        statuses = [value.strip() for value in re.findall(r'^Status:[ \t]*([^\r\n]*)$', started, re.MULTILINE)]
+        if truncated or statuses != ['ok']:
+            raise PreviewLaunchError(
+                subprocess.CompletedProcess([], 0, started, ''),
+                'am-start-resolved-launcher', 'Native preview did not launch',
+            )
         self.wait('Offline · saved on device')
 
 
@@ -227,17 +402,17 @@ def verify_connection_parity(device):
             raise RuntimeError('Connection change altered the native lead presentation')
 
 
-def run(directory, source, output):
+def run(directory, source, output, context=None):
     apk, digest = verify_artifact(directory, source)
     device = Emulator()
-    packages = device.adb('shell', 'pm', 'list', 'packages').splitlines()
-    if any('package:' + package in packages for package in (PACKAGE, ORIGINAL)):
-        raise RuntimeError('A fresh emulator with no existing Business OS installation is required')
+    if context is not None:
+        context['device'] = device
+    device.observe_capabilities(source, output)
     # Disconnect before the first app launch, not after a warm online load.
     device.offline()
     installed = device.adb('install', str(apk))
     if 'Success' not in installed.splitlines():
-        raise RuntimeError('Preview installation was not confirmed: ' + installed[-1000:])
+        raise RuntimeError('Preview installation was not confirmed: ' + bounded_output(installed, 1000)[0])
     if not device.adb('shell', 'pm', 'path', PACKAGE).startswith('package:'):
         raise RuntimeError('Verified preview is not installed for the test user')
     device.launch()
@@ -286,21 +461,13 @@ if __name__ == '__main__':
     parser.add_argument('--source', required=True)
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
+    context = {}
     try:
-        run(args.artifact, args.source, args.output)
+        run(args.artifact, args.source, args.output, context)
     except Exception as error:
         args.output.mkdir(parents=True, exist_ok=True)
-        (args.output / 'failure.json').write_text(json.dumps({
-            'sourceCommit': args.source,
-            'passed': False,
-            'productionReleaseAccepted': False,
-            'error': str(error),
-        }, indent=2) + '\n')
+        (args.output / 'failure.json').write_text(json.dumps(failure_evidence(args.source, error), indent=2) + '\n')
         # A failed acceptance run never creates offline-smoke.json.
-        # Collect only the synthetic isolated emulator UI, not arbitrary device logs.
-        try:
-            device = Emulator()
-            (args.output / 'failure-ui.xml').write_text(device.xml())
-        except Exception:
-            pass
+        # Do not create a new device handle or capture preexisting emulator UI.
+        preserve_failure_ui(context.get('device'), args.output)
         raise
