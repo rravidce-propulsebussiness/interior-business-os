@@ -21,6 +21,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import org.json.JSONObject
@@ -56,7 +57,7 @@ class NativeDashboardActivity : ComponentActivity() {
 
     private data class Snapshot(
         val owner: String, val key: String, val version: String, val route: String,
-        val issued: Long, val expires: Long, val props: JSONObject,
+        val issued: Long, val expires: Long, val props: JSONObject, val pending: JSONObject?,
     )
 
     private val invalidated: (String?) -> Unit = { module ->
@@ -202,7 +203,11 @@ class NativeDashboardActivity : ComponentActivity() {
                     reply.getJSONObject("props")
                 }
                 if (ChatFiles.scope(app) != owner || QuotationRuntime.key(app) != key) return@runCatching null
-                Snapshot(owner, key, version, requested, issued, expires, props)
+                val leadId = LeadWorkspaces.id(module)
+                val pending = if (leadId != null && props.optJSONObject("permissions")?.opt("manage") == true)
+                    Edits.read(app).optJSONObject("$owner:leads:$leadId") else null
+                if (ChatFiles.scope(app) != owner || QuotationRuntime.key(app) != key) return@runCatching null
+                Snapshot(owner, key, version, requested, issued, expires, props, pending)
             }.getOrNull()
             handler.post {
                 if (!active || ticket != epoch || isFinishing || isDestroyed) return@post
@@ -211,13 +216,14 @@ class NativeDashboardActivity : ComponentActivity() {
                     clear("Saved workspace unavailable. Open the existing workspace and sync.")
                     return@post
                 }
-                val redraw = snapshot?.version != result.version || snapshot?.key != result.key
+                val redraw = snapshot?.version != result.version || snapshot?.key != result.key ||
+                    snapshot?.pending?.toString() != result.pending?.toString()
                 snapshot = result
                 status.text = if (SavedWebsite.connected(this)) "Saved workspace · connected" else "Saved workspace · offline"
                 if (redraw) when (module) {
                     "dashboard" -> render(result.props)
                     "leads" -> renderLeads(result.props)
-                    else -> renderLead(result.props)
+                    else -> renderLead(result.props, result.pending)
                 }
             }
         }
@@ -399,7 +405,7 @@ class NativeDashboardActivity : ComponentActivity() {
         button(summary, "Existing CRM editor and other actions") { openExisting(route) }
     }
 
-    private fun renderLead(props: JSONObject) {
+    private fun renderLead(props: JSONObject, pending: JSONObject?) {
         body.removeAllViews()
         val lead = props.optJSONObject("lead") ?: return clear("Lead details unavailable.")
         val state = props.optJSONObject("state") ?: return clear("Lead details unavailable.")
@@ -439,8 +445,96 @@ class NativeDashboardActivity : ComponentActivity() {
         if (page > 1) button(history, "Previous activity page") { navigate(pageLink(page - 1)) }
         if (page * 25 < total && page < 200) button(history, "Next activity page") { navigate(pageLink(page + 1)) }
         history.addView(label("Page $page · $total activities", 13f, muted))
-        button(info, if (permissions.opt("manage") == true) "Edit in existing CRM" else "Open existing CRM view") {
-            openExisting(route)
+        if (pending != null && permissions.opt("manage") == true) {
+            val pendingCard = box(body)
+            heading(pendingCard, if (pending.has("error")) "Saved edit needs review" else "Saved on phone · sync pending")
+            pending.optJSONObject("body")?.optJSONObject("fields")?.let { fields ->
+                for ((key, title) in nativeLeadFields) row(pendingCard, title, strings(fields, key))
+            }
+            if (pending.has("error")) pendingCard.addView(label(pending.optString("error"), 14f, accent))
+            button(pendingCard, "Review pending changes") {
+                val current = snapshot ?: return@button
+                if (active && permitted(current))
+                    startActivity(Intent(this, WorkspaceActivity::class.java).putExtra("path", "/dashboard/crm/leads"))
+            }
+        } else if (permissions.opt("manage") == true) button(info, "Edit lead") { editLead() }
+        button(info, "More CRM actions") { openExisting(route) }
+    }
+
+    private val nativeLeadFields = linkedMapOf("name" to "Name", "phone" to "Phone",
+        "location" to "Location", "notes" to "Requirement summary")
+
+    private fun editLead() {
+        val value = snapshot ?: return
+        val lead = value.props.optJSONObject("lead") ?: return
+        if (!active || !permitted(value) || value.pending != null ||
+            value.props.optJSONObject("permissions")?.opt("manage") != true) return
+        val record = lead.optString("id")
+        val revision = lead.optInt("version", 0)
+        if (revision <= 0 || NativeDashboardPolicy.module(route) != LeadWorkspaces.PREFIX + record) return
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(12))
+        }
+        val inputs = linkedMapOf<String, EditText>()
+        for ((key, title) in nativeLeadFields) {
+            fields.addView(label(title, 14f, muted))
+            val input = EditText(this).apply {
+                if (key == "phone") inputType = android.text.InputType.TYPE_CLASS_PHONE
+                else if (key == "notes") minLines = 3
+                else setSingleLine()
+                filters = arrayOf(android.text.InputFilter.LengthFilter(10000))
+                setText(strings(lead, key))
+            }
+            inputs[key] = input
+            fields.addView(input)
+        }
+        val requestId = java.util.UUID.randomUUID().toString()
+        val dialog = AlertDialog.Builder(this).setTitle("Edit lead")
+            .setView(ScrollView(this).apply { addView(fields) })
+            .setNegativeButton("Cancel", null).setPositiveButton("Save on phone", null).create()
+        searchDialog?.dismiss()
+        searchDialog = dialog
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (!active || !permitted(value)) { dialog.dismiss(); return@setOnClickListener }
+            val patch = JSONObject()
+            inputs.forEach { (key, input) ->
+                val text = input.text.toString()
+                if (text != strings(lead, key)) patch.put(key, text)
+            }
+            if (patch.length() == 0) { dialog.dismiss(); return@setOnClickListener }
+            if (inputs.getValue("name").text.isBlank()) {
+                inputs.getValue("name").error = "Enter a name"
+                return@setOnClickListener
+            }
+            val request = JSONObject().put("id", requestId).put("kind", "leads")
+                .put("record", record).put("version", revision).put("patch", patch)
+            val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            save.isEnabled = false
+            val app = applicationContext
+            LocalWork.io.execute {
+                val result = runCatching {
+                    require(QuotationRuntime.key(app) == value.key && ChatFiles.scope(app) == value.owner)
+                    PhoneForms.enqueue(app, value.owner, Uri.parse("/dashboard/crm/leads/$record"), request.toString())
+                }.getOrElse { JSONObject() }
+                handler.post {
+                    if (!active || !dialog.isShowing || !permitted(value)) return@post
+                    if (result.optBoolean("queued")) {
+                        dialog.dismiss()
+                        Toast.makeText(this, "Saved on phone · sync pending", Toast.LENGTH_SHORT).show()
+                        refresh()
+                    } else {
+                        save.isEnabled = true
+                        val message = when (result.optString("reason")) {
+                            "pending" -> "An earlier edit is still pending. Review it first."
+                            "stale" -> "Lead changed. Reopen and sync before editing."
+                            else -> "Edit not saved. Check permissions and available storage."
+                        }
+                        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
         }
     }
 

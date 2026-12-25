@@ -43,3 +43,7 @@ This is a read-only native CRM slice. Board, follow-up queues, creation,
 assignment, editing and all other mutations intentionally remain in the
 existing editor. No new command or data path is introduced. Physical-device
 UI checks and the final parity/complete native write migration remain open.
+
+## Native lead edit
+
+The native lead detail now queues authorized name, phone, location and notes changes through PhoneForms.enqueue. It displays pending values and never blindly replaces a previously queued edit. Successful plain lead updates signal the existing lead refresh mechanism. Creation, service requirements, board and other CRM commands still open the existing editor. This remains a debug-only preview pending device validation.

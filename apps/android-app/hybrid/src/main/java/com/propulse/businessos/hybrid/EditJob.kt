@@ -106,7 +106,7 @@ internal object Edits {
                     val menu=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).getString("menu",null)
                     if(!menu.isNullOrBlank())ModuleRuntime.quotationChanged(c,scope,menu,body.getString("id"))
                 }
-                if(problem==null && kind==LeadCategoryCommand.KIND) {
+                if(problem==null && kind in setOf("leads",LeadCategoryCommand.KIND)) {
                     val menu=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).getString("menu",null)
                     if(!menu.isNullOrBlank())ModuleRuntime.leadChanged(c,scope,menu,body.getString("id"))
                 }
