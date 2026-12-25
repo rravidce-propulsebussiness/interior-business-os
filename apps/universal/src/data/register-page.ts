@@ -6,13 +6,15 @@ type Source<D extends Identified, R extends Identified> = {
   getDraft(module: string, id: string): Promise<D | null>;
 };
 export type RegisterEntry<D extends Identified, R extends Identified> =
-  | { kind: 'draft'; row: D }
-  | { kind: 'record'; row: R };
+  { kind: 'draft'; row: D } | { kind: 'record'; row: R };
 
 // Drafts take precedence across the entire register, not just the current page.
 // Read bounded local batches and count visible rows, never two independent offsets.
 // Callers invalidate the query when the workspace owner or durable generation changes.
-export async function readRegisterPage<D extends Identified, R extends Identified>(
+export async function readRegisterPage<
+  D extends Identified,
+  R extends Identified,
+>(
   source: Source<D, R>,
   module: string,
   query: Query = {},
@@ -20,12 +22,19 @@ export async function readRegisterPage<D extends Identified, R extends Identifie
 ): Promise<{ rows: RegisterEntry<D, R>[]; hasMore: boolean }> {
   const offset = query.offset ?? 0;
   const limit = query.limit ?? 25;
-  if (!Number.isSafeInteger(offset) || offset < 0 ||
-      !Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
-      (query.search?.length ?? 0) > 500) {
+  if (
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > 100 ||
+    (query.search?.length ?? 0) > 500
+  ) {
     throw Error('Invalid register pagination');
   }
-  const check = () => { if (!current()) throw Error('Register query retired'); };
+  const check = () => {
+    if (!current()) throw Error('Register query retired');
+  };
   const rows: RegisterEntry<D, R>[] = [];
   const seen = new Set<string>();
   let visible = 0;
@@ -35,11 +44,18 @@ export async function readRegisterPage<D extends Identified, R extends Identifie
     if (visible++ >= offset) rows.push(entry);
     return rows.length > limit;
   };
-  const result = () => ({ rows: rows.slice(0, limit), hasMore: rows.length > limit });
+  const result = () => ({
+    rows: rows.slice(0, limit),
+    hasMore: rows.length > limit,
+  });
   const batch = 50;
   for (let position = 0; ; position += batch) {
     check();
-    const page = await source.listDrafts(module, { search: query.search, limit: batch, offset: position });
+    const page = await source.listDrafts(module, {
+      search: query.search,
+      limit: batch,
+      offset: position,
+    });
     check();
     if (page.length > batch) throw Error('Invalid draft page size');
     for (const row of page) if (take({ kind: 'draft', row })) return result();
@@ -47,7 +63,11 @@ export async function readRegisterPage<D extends Identified, R extends Identifie
   }
   for (let position = 0; ; position += batch) {
     check();
-    const page = await source.list(module, { search: query.search, limit: batch, offset: position });
+    const page = await source.list(module, {
+      search: query.search,
+      limit: batch,
+      offset: position,
+    });
     check();
     if (page.length > batch) throw Error('Invalid confirmed page size');
     for (const row of page) {

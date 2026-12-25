@@ -32,11 +32,12 @@ export default function Register() {
   const { store } = useWorkspace();
   const [search, setSearch] = useState('');
   const [offset, setOffset] = useState(0);
-  const { rows: entries, hasMore, loading, error } = useRegisterPage(
-    id || 'unknown',
-    search,
-    offset,
-  );
+  const {
+    rows: entries,
+    hasMore,
+    loading,
+    error,
+  } = useRegisterPage(id || 'unknown', search, offset);
   if (!definition)
     return (
       <Screen title="Module unavailable">
@@ -53,9 +54,17 @@ export default function Register() {
     }
     router.push(`/modules/${id}/${recordId}` as Href);
   };
-  const rows = entries.map((entry) => entry.kind === 'draft'
-    ? { ...entry.row, source: 'Local draft', status: 'draft' }
-    : { ...entry.row, source: store?.mode === 'fixture' ? 'Synchronized test record' : 'Confirmed record' });
+  const rows = entries.map((entry) =>
+    entry.kind === 'draft'
+      ? { ...entry.row, source: 'Local draft', status: 'draft' }
+      : {
+          ...entry.row,
+          source:
+            store?.mode === 'fixture'
+              ? 'Synchronized test record'
+              : 'Confirmed record',
+        },
+  );
   return (
     <Screen
       scroll={false}
@@ -63,7 +72,11 @@ export default function Register() {
       subtitle="Read and prepare work from the database on this device."
       actions={
         id === 'quotations' ? (
-          <Button title="Prepare quotation" onPress={() => router.push('/quotations')} disabled={!store} />
+          <Button
+            title="Prepare quotation"
+            onPress={() => router.push('/quotations')}
+            disabled={!store}
+          />
         ) : definition.fields.length ? (
           <Button
             title="New local draft"
@@ -119,7 +132,9 @@ export default function Register() {
                     {!!summary.status && item.source !== 'Local draft' && (
                       <Badge>{summary.status}</Badge>
                     )}
-                    <Badge tone={item.source === 'Local draft' ? 'warning' : 'muted'}>
+                    <Badge
+                      tone={item.source === 'Local draft' ? 'warning' : 'muted'}
+                    >
                       {item.source}
                     </Badge>
                   </View>

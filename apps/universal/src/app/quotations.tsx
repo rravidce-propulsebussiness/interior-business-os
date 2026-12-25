@@ -66,7 +66,13 @@ export default function Quotations() {
     <Screen
       title="Prepare quotation"
       subtitle="Use the existing quotation engine locally. Your draft is saved as you work."
-      actions={<Button title="Saved quotations" secondary onPress={() => router.push('/modules/quotations' as Href)} />}
+      actions={
+        <Button
+          title="Saved quotations"
+          secondary
+          onPress={() => router.push('/modules/quotations' as Href)}
+        />
+      }
     >
       <View style={ui.row}>
         <Button
