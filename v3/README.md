@@ -21,6 +21,10 @@ Production remains unchanged. The V3 source is the only replacement candidate.
 - [x] Scoped synchronization worker with eight additional SQLite/fixture-transport
   tests: disabled sync, offline, revocation, lost responses, exact receipt lookup,
   bounded retry, wrong-original receipt and overlapping ticks.
+- [x] Scoped record projection store: atomic snapshot/delta and cursor commits,
+  exact body coverage, deletions, rollback, generation rotation and paging;
+  six additional SQLite tests passed. JSON projections are not final normalized
+  module schemas. Verified server snapshot/record retrieval remains required.
 - [ ] Resolve and commit reproducible pnpm lockfile; verify SDK dependencies,
   typecheck, web/Android/iOS bundles and real native development builds.
 - [ ] Move the validated application into apps/universal and root pnpm workspace.
@@ -55,7 +59,7 @@ Run local dependency-free tests from repository root:
 ```sh
 node --experimental-strip-types --test v3/universal/src/data/*.test.mjs
 node --test v3/scripts/audit-refs.test.mjs
-tsc --strict --noEmit --target es2022 --module esnext --allowImportingTsExtensions v3/universal/src/data/outbox.ts v3/universal/src/data/sqlite-outbox.ts v3/universal/src/data/sync-worker.ts
+tsc --strict --noEmit --target es2022 --module esnext --allowImportingTsExtensions v3/universal/src/data/outbox.ts v3/universal/src/data/sqlite-outbox.ts v3/universal/src/data/sync-worker.ts v3/universal/src/data/record-store.ts
 ```
 
 After a complete checkout, run the read-only ref audit:
