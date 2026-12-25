@@ -86,12 +86,21 @@ export async function openWorkspaceStore(
     withWorkspaceEncryptionKey({
       assertCurrent: openingGuard,
       readKey: () => SecureStore.getItemAsync(keyName),
-      hasLocalFiles: () =>
-        ['', '-wal', '-shm', '-journal'].some(
-          (suffix) =>
-            new File(SQLite.defaultDatabaseDirectory, databaseName + suffix)
-              .exists,
-        ),
+      hasLocalFiles: () => {
+        // SQLite exposes a native absolute path on Android. FileSystem needs
+        // a file URI, not a scheme-less path. Inspect the exact same directory
+        // on both native platforms, without opening or modifying SQLite.
+        const directory = SQLite.defaultDatabaseDirectory;
+        const uri = directory.startsWith('file:///')
+          ? directory
+          : directory.startsWith('/') && !directory.startsWith('//')
+            ? 'file://' + directory.split('/').map(encodeURIComponent).join('/')
+            : null;
+        if (!uri) throw new Error('Invalid native database directory');
+        return ['', '-wal', '-shm', '-journal'].some(
+          (suffix) => new File(uri, databaseName + suffix).info().exists,
+        );
+      },
       generateKey: async () => {
         const bytes = await Crypto.getRandomBytesAsync(32);
         return Array.from(bytes, (byte) =>
