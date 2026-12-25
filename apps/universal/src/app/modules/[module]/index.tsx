@@ -9,7 +9,8 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useLocalRows, useWorkspace } from '../../../data/WorkspaceProvider';
+import { useWorkspace } from '../../../data/WorkspaceProvider';
+import { useRegisterPage } from '../../../data/use-register-page';
 import { workspaceModule } from '../../../domain/workspace-modules';
 import { registerPresentation } from '../../../data/record-presentation';
 import {
@@ -31,7 +32,7 @@ export default function Register() {
   const { store } = useWorkspace();
   const [search, setSearch] = useState('');
   const [offset, setOffset] = useState(0);
-  const { records, drafts, loading, error } = useLocalRows(
+  const { rows: entries, hasMore, loading, error } = useRegisterPage(
     id || 'unknown',
     search,
     offset,
@@ -45,17 +46,16 @@ export default function Register() {
         />
       </Screen>
     );
-  const open = (recordId: string) =>
+  const open = (recordId: string, localDraft = false) => {
+    if (id === 'quotations' && localDraft && recordId === 'working-quotation') {
+      router.push('/quotations');
+      return;
+    }
     router.push(`/modules/${id}/${recordId}` as Href);
-  const rows = [
-    ...drafts.map((draft) => ({ ...draft, source: 'Local draft', status: 'draft' })),
-    ...records
-      .filter((record) => !drafts.some((draft) => draft.id === record.id))
-      .map((record) => ({
-        ...record,
-        source: store?.mode === 'fixture' ? 'Synchronized test record' : 'Confirmed record',
-      })),
-  ];
+  };
+  const rows = entries.map((entry) => entry.kind === 'draft'
+    ? { ...entry.row, source: 'Local draft', status: 'draft' }
+    : { ...entry.row, source: store?.mode === 'fixture' ? 'Synchronized test record' : 'Confirmed record' });
   return (
     <Screen
       scroll={false}
@@ -77,7 +77,7 @@ export default function Register() {
         label={`Search ${definition.title.toLowerCase()}`}
         value={search}
         onChange={(value) => {
-          setSearch(value);
+          setSearch(value.slice(0, 500));
           setOffset(0);
         }}
         placeholder="Search saved records and drafts"
@@ -104,7 +104,7 @@ export default function Register() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Open ${summary.title}`}
-                  onPress={() => open(item.id)}
+                  onPress={() => open(item.id, item.source === 'Local draft')}
                   style={s.row}
                 >
                   <View style={s.copy}>
@@ -134,14 +134,14 @@ export default function Register() {
         <Button
           title="Previous page"
           secondary
-          disabled={offset === 0}
+          disabled={loading || offset === 0}
           onPress={() => setOffset(Math.max(0, offset - 25))}
         />
         <Text style={ui.muted}>Page {Math.floor(offset / 25) + 1}</Text>
         <Button
           title="Next page"
           secondary
-          disabled={records.length < 25 && drafts.length < 25}
+          disabled={loading || !hasMore}
           onPress={() => setOffset(offset + 25)}
         />
       </View>

@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readRegisterPage } from './register-page.ts';
+
+function fixture(drafts, records) {
+  const calls = [];
+  const page = (rows, query) => rows.filter(row => !query.search || row.name.includes(query.search)).slice(query.offset, query.offset + query.limit);
+  return {
+    calls,
+    async listDrafts(module, query) { calls.push(['drafts', module, query]); return page(drafts, query); },
+    async list(module, query) { calls.push(['records', module, query]); return page(records, query); },
+    async getDraft(module, id) { calls.push(['getDraft', module, id]); return drafts.find(row => row.id === id) ?? null; },
+  };
+}
+const row = (id, name = 'sample') => ({ id: String(id), name });
+const ids = (page) => page.rows.map(entry => entry.row.id);
+
+test('one logical page counts drafts first and confirmed records only once', async () => {
+  const source = fixture([row(3), row(6)], [row(1), row(2), row(3), row(4), row(5), row(6), row(7)]);
+  const a = await readRegisterPage(source, 'projects', { limit: 3 });
+  const b = await readRegisterPage(source, 'projects', { limit: 3, offset: 3 });
+  const c = await readRegisterPage(source, 'projects', { limit: 3, offset: 6 });
+  assert.deepEqual(ids(a), ['3', '6', '1']);
+  assert.deepEqual(ids(b), ['2', '4', '5']);
+  assert.deepEqual(ids(c), ['7']);
+  assert.equal(a.hasMore, true);
+  assert.equal(b.hasMore, true);
+  assert.equal(c.hasMore, false);
+  assert.ok(source.calls.every(call => call[1] === 'projects'));
+});
+
+test('nonmatching edited draft hides stale matching confirmed record', async () => {
+  const source = fixture([row(1, 'renamed')], [row(1, 'old'), row(2, 'old')]);
+  const page = await readRegisterPage(source, 'leads', { search: 'old' });
+  assert.deepEqual(ids(page), ['2']);
+  assert.deepEqual(ids(await readRegisterPage(source, 'leads', { search: 'renamed' })), ['1']);
+});
+
+test('exact final page has no next page, and out-of-range pages are empty', async () => {
+  const source = fixture([], [row(1), row(2)]);
+  assert.deepEqual(await readRegisterPage(source, 'leads', { limit: 2 }), { rows: [{ kind: 'record', row: row(1) }, { kind: 'record', row: row(2) }], hasMore: false });
+  assert.deepEqual(await readRegisterPage(source, 'leads', { limit: 2, offset: 2 }), { rows: [], hasMore: false });
+});
+
+test('bounded batches cover later records and shadowed identities across batch boundaries', async () => {
+  const drafts = Array.from({ length: 51 }, (_, i) => row(i + 50));
+  const records = Array.from({ length: 150 }, (_, i) => row(i + 1));
+  const source = fixture(drafts, records);
+  const page = await readRegisterPage(source, 'quotations', { limit: 3, offset: 99 });
+  assert.deepEqual(ids(page), ['49', '101', '102']);
+  assert.equal(page.hasMore, true);
+  assert.ok(source.calls.filter(call => call[0] !== 'getDraft').every(call => call[2].limit === 50));
+});
+
+test('retirement during a pending read prevents further queries or publication', async () => {
+  const source = fixture([], [row(1)]);
+  let active = true;
+  source.getDraft = async () => { active = false; return null; };
+  await assert.rejects(readRegisterPage(source, 'leads', {}, () => active), /retired/);
+});
+
+test('invalid offsets, limits and oversized search fail before reading', async () => {
+  const source = fixture([], []);
+  for (const query of [{ limit: 0 }, { limit: 101 }, { offset: -1 }, { search: 'x'.repeat(501) }]) {
+    await assert.rejects(readRegisterPage(source, 'leads', query), /Invalid/);
+  }
+  assert.deepEqual(source.calls, []);
+});
