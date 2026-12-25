@@ -7,6 +7,7 @@ import type {
 import type { DeviceServices } from '../platform/device-types.ts';
 import type { FeedSyncResult } from './feed-sync.ts';
 import type { Scope } from './outbox.ts';
+import { foregroundSubmissions } from './foreground-submissions.ts';
 import type {
   ScopedWorkspaceStore,
   WorkspaceOptions,
@@ -39,6 +40,7 @@ export type WorkspaceSessionSnapshot = Readonly<{
   error: string | null;
   switching: boolean;
   syncEnabled: boolean;
+  autoSendEnabled: boolean;
   readSync: WorkspaceReadSync | null;
   generation: number;
 }>;
@@ -116,6 +118,7 @@ export const emptyWorkspaceSession: WorkspaceSessionSnapshot = Object.freeze({
   error: null,
   switching: false,
   syncEnabled: false,
+  autoSendEnabled: false,
   readSync: null,
   generation: 0,
 });
@@ -152,6 +155,7 @@ export class WorkspaceSession {
   };
   private publish(patch: Partial<WorkspaceSessionSnapshot>) {
     this.state = Object.freeze({ ...this.state, ...patch });
+    this.updateAutomaticDelivery();
     for (const listener of [...this.listeners]) {
       try {
         listener();
@@ -160,6 +164,33 @@ export class WorkspaceSession {
       }
     }
   }
+  private updateAutomaticDelivery() {
+    const owner = this.owner;
+    if (!owner?.admission) return;
+    foregroundSubmissions(owner.store).configure(
+      !this.closed &&
+        !owner.retired &&
+        this.state.store === owner.store &&
+        !this.state.switching &&
+        this.state.autoSendEnabled &&
+        this.online &&
+        this.dependencies.lifecycle.isForeground(),
+    );
+  }
+  setAutoSendEnabled = (store: ScopedWorkspaceStore, enabled: boolean) => {
+    const owner = this.owner;
+    if (
+      typeof enabled !== 'boolean' ||
+      !owner?.admission ||
+      owner.store !== store ||
+      !this.isCurrentScope(store)
+    )
+      throw new Error('Automatic delivery requires current staging access');
+    owner.admission.assertInstalled(store);
+    if (this.owner !== owner || !this.isCurrentScope(store))
+      throw new Error('Workspace activation was retired');
+    this.publish({ autoSendEnabled: enabled });
+  };
   private assertAttempt(attempt: number) {
     if (this.closed || attempt !== this.sequence)
       throw new Error('Workspace activation was retired');
@@ -280,6 +311,7 @@ export class WorkspaceSession {
   private release(owner: Owner, revoked: boolean): Promise<void> {
     if (owner.release) return owner.release;
     owner.retired = true;
+    foregroundSubmissions(owner.store).close();
     if (this.owner === owner) {
       this.stopReadTimer();
       this.owner = null;
@@ -288,6 +320,7 @@ export class WorkspaceSession {
         devices: null,
         admission: null,
         syncEnabled: false,
+        autoSendEnabled: false,
         readSync: null,
         generation: this.state.generation + 1,
       });
@@ -317,6 +350,7 @@ export class WorkspaceSession {
         devices: null,
         admission: null,
         syncEnabled: false,
+        autoSendEnabled: false,
         readSync: null,
         generation: this.state.generation + 1,
         error: owner.admission
@@ -428,6 +462,7 @@ export class WorkspaceSession {
       // the old view is hidden. No new refresh can start during this drain.
       try {
         await previous?.pendingRead;
+        if (previous) await foregroundSubmissions(previous.store).settle();
         await previous?.store.flush();
       } catch (error) {
         if (
@@ -502,6 +537,7 @@ export class WorkspaceSession {
             })
           : null,
         syncEnabled: prepared.syncEnabled,
+        autoSendEnabled: false,
         readSync: next.synchronizer
           ? { paused: this.readPaused, refreshing: false, lastResult: null }
           : null,
@@ -524,6 +560,7 @@ export class WorkspaceSession {
                 devices: null,
                 admission: null,
                 syncEnabled: false,
+                autoSendEnabled: false,
                 readSync: null,
               }
             : {}),
@@ -575,6 +612,7 @@ export class WorkspaceSession {
     if (this.closed) return;
     const changed = this.online !== online;
     this.online = online;
+    this.updateAutomaticDelivery();
     if (!online) this.stopReadTimer();
     else if (changed && this.owner) this.scheduleRead(this.owner, true);
   };
@@ -724,6 +762,7 @@ export class WorkspaceSession {
       store: null,
       devices: null,
       admission: null,
+      autoSendEnabled: false,
       readSync: null,
       switching: false,
     };

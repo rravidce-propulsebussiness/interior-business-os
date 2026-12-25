@@ -32,6 +32,7 @@ import type { ScopedWorkspaceStore } from '../data/workspace-types';
 import { useDraft } from '../data/use-draft';
 import { Badge, Button, Card, Empty, Notice, Screen, ui } from './components';
 import { DraftRecovery } from './DraftRecovery';
+import { StagingAutomaticDelivery } from './StagingAutomaticDelivery';
 import { LeadIntakeFields } from './LeadIntakeFields';
 import { useUpdates } from './UpdateProvider';
 
@@ -238,6 +239,7 @@ export function VerifiedLeadCreate() {
         />
       ) : (
         <>
+          <StagingAutomaticDelivery />
           {message?.owner === runtime && <Notice error>{message.text}</Notice>}
           <Card title="Lead enquiries">
             <View style={ui.row}>
@@ -572,7 +574,7 @@ function LeadForm({
       <Text style={ui.muted}>
         {submission
           ? 'This saved submission stays unchanged. Start a new lead for a separate enquiry.'
-          : 'Input saves on this device as you type. If you submit while disconnected, it waits for you to send it when connected.'}
+          : 'Input saves on this device as you type. A disconnected submission remains queued until you send it or enable automatic sending.'}
       </Text>
     </Card>
   );

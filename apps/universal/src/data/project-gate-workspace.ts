@@ -1,3 +1,4 @@
+import { foregroundSubmissions } from './foreground-submissions';
 import {
   parseUniversalProjectGateBody,
   type UniversalProjectGatePurpose,
@@ -514,9 +515,11 @@ export class ProjectGateWorkspace {
     slot: EditorSlot,
     fields: WorkspaceData,
     environment: ProjectGateEnvironment,
+    registerForReconnect = true,
   ): Promise<ProjectGateSubmissionView> {
     if (slot.submitting) return slot.submitting;
     slot.editor.assertCurrent();
+    const startedOffline = !environment.online();
     const prepared = parseUniversalProjectGateBody(
       JSON.stringify({
         operation: 'gate_add',
@@ -589,8 +592,39 @@ export class ProjectGateWorkspace {
     );
     slot.submitting = pending;
     void pending.then(
-      () => {
+      (view) => {
         if (slot.submitting === pending) slot.submitting = null;
+        const original = slot.original;
+        if (
+          !registerForReconnect ||
+          view.state !== 'queued' ||
+          !original ||
+          original.id !== view.id ||
+          (!startedOffline && environment.online())
+        )
+          return;
+        foregroundSubmissions(this.dependencies.store).register(
+          original.id,
+          async (online) => {
+            if (!online()) return 'queued';
+            try {
+              slot.editor.assertCurrent();
+              if (slot.original !== original || slot.view?.state !== 'queued')
+                return 'done';
+            } catch {
+              return 'done';
+            }
+            if (slot.submitting || this.isBusy()) return 'queued';
+            const retainedFields = slot.editor.submissionFields();
+            if (!retainedFields) return 'done';
+            const current: ProjectGateEnvironment = {
+              online,
+              holdTransaction: () => environment.holdTransaction(),
+            };
+            const result = await this.submit(slot, retainedFields, current, false);
+            return result.state === 'queued' ? 'queued' : 'done';
+          },
+        );
       },
       () => {
         if (slot.submitting === pending) slot.submitting = null;

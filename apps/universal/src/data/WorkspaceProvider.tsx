@@ -48,6 +48,7 @@ type Context = WorkspaceSessionSnapshot & {
   setStagingReadsPaused(value: boolean): void;
   noteEditingAdmitted(store: ScopedWorkspaceStore): void;
   setSyncEnabled(value: boolean): Promise<void>;
+  setAutoSendEnabled(store: ScopedWorkspaceStore, value: boolean): void;
   isCurrentScope(
     store: ScopedWorkspaceStore | null,
     devices?: DeviceServices | null,
@@ -138,6 +139,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     (value: boolean) => requireSession().setSyncEnabled(value),
     [requireSession],
   );
+  const setAutoSendEnabled = useCallback(
+    (store: ScopedWorkspaceStore, value: boolean) =>
+      requireSession().setAutoSendEnabled(store, value),
+    [requireSession],
+  );
   const isCurrentScope = useCallback(
     (
       store: ScopedWorkspaceStore | null,
@@ -161,6 +167,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setStagingReadsPaused,
         noteEditingAdmitted,
         setSyncEnabled,
+        setAutoSendEnabled,
         isCurrentScope,
       }}
     >

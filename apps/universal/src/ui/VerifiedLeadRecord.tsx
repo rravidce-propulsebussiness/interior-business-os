@@ -31,6 +31,7 @@ import type {
 import { useDraft } from '../data/use-draft';
 import { Badge, Button, Card, Empty, Notice, Screen, ui } from './components';
 import { DraftRecovery } from './DraftRecovery';
+import { StagingAutomaticDelivery } from './StagingAutomaticDelivery';
 import { LocalRecordDetails } from './LocalRecordDetails';
 import { NativeFields } from './NativeFields';
 import { useUpdates } from './UpdateProvider';
@@ -276,6 +277,7 @@ export function VerifiedLeadRecord({ id }: { id: string }) {
               }}
             />
           </View>
+          <StagingAutomaticDelivery />
           {message?.owner === runtime && <Notice error>{message.text}</Notice>}
           {editor && (
             <LeadForm

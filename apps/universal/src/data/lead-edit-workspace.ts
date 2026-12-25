@@ -1,3 +1,4 @@
+import { foregroundSubmissions } from './foreground-submissions';
 import {
   parseUniversalLeadEditBody,
   universalLeadEditBodySchema,
@@ -454,9 +455,11 @@ export class LeadEditWorkspace {
     slot: EditorSlot,
     fields: WorkspaceData,
     environment: LeadEditEnvironment,
+    registerForReconnect = true,
   ): Promise<LeadSubmissionView> {
     if (slot.submitting) return slot.submitting;
     slot.editor.assertCurrent();
+    const startedOffline = !environment.online();
     const proof = slot.edit.proof();
     if (proof.purpose !== 'command')
       throw new LeadEditWorkflowError('access-ended');
@@ -541,8 +544,39 @@ export class LeadEditWorkspace {
     );
     slot.submitting = pending;
     void pending.then(
-      () => {
+      (view) => {
         if (slot.submitting === pending) slot.submitting = null;
+        const original = slot.original;
+        if (
+          !registerForReconnect ||
+          view.state !== 'queued' ||
+          !original ||
+          original.id !== view.id ||
+          (!startedOffline && environment.online())
+        )
+          return;
+        foregroundSubmissions(this.dependencies.store).register(
+          original.id,
+          async (online) => {
+            if (!online()) return 'queued';
+            try {
+              slot.editor.assertCurrent();
+              if (slot.original !== original || slot.view?.state !== 'queued')
+                return 'done';
+            } catch {
+              return 'done';
+            }
+            if (slot.submitting || this.isBusy()) return 'queued';
+            const retainedFields = slot.editor.submissionFields();
+            if (!retainedFields) return 'done';
+            const current: LeadEditEnvironment = {
+              online,
+              holdTransaction: () => environment.holdTransaction(),
+            };
+            const result = await this.submit(slot, retainedFields, current, false);
+            return result.state === 'queued' ? 'queued' : 'done';
+          },
+        );
       },
       () => {
         if (slot.submitting === pending) slot.submitting = null;

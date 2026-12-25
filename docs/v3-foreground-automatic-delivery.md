@@ -1,0 +1,27 @@
+# Foreground automatic submission delivery
+
+The shared staging workspace now offers an explicit, activation-scoped
+Automatic sending switch (off by default). It uses one bounded foreground
+scheduler per existing store, without a second database, command registry,
+or transport. Lead creation, lead editing and project gate creation
+register only successfully persisted, explicitly submitted offline originals.
+Reconnection or explicit enablement can trigger the existing exact worker
+for those registered IDs. It never creates a new command from a draft,
+polls a directory, automatically resends an uncertain transaction, or
+manufactures a receipt. Multiple registered commands are serialized.
+A still-queued or failed job is not repeatedly attempted in the same
+availability epoch. Existing worker retry deadlines remain authoritative.
+
+Disabling the switch, disconnecting, switching workspace or retiring the
+admission invalidates the scheduler's connectivity capability. The existing
+command worker and child admission continue to enforce current authority
+and exact-original checks. Voluntary switching waits for accepted scheduler
+work to settle before the existing store drain. New foreground activations
+start with automatic delivery off; process restart does not restore live
+issuer grants or automatically discover previous submissions.
+
+This is a staging increment, not complete production synchronization.
+Durable background grants, reauthentication/recovery of previously queued
+IDs across process restart, full module transport parity, live tenant and
+physical-device acceptance remain release gates. The read-side refresh
+control and existing fixture preference are unchanged.

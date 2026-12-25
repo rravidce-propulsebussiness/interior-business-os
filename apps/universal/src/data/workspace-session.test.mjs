@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { WorkspaceSession } from './workspace-session.ts';
+import { foregroundSubmissions } from './foreground-submissions.ts';
 
 function deferred() {
   let resolve, reject;
@@ -694,5 +695,45 @@ test('read generation fences late results even before a view observes the new sn
   assert.equal(
     f.session.isCurrentScope(store, undefined, next.generation),
     false,
+  );
+});
+
+test('automatic delivery is opt-in and confined to the current verified activation', async (t) => {
+  const f = fixture(t);
+  await f.session.start();
+  assert.throws(
+    () => f.session.setAutoSendEnabled(f.session.getSnapshot().store, true),
+    /current staging access/,
+  );
+  await f.session.openStaging();
+  const { store } = f.session.getSnapshot();
+  assert.equal(f.session.getSnapshot().autoSendEnabled, false);
+  const scheduler = foregroundSubmissions(store);
+  let sent = 0;
+  f.session.setOnline(false);
+  scheduler.register('one', async () => {
+    sent++;
+    return 'done';
+  });
+  f.session.setOnline(true);
+  await scheduler.settle();
+  assert.equal(sent, 0);
+  f.session.setAutoSendEnabled(store, true);
+  await scheduler.settle();
+  assert.equal(sent, 1);
+  assert.equal(f.session.getSnapshot().autoSendEnabled, true);
+  f.session.setOnline(false);
+  scheduler.register('two', async () => {
+    sent++;
+    return 'done';
+  });
+  await f.session.returnToFixture();
+  f.session.setOnline(true);
+  await scheduler.settle();
+  assert.equal(sent, 1);
+  assert.equal(f.session.getSnapshot().autoSendEnabled, false);
+  assert.throws(
+    () => f.session.setAutoSendEnabled(store, true),
+    /current staging access/,
   );
 });

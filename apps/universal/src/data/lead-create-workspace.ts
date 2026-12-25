@@ -1,3 +1,4 @@
+import { foregroundSubmissions } from './foreground-submissions';
 import type { LeadIntakeRawCapture } from '@business-os/core/lead-intake';
 import {
   universalLeadCreateReceiptSchema,
@@ -525,9 +526,11 @@ export class LeadCreateWorkspace {
   private submit(
     slot: EditorSlot,
     environment: LeadCreateEnvironment,
+    registerForReconnect = true,
   ): Promise<LeadCreateSubmissionView> {
     if (slot.submitting) return slot.submitting;
     slot.editor.assertCurrent();
+    const startedOffline = !environment.online();
     const pending = this.run(
       environment,
       async () => {
@@ -610,8 +613,37 @@ export class LeadCreateWorkspace {
     );
     slot.submitting = pending;
     void pending.then(
-      () => {
+      (view) => {
         if (slot.submitting === pending) slot.submitting = null;
+        const original = slot.original;
+        if (
+          !registerForReconnect ||
+          view.state !== 'queued' ||
+          !original ||
+          original.id !== view.id ||
+          (!startedOffline && environment.online())
+        )
+          return;
+        foregroundSubmissions(this.dependencies.store).register(
+          original.id,
+          async (online) => {
+            if (!online()) return 'queued';
+            try {
+              slot.editor.assertCurrent();
+              if (slot.original !== original || slot.view?.state !== 'queued')
+                return 'done';
+            } catch {
+              return 'done';
+            }
+            if (slot.submitting || this.isBusy()) return 'queued';
+            const current: LeadCreateEnvironment = {
+              online,
+              holdTransaction: () => environment.holdTransaction(),
+            };
+            const result = await this.submit(slot, current, false);
+            return result.state === 'queued' ? 'queued' : 'done';
+          },
+        );
       },
       () => {
         if (slot.submitting === pending) slot.submitting = null;
