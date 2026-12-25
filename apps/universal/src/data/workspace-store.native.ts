@@ -105,7 +105,8 @@ export async function openWorkspaceStore(
           const uri = directory.startsWith('file:///')
             ? directory
             : directory.startsWith('/') && !directory.startsWith('//')
-              ? 'file://' + directory.split('/').map(encodeURIComponent).join('/')
+              ? 'file://' +
+                directory.split('/').map(encodeURIComponent).join('/')
               : null;
           if (!uri) throw new Error('Invalid native database directory');
           return ['', '-wal', '-shm', '-journal'].some(

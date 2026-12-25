@@ -567,7 +567,8 @@ export class WorkspaceSession {
             : {}),
           error: !drained
             ? 'Some changes could not be saved. This workspace is still open; retry saving before switching.'
-            : kind === 'fixture' && error instanceof WorkspaceInitializationError
+            : kind === 'fixture' &&
+                error instanceof WorkspaceInitializationError
               ? `The workspace could not be opened. Your saved drafts have not been replaced. Storage stage: ${error.stage}.`
               : 'The workspace could not be opened. Your saved drafts have not been replaced. Try again after access and storage are available.',
         });

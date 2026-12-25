@@ -171,7 +171,8 @@ class FixedScopeAndProvenance(unittest.TestCase):
         fixture = (root / 'apps/universal/src/data/demo-workspace.ts').read_text()
         session = (root / 'apps/universal/src/data/workspace-session.ts').read_text()
         self.assertIn(native.STORAGE_ERROR, session)
-        self.assertIn('JSON.stringify([\n      options.access.kind,\n      options.scope.userId,\n      options.scope.organizationId,\n    ])', source)
+        # Check the exact scope fields and their order, independent of indentation.
+        self.assertIn('JSON.stringify([options.access.kind,options.scope.userId,options.scope.organizationId,])', ''.join(source.split()))
         self.assertIn('`business-os-v3-${options.access.kind}-${digest}.sqlite`', source)
         for scope in native.SCOPES:
             for identity in scope:

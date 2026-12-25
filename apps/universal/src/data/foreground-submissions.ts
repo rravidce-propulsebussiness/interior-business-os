@@ -112,7 +112,10 @@ export class ForegroundSubmissionScheduler {
             // after reading the exact queued entry. Never spin on stale time.
             // A registration can be replaced while this attempt is pending.
             // Keep the deadline for the same ID, not just the old callback.
-            current.retryAt = Math.max(this.timing.now() + 250, outcome.retryAt);
+            current.retryAt = Math.max(
+              this.timing.now() + 250,
+              outcome.retryAt,
+            );
           }
         } catch {
           // No guessed receipt or automatic replay of uncertain work.

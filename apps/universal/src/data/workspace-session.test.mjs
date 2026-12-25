@@ -762,5 +762,8 @@ test('offline storage initialization failure reports only its stage and retries 
   assert.equal(recovered.store.mode, 'fixture');
   assert.equal(recovered.error, null);
   assert.deepEqual(attempts[0], attempts[1]);
-  assert.equal(f.calls.some(([name]) => name === 'admission'), false);
+  assert.equal(
+    f.calls.some(([name]) => name === 'admission'),
+    false,
+  );
 });

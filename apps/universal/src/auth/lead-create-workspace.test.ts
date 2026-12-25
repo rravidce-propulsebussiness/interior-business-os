@@ -780,7 +780,10 @@ describe('opt-in automatic delivery through the retained lead-create command', (
     expect(owner.f.calls('commit')).toHaveLength(0);
     scheduler.configure(true);
     await scheduler.settle();
-    expect(editor.submission()).toMatchObject({ id: queued.id, state: 'confirmed' });
+    expect(editor.submission()).toMatchObject({
+      id: queued.id,
+      state: 'confirmed',
+    });
     expect(owner.f.calls('commit')).toHaveLength(1);
     const request = JSON.parse(String(owner.f.calls('commit')[0]![1].body));
     expect(request.original.body).toBe(before.entry.body);
@@ -802,7 +805,10 @@ describe('opt-in automatic delivery through the retained lead-create command', (
     owner.f.setOnline(true);
     scheduler.configure(true);
     await scheduler.settle();
-    expect(editor.submission()).toMatchObject({ id: queued.id, state: 'unknown' });
+    expect(editor.submission()).toMatchObject({
+      id: queued.id,
+      state: 'unknown',
+    });
     scheduler.configure(false);
     scheduler.configure(true);
     await scheduler.settle();
