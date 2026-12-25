@@ -293,6 +293,54 @@ internal fun businessPage(route: String, data: JSONObject, pending: JSONObject?,
             }
             "Saved reports"
         }
+        module == "rates" -> {
+            data.rows("rates").forEach {
+                val price = listOf(it.label("ratePerSqft").takeIf { v -> v.isNotBlank() }?.let { v -> "$v / sq ft" }.orEmpty(),
+                    it.join("unitPrice", "priceUnit")).filter { v -> v.isNotBlank() }.joinToString(" · ")
+                row(it.label("name"), listOf(it.join("category", "status"), price, it.label("specification"))
+                    .filter { v -> v.isNotBlank() }.joinToString(" · "))
+            }
+            "Construction rates"
+        }
+        module == "ratecard" -> {
+            data.label("savedLengthUnit").takeIf { it.isNotBlank() }?.let { row("Length unit", it) }
+            val saved = data.optJSONArray("saved")
+            if (saved != null) {
+                if (saved.length() > 0) section("Rate card items")
+                for (i in 0 until saved.length()) {
+                    val item = saved.optJSONObject(i) ?: continue
+                    row(item.label("name").ifBlank { item.label("title").ifBlank { item.label("label") } },
+                        item.join("category", "rate", "price", "unit"))
+                }
+            }
+            "BOQ rate card"
+        }
+        module == "whatsapp" -> {
+            data.rows("connections").forEach {
+                row(it.label("name").ifBlank { "WhatsApp Business" }, it.join("phone", "status"))
+            }
+            "WhatsApp lines"
+        }
+        module == "settings" -> {
+            data.optJSONObject("preferences")?.let { prefs ->
+                section("Company preferences")
+                fields(prefs, mapOf("currency" to "Currency", "timeZone" to "Time zone", "status" to "Status"))
+                if (prefs.opt("connected") == true) row("ProPulse link", "Connected")
+            }
+            val sections = data.optJSONArray("sections")
+            if (sections != null && sections.length() > 0) {
+                section("Available sections")
+                for (i in 0 until sections.length()) {
+                    val text = sections.optString(i).trim()
+                    if (text.isNotEmpty()) row(text.replace('_', ' ').replaceFirstChar { it.uppercase() })
+                }
+            }
+            data.optJSONObject("notificationSettings")?.let {
+                section("Notifications")
+                row("Notification preferences", "Synced on phone")
+            }
+            "Settings"
+        }
         else -> return null
     }
     return BusinessPage(title, entries, editable)

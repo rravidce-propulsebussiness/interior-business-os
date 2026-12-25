@@ -39,7 +39,11 @@ internal object NativeDashboardPolicy {
         "/dashboard/finance?tab=invoices" to "finance",
         "/dashboard/finance?tab=expenses" to "expenses",
         "/dashboard/execution/boq" to "boq",
+        "/dashboard/execution/boq/pricing" to "ratecard",
         "/dashboard/execution/interior" to "cutlist",
+        "/dashboard/pricing/construction" to "rates",
+        "/dashboard/whatsapp" to "whatsapp",
+        "/dashboard/settings" to "settings",
         "/dashboard/reports" to "reports",
     )
     private val listKeys = setOf("q", "page", "stage_id", "lifecycle", "sort", "priority",

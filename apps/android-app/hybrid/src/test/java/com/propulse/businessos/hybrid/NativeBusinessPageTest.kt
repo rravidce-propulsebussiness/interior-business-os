@@ -83,4 +83,27 @@ class NativeBusinessPageTest {
         assertEquals("Vendor", businessPage("/dashboard/finance?tab=expenses", data, null)?.entries?.single()?.title)
         assertEquals("Client", businessPage("/dashboard/finance", data, null)?.entries?.single()?.title)
     }
+
+    @Test fun ratesWhatsappAndSettingsRenderSafeSummaries() {
+        val rates = JSONObject("""{"rates":[{"name":"Flooring","category":"Finishing","ratePerSqft":"120","status":"active"}]}""")
+        val ratesPage = requireNotNull(businessPage("/dashboard/pricing/construction", rates, null))
+        assertEquals("Construction rates", ratesPage.title)
+        assertTrue(ratesPage.entries.any { it.title == "Flooring" && it.text.contains("120 / sq ft") })
+
+        val rateCard = JSONObject("""{"savedLengthUnit":"ft","saved":[{"name":"Concrete","rate":"5500","unit":"m3"}]}""")
+        val rateCardPage = requireNotNull(businessPage("/dashboard/execution/boq/pricing", rateCard, null))
+        assertTrue(rateCardPage.entries.any { it.title == "Length unit" && it.text == "ft" })
+        assertTrue(rateCardPage.entries.any { it.title == "Concrete" && it.text.contains("5500") })
+
+        val wa = JSONObject("""{"connections":[{"name":"SG Homes","phone":"+910000000000","status":"connected"}]}""")
+        val waPage = requireNotNull(businessPage("/dashboard/whatsapp", wa, null))
+        assertTrue(waPage.entries.any { it.title == "SG Homes" && it.text.contains("connected") })
+
+        val settings = JSONObject("""{"organizationId":"SECRET_ORG","preferences":{"currency":"INR","timeZone":"Asia/Kolkata","status":"active","connected":true},"sections":["company","branding"]}""")
+        val settingsPage = requireNotNull(businessPage("/dashboard/settings", settings, null))
+        assertFalse(settingsPage.toString().contains("SECRET_ORG"))
+        assertTrue(settingsPage.entries.any { it.title == "Currency" && it.text == "INR" })
+        assertTrue(settingsPage.entries.any { it.title == "ProPulse link" && it.text == "Connected" })
+        assertTrue(settingsPage.entries.any { it.title == "Company" })
+    }
 }
