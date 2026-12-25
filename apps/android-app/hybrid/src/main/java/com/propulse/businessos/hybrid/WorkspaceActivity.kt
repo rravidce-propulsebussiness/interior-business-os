@@ -121,6 +121,16 @@ class WorkspaceActivity : ComponentActivity() {
         tabs=LinearLayout(this).apply {setBackgroundColor(Color.WHITE)}
         root.addView(tabs)
         setContentView(root)
+        if (NativeDashboardActivity.available(this)) {
+            top.addView(android.widget.Button(this).apply {
+                text = "Native"
+                setOnClickListener { startActivity(Intent(this@WorkspaceActivity, NativeDashboardActivity::class.java)) }
+            }, 0)
+            if (state == null && startPath == null && ChatFiles.scope(this).isNotEmpty() &&
+                QuotationRuntime.key(this) != null) {
+                startActivity(Intent(this, NativeDashboardActivity::class.java))
+            }
+        }
         onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){
             override fun handleOnBackPressed() { if(section.isEmpty())finish() else show("") }
         })

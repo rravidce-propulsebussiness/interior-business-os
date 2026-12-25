@@ -1,5 +1,22 @@
 # Local-first Android migration
 
+## Compose migration on PR #748 — 25 December 2026
+
+The native Android requirement supersedes the earlier shared-renderer plan.
+Signed-in local-first debug builds open Compose from the launcher. The Native
+button reopens it after sign-in. Release navigation is unchanged. This ports
+the scoped reader and lead queue from the native dashboard work into #748.
+
+Compose renders the dashboard, CRM search and history, lead edits, project
+and quotation lists and summaries, invoice and expense registers, employees,
+BOQ and interior lists, and saved report names. Navigation checks the route
+against both the renderer and the existing encrypted module reader. Unsupported
+links cannot open web content inside this flow. Back exits to the launcher.
+
+Editing outside lead details, complete project and quotation workflows,
+operations, settings, messaging integration, sign-in, parity and device
+validation remain open. No production migration or signing is claimed.
+
 ## Slow local navigation — 25 December 2026
 
 PR #748 retains the existing shared React/Kotlin runtime, without adopting
@@ -13,6 +30,7 @@ delayed same-URL responses. Explicit denial, first-time routes, history
 traversal, resume, and retained-source review retain their existing recovery
 rules. The new unit and packaged-browser regression cases require exact-source
 CI, and device timings, signed upgrades and release gates remain open.
+
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 

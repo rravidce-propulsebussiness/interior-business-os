@@ -1,0 +1,58 @@
+package com.propulse.businessos.hybrid
+
+import android.app.Application
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class NativeBusinessPageTest {
+    private val id = "33333333-3333-4333-8333-333333333333"
+
+    @Test fun leadIdentityAndGrants() {
+        val route = "/dashboard/crm/leads/$id"
+        val lead = JSONObject("""{"id":"$id","name":"Synthetic","version":2}""")
+        val permissions = JSONObject("""{"manage":true}""")
+        val props = JSONObject("""{"state":{},"quotes":[{"number":"private"}]}""")
+            .put("lead", lead).put("permissions", permissions)
+        assertNull(businessPage(route, props, null))
+        permissions.put("view", true)
+        val page = requireNotNull(businessPage(route, props, null))
+        assertTrue(page.editable)
+        assertFalse(page.entries.any { it.title == "private" })
+        assertFalse(requireNotNull(businessPage(route, props, JSONObject())).editable)
+        permissions.put("manage", false)
+        assertFalse(requireNotNull(businessPage(route, props, null)).editable)
+        lead.put("id", "different")
+        assertNull(businessPage(route, props, null))
+    }
+
+    @Test fun protectedAmountsAndRawPreviewNeverLeak() {
+        val route = "/dashboard/quotations/$id/studio"
+        val props = JSONObject("""{"revisionId":"$id","permissions":{"view":true,"price":false},
+            "total":"PRIVATE","previewHtml":"SECRET","lines":[{"name":"Door","amount":"PRIVATE"}]}""")
+        val page = requireNotNull(businessPage(route, props, null))
+        assertTrue(page.entries.any { it.title == "Door" })
+        assertFalse(page.toString().contains("PRIVATE"))
+        assertFalse(page.toString().contains("SECRET"))
+        props.put("revisionId", "different")
+        assertNull(businessPage(route, props, null))
+    }
+
+    @Test fun unsupportedTargetsStayInert() {
+        val data = JSONObject("""{"metrics":[{"title":"A","href":"https://example.org"},
+            {"title":"B","href":"/dashboard/unsupported"},{"title":"C","href":"/dashboard/projects"}]}""")
+        val page = requireNotNull(businessPage("/dashboard", data, null))
+        assertEquals(listOf("/dashboard/projects"), page.entries.mapNotNull { it.link })
+    }
+
+    @Test fun expensesAndSalesRemainSeparate() {
+        val data = JSONObject("""{"invoiceRows":[{"partyName":"Client"}],"expenseRows":[{"partyName":"Vendor"}]}""")
+        assertEquals("Vendor", businessPage("/dashboard/finance?tab=expenses", data, null)?.entries?.single()?.title)
+        assertEquals("Client", businessPage("/dashboard/finance", data, null)?.entries?.single()?.title)
+    }
+}
