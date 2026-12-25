@@ -13,6 +13,10 @@ ORIGINAL = 'com.propulse.businessos'
 PRODUCTION_SIGNER = '9aa8ab6fdc7356423e18dab3e74e5cdef2bb83d9033a18536797810173745f9d'
 DRAFT = 'OfflineNativeSmoke123'
 DUMP = '/sdcard/business-os-v3-smoke.xml'
+QUOTE_TOTAL = re.compile(r'₹\s*43,20,000\.00')
+BOQ_COUNT = re.compile(r'[1-9][0-9]* calculated work items')
+BOQ_FLOORS = re.compile(r'Generated from 2 floor\(s\)\.\s+Quantities and units follow the shared Business OS calculation engine\.')
+ROUTES = {'/quotations', '/boq', '/modules/leads'}
 
 
 def verify_artifact(directory, source):
@@ -38,7 +42,10 @@ def matches(xml, labels, editable=False):
             continue
         if editable and node.get('class') != 'android.widget.EditText':
             continue
-        if not any(value in labels for value in (node.get('text'), node.get('content-desc'))):
+        if not any(
+            (label.fullmatch(value or '') is not None if isinstance(label, re.Pattern) else value == label)
+            for value in (node.get('text'), node.get('content-desc')) for label in labels
+        ):
             continue
         bounds = re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', node.get('bounds', ''))
         if bounds:
@@ -76,10 +83,40 @@ class Emulator:
             except (subprocess.SubprocessError, ET.ParseError):
                 pass
             time.sleep(1)
-        raise RuntimeError('Expected preview UI was not found: ' + ', '.join(labels))
+        raise RuntimeError('Expected preview UI was not found: ' + ', '.join(str(label) for label in labels))
 
     def tap(self, *labels, editable=False):
         x, y = self.wait(*labels, editable=editable)
+        self.adb('shell', 'input', 'tap', str(x), str(y))
+
+    def route(self, path, title):
+        if path not in ROUTES:
+            raise ValueError('Unsupported synthetic preview route')
+        self.adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-d', 'businessosv3dev://' + path, '-p', PACKAGE)
+        self.wait(title)
+        self.wait('Offline · saved on device')
+
+    def swipe(self, down=True):
+        sizes = re.findall(r'([0-9]+)x([0-9]+)', self.adb('shell', 'wm', 'size'))
+        if not sizes:
+            raise RuntimeError('Emulator viewport is unavailable')
+        width, height = map(int, sizes[-1])
+        x = str(int(width * 0.85))
+        low, high = str(int(height * 0.36)), str(int(height * 0.77))
+        start, end = (high, low) if down else (low, high)
+        self.adb('shell', 'input', 'swipe', x, start, x, end, '350')
+        time.sleep(0.5)
+
+    def scroll_to(self, *labels, down=True):
+        for _ in range(16):
+            try:
+                return self.wait(*labels, timeout=4)
+            except RuntimeError:
+                self.swipe(down)
+        raise RuntimeError('Could not find preview UI while scrolling: ' + ', '.join(str(label) for label in labels))
+
+    def scroll_tap(self, *labels, down=True):
+        x, y = self.scroll_to(*labels, down=down)
         self.adb('shell', 'input', 'tap', str(x), str(y))
 
     def launch(self):
@@ -96,6 +133,26 @@ class Emulator:
             raise RuntimeError('Wi-Fi did not turn off')
 
 
+def verify_quotation(device, create):
+    device.route('/quotations', 'Prepare quotation')
+    device.wait('Draft saved on this device')
+    if create:
+        device.scroll_tap('Add floor')
+    device.scroll_to(QUOTE_TOTAL)
+    device.scroll_to('Draft saved on this device', down=False)
+
+
+def verify_boq(device, create):
+    device.route('/boq', 'Construction BOQ')
+    device.wait('Local draft')
+    if create:
+        device.scroll_tap('Add floor')
+        device.scroll_tap('Generate quantities', down=False)
+    device.scroll_to(BOQ_COUNT)
+    device.scroll_to(BOQ_FLOORS)
+    device.scroll_to('Local draft', down=False)
+
+
 def run(directory, source, output):
     apk, digest = verify_artifact(directory, source)
     device = Emulator()
@@ -106,7 +163,7 @@ def run(directory, source, output):
     device.offline()
     device.adb('install', str(apk))
     device.launch()
-    device.tap('L Leads', 'Leads')
+    device.route('/modules/leads', 'Leads')
     device.wait('Open Sample villa enquiry', 'Sample villa enquiry')
     device.tap('New local draft')
     device.wait('Saved locally · not submitted')
@@ -114,22 +171,28 @@ def run(directory, source, output):
     device.adb('shell', 'input', 'text', DRAFT)
     device.adb('shell', 'input', 'keyevent', '4')
     device.wait('Saved locally · not submitted')
-    device.tap('L Leads', 'Leads')
+    device.route('/modules/leads', 'Leads')
     device.wait('Open ' + DRAFT, DRAFT)
+    verify_quotation(device, create=True)
+    verify_boq(device, create=True)
     device.adb('shell', 'am', 'force-stop', PACKAGE)
     if device.adb('shell', 'pidof', PACKAGE, check=False).strip():
         raise RuntimeError('The preview process did not stop')
     device.offline()
     device.launch()
-    device.tap('L Leads', 'Leads')
+    device.route('/modules/leads', 'Leads')
     device.tap('Open ' + DRAFT, DRAFT)
     device.wait(DRAFT, editable=True)
     device.wait('Saved locally · not submitted')
+    verify_quotation(device, create=False)
+    verify_boq(device, create=False)
     output.mkdir(parents=True, exist_ok=True)
     (output / 'offline-smoke.json').write_text(json.dumps({
         'sourceCommit': source, 'apkSha256': digest, 'package': PACKAGE,
         'emulator': device.serial, 'offlineFirstLaunch': True,
         'localDraftSaved': True, 'processRestartDraftRecovered': True,
+        'quotationCalculatedOffline': True, 'quotationRecoveredOffline': True,
+        'boqCalculatedOffline': True, 'boqRecoveredOffline': True,
         'syntheticDataOnly': True, 'physicalDeviceVerified': False,
         'liveSynchronizationVerified': False, 'productionReleaseAccepted': False,
     }, indent=2) + '\n')
@@ -142,4 +205,21 @@ if __name__ == '__main__':
     parser.add_argument('--source', required=True)
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
-    run(args.artifact, args.source, args.output)
+    try:
+        run(args.artifact, args.source, args.output)
+    except Exception as error:
+        args.output.mkdir(parents=True, exist_ok=True)
+        (args.output / 'failure.json').write_text(json.dumps({
+            'sourceCommit': args.source,
+            'passed': False,
+            'productionReleaseAccepted': False,
+            'error': str(error),
+        }, indent=2) + '\n')
+        # A failed acceptance run never creates offline-smoke.json.
+        # Collect only the synthetic isolated emulator UI, not arbitrary device logs.
+        try:
+            device = Emulator()
+            (args.output / 'failure-ui.xml').write_text(device.xml())
+        except Exception:
+            pass
+        raise

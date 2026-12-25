@@ -67,6 +67,8 @@ test('Build-Tools 37 labels still reject mismatched, multiple and unrecognized s
   for (const signing of [
     v3.replace(signer, 'c'.repeat(64)),
     v3 + v3,
+    'Number of signers: 2\n' + v3,
+    'Number of signers: 1\nNumber of signers: 2\n' + v3,
     v3 + valid.signing,
     v3.replace('V3.0', 'V3.1'),
     v3 + v3.replace('V3.0', 'V3.2'),

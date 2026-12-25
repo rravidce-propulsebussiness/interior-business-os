@@ -41,6 +41,26 @@ class Guards(unittest.TestCase):
         self.assertEqual(smoke.matches(xml, ['Name'], editable=True), [(50, 20)])
         self.assertEqual(smoke.matches(xml, ['Other']), [])
 
+    def test_exact_calculation_markers(self):
+        xml = f'<hierarchy><node text="₹43,20,000.00" package="{smoke.PACKAGE}" enabled="true" bounds="[0,10][100,30]"/><node text="42 calculated work items" package="{smoke.PACKAGE}" enabled="true" bounds="[0,40][100,60]"/></hierarchy>'
+        self.assertEqual(smoke.matches(xml, [smoke.QUOTE_TOTAL]), [(50, 20)])
+        self.assertEqual(smoke.matches(xml, [smoke.BOQ_COUNT]), [(50, 50)])
+        self.assertEqual(smoke.matches(xml.replace('43,20,000', '21,60,000'), [smoke.QUOTE_TOTAL]), [])
+
+    def test_restore_never_regenerates_calculations(self):
+        from unittest.mock import Mock
+        device = Mock()
+        smoke.verify_quotation(device, create=True)
+        device.scroll_tap.assert_called_once_with('Add floor')
+        device.reset_mock()
+        smoke.verify_boq(device, create=True)
+        self.assertEqual([call.args[0] for call in device.scroll_tap.call_args_list], ['Add floor', 'Generate quantities'])
+        device.reset_mock()
+        smoke.verify_quotation(device, create=False)
+        smoke.verify_boq(device, create=False)
+        device.scroll_tap.assert_not_called()
+        self.assertEqual(device.route.call_count, 2)
+
 
 if __name__ == '__main__':
     unittest.main()

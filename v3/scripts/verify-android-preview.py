@@ -48,7 +48,9 @@ def validate_preview(badging, signing, expected_signer, entries):
     expected_signer = expected_signer.lower()
     if expected_signer == PRODUCTION_SIGNER or PRODUCTION_SIGNER in signers:
         raise ValueError("Production signing identity is forbidden in a preview")
-    if signers != [expected_signer]:
+    counts = re.findall(r"^Number of signers: ([0-9]+)$", signing, re.MULTILINE)
+    if (not re.fullmatch(r"[a-f0-9]{64}", expected_signer) or
+            signers != [expected_signer] or (counts and counts != ["1"])):
         raise ValueError("The APK must be signed only by the generated development keystore")
     names = [entry["name"] for entry in entries]
     if names.count("assets/index.android.bundle") != 1 or not any(

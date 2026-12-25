@@ -98,13 +98,25 @@ specific Android plugin resolution failure once with refreshed dependencies.
 The native build results are still required; neither change is a claim of
 successful compilation. No SDK or dependency version is changed.
 
+## Native compile and signing checkpoint
+
+CI run 51787629842 at 338426afebddd1747e32c5da770cc0109ffc98b9
+completed Gradle assembly, with 959 executed tasks. Verification did not
+accept the APK because the Build Tools 37 signer label differed from the
+previous parser's expected format. The integrated verifier now accepts the
+official unrotated V3.0 label while still matching the generated keystore,
+rejecting additional or unknown signers, and excluding the production
+certificate. No alternate signer or production signing credential is used.
+
 ## Offline emulator acceptance
 
 After a successful Android preview compile, an isolated emulator verifies
 the artifact identity, source commit and digest, disables the device radios
-before first launch, creates a synthetic lead draft, force-stops the app,
-and reopens the saved draft while offline. The harness guard tests passed
-locally. Actual Android emulator evidence, all-module offline parity,
+before first launch, creates a synthetic lead draft, calculates a two-floor
+quotation and construction BOQ, force-stops the app, and verifies saved
+results while offline without regenerating them. Four harness guard tests
+passed locally before integration; CI reruns the guards. Failed emulator
+runs preserve failure diagnostics, never a successful acceptance record. Actual Android emulator evidence, all-module offline parity,
 physical-device behavior and live synchronization remain required.
 
 ## Initial production binary upgrade requirements

@@ -65,6 +65,8 @@ jobs:
           apps/universal/src/data/*.test.mjs
           apps/universal/src/platform/*.test.mjs
           v3/scripts/*.test.mjs
+      - name: Exercise native offline smoke harness guards
+        run: python3 -m unittest discover -s v3/scripts -p test_android_offline_smoke.py
       - name: Check universal and shared-engine strict types
         run: |
           pnpm --filter @business-os/universal typecheck
@@ -344,13 +346,9 @@ jobs:
           profile: pixel_6
           ram-size: 3072M
           disable-animations: true
-          script: |
-            set -eu
-            evidence=$(find .tools/v3-device/artifact -name android-integrity.json -type f -print)
-            test -n "$evidence"
-            test "$(printf '%s\n' "$evidence" | wc -l)" -eq 1
-            python3 v3/scripts/android-offline-smoke.py --artifact "$(dirname "$evidence")" --source "$GITHUB_SHA" --output .tools/v3-device/evidence
+          script: bash v3/scripts/run-android-offline-smoke.sh
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: v3-android-offline-smoke-${{ github.sha }}
           path: .tools/v3-device/evidence
