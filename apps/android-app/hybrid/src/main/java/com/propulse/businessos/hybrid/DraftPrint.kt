@@ -27,7 +27,8 @@ internal class DraftPrint(private val activity: Activity) {
                                   callback: LayoutResultCallback, extras: Bundle?) {
                 if (cancel.isCanceled || !allowed()) return callback.onLayoutCancelled()
                 runCatching {
-                    PrintedPdfDocument(activity,new).use { doc ->
+                    val doc = PrintedPdfDocument(activity,new)
+                    try {
                         val rect = doc.pageContentRect
                         require(rect.width()>80 && rect.height()>100)
                         val lines = StaticLayout.Builder.obtain(text,0,text.length,
@@ -41,7 +42,7 @@ internal class DraftPrint(private val activity: Activity) {
                         attributes=new
                         layout=lines
                         breaks=offsets
-                    }
+                    } finally { doc.close() }
                 }.onFailure { return callback.onLayoutFailed("Select a larger page size.") }
                 callback.onLayoutFinished(PrintDocumentInfo.Builder("Business-OS-Draft.pdf")
                     .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).setPageCount(breaks.size).build(),old!=new)
@@ -51,7 +52,8 @@ internal class DraftPrint(private val activity: Activity) {
                 val lines = layout ?: return callback.onWriteFailed("Layout unavailable")
                 val written = mutableListOf<PageRange>()
                 runCatching {
-                    PrintedPdfDocument(activity,requireNotNull(attributes)).use { doc ->
+                    val doc = PrintedPdfDocument(activity,requireNotNull(attributes))
+                    try {
                         for (index in breaks.indices) {
                             if (pages.none { index in it.start..it.end }) continue
                             if (cancel.isCanceled || !allowed()) return callback.onWriteCancelled()
@@ -71,7 +73,7 @@ internal class DraftPrint(private val activity: Activity) {
                         }
                         if (cancel.isCanceled || !allowed()) return callback.onWriteCancelled()
                         FileOutputStream(destination.fileDescriptor).use { doc.writeTo(it) }
-                    }
+                    } finally { doc.close() }
                 }.onFailure { return callback.onWriteFailed("Unable to print draft") }
                 callback.onWriteFinished(written.toTypedArray())
             }

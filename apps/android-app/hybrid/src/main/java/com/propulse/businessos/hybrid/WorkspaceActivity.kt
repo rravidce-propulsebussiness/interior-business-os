@@ -353,6 +353,41 @@ class WorkspaceActivity : ComponentActivity() {
         card("Sign in","Work email or Google"){login.show { if(resumed)sync() }}
 
     }
+    private fun reviewDrafts(name:String) {
+        if(!authorized() || name !in DraftReview.supported)return
+        val entries=mutableListOf<DraftReview.Entry>()
+        fun include(item:JSONObject,pending:Boolean) {
+            if(item.optString("kind")!="draft" || item.optString("section")!=name)return
+            val fields=item.optJSONObject("fields")?:return
+            entries.add(DraftReview.Entry(item.optString("id"),
+                fields.keys().asSequence().associateWith { fields.optString(it) },pending))
+        }
+        val drafts=data.optJSONArray("drafts")?:JSONArray()
+        for(i in 0 until drafts.length())drafts.optJSONObject(i)?.let { include(it,false) }
+        mine().forEach { it.optJSONObject("body")?.let { body->include(body,true) } }
+        val owner=data.optString("scope")
+        for(sheet in DraftReview.sheets(name,entries)){
+            card(sheet.title+" · "+sheet.rows.size+" drafts",sheet.footer+" · Review") {
+                if(!authorized() || owner!=ChatFiles.scope(this))return@card
+                val preview=LinearLayout(this).apply {
+                    orientation=LinearLayout.VERTICAL
+                    setPadding(dp(20),dp(12),dp(20),dp(16))
+                    sheet.rows.forEach { (key,value)->
+                        addView(label(key,16f,ink))
+                        addView(label(value,14f,Color.DKGRAY).apply {setPadding(0,0,0,dp(14))})
+                    }
+                    addView(label(sheet.footer,16f,accent))
+                }
+                dialog=AlertDialog.Builder(this).setTitle(sheet.title)
+                    .setView(ScrollView(this).apply { addView(preview) })
+                    .setNegativeButton("Close",null)
+                    .setPositiveButton("Print / PDF"){_,_->
+                        if(authorized() && owner==ChatFiles.scope(this))
+                            DraftPrint(this).show(name+" · "+sheet.title,sheet.rows+("Summary" to sheet.footer),owner)
+                    }.show()
+            }
+        }
+    }
     private fun show(name:String){
         val menu=data.optJSONArray("menu") ?: return
         if(!authorized()){reset();return}
@@ -415,6 +450,7 @@ class WorkspaceActivity : ComponentActivity() {
             val names=fieldsFor(label)
             if(names.isEmpty())return
             if(label!="WhatsApp")card("New $label draft","Private · syncs to your account"){newDraft(label)}
+            reviewDrafts(label)
             if(drafts!=null)for(i in 0 until drafts.length()){
                 val draft=drafts.getJSONObject(i)
                 if(draft.optString("section")==label && pendingFor(draft)==null)
@@ -540,7 +576,7 @@ class WorkspaceActivity : ComponentActivity() {
                 if(conflict)parent.addView(label("Cloud · "+latest!!.getJSONObject("fields").optString(key),13f,accent))
                 val input=EditText(this).apply {
                     setTextColor(ink)
-                    if(shortKey in setOf("unit_rate","quantity","discount","validity_days")){
+                    if(shortKey.lowercase() in setOf("unit_rate","quantity","discount","validity_days","rate","amount","unit price")){
                         inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
                     }
                     if(shortKey in setOf("issue_date","due_date","valid_until")){
@@ -600,7 +636,7 @@ class WorkspaceActivity : ComponentActivity() {
             }
         }
         val quantity=inputs["Quantity"]
-        val rate=inputs["Rate"]
+        val rate=inputs["Rate"]?:inputs["Unit price"]
         if(quantity!=null && rate!=null){
             val estimate=label("",16f,accent)
             fun displayEstimate(){
@@ -633,6 +669,13 @@ class WorkspaceActivity : ComponentActivity() {
             if(!remove){
                 val values=JSONObject(fields.toString())
                 inputs.forEach { (key,input)->values.put(key,input.text.toString()) }
+                if(edit.optString("kind")=="interior_cutlist_projects"){
+                    for(k in keys.filter { it.startsWith("panel_") && it.endsWith("_quantity") }){
+                        val count=values.optString(k)
+                        if(!count.matches(Regex("[1-9][0-9]{0,4}")) || count.toInt()>10000)
+                            return toast(display(k)+" must be a whole number from 1 to 10,000")
+                    }
+                }
                 if(draft && values.optString(keys.first()).isBlank())return toast("Enter "+keys.first())
                 if(keys.any { values.getString(it).length>4000 })return toast("Maximum 4000 characters per field")
                 updated.put("fields",values)
