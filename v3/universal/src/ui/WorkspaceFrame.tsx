@@ -14,6 +14,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const { width } = useWindowDimensions();
   const wide = width >= desktopBreakpoint;
   const pathname = usePathname();
+  const activePath = pathname === '/lead-draft' ? '/leads' : pathname;
   return (
     <SafeAreaView style={styles.root}>
       <View style={styles.header}>
@@ -30,10 +31,10 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
             <Link key={href} href={href} asChild>
               <Pressable
                 accessibilityRole="link"
-                accessibilityState={{ selected: href === pathname }}
-                style={[styles.item, href === pathname && styles.selected]}
+                accessibilityState={{ selected: href === activePath }}
+                style={[styles.item, href === activePath && styles.selected]}
               >
-                <Text style={[styles.label, href === pathname && styles.selectedLabel]}>{label}</Text>
+                <Text style={[styles.label, href === activePath && styles.selectedLabel]}>{label}</Text>
               </Pressable>
             </Link>
           ))}

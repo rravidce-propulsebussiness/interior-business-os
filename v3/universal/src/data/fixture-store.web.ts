@@ -1,3 +1,5 @@
+import type { LocalDraft } from './draft-store';
+import { validateDraftWrite } from './draft-store';
 import type { Entry } from './outbox';
 import { newEntry, sameOriginal } from './outbox';
 import type { FixtureStore } from './fixture';
@@ -9,7 +11,7 @@ import { fixtureLeadRows, leadFixtureScope } from './lead-fixture';
 // Synthetic records only. Real tenant data must not enter this unencrypted store.
 function open(): Promise<FixtureStore> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('business-os-v3-development-fixture', 2);
+    const request = indexedDB.open('business-os-v3-development-fixture', 3);
     let abandoned = false;
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains('outbox')) {
@@ -17,6 +19,9 @@ function open(): Promise<FixtureStore> {
       }
       if (!request.result.objectStoreNames.contains('lead-directory')) {
         request.result.createObjectStore('lead-directory');
+      }
+      if (!request.result.objectStoreNames.contains('drafts')) {
+        request.result.createObjectStore('drafts');
       }
     };
     request.onerror = () => reject(new Error('Cannot open fixture database'));
@@ -80,7 +85,43 @@ function open(): Promise<FixtureStore> {
           };
         });
       }
-      resolve({ read: () => readOrEnqueue(false), enqueue: () => readOrEnqueue(true), listLeads });
+      function readDraft(write?: { expected: number | null; body: string }): Promise<LocalDraft | null> {
+        return new Promise((done, fail) => {
+          if (write) validateDraftWrite(write.expected, write.body);
+          const tx = db.transaction('drafts', write ? 'readwrite' : 'readonly');
+          const store = tx.objectStore('drafts');
+          const key = leadFixtureScope.userId + ':' + leadFixtureScope.organizationId + ':new-lead';
+          const request = store.get(key);
+          let result: LocalDraft | null = null;
+          tx.oncomplete = () => done(result);
+          tx.onabort = () => fail(new Error('Draft changed or storage transaction aborted'));
+          tx.onerror = () => fail(new Error('Draft storage failed'));
+          request.onsuccess = () => {
+            try {
+              const existing = request.result as LocalDraft | undefined;
+              if (existing !== undefined) {
+                validateDraftWrite(existing.revision, existing.body);
+                result = existing;
+              }
+              if (!write) return;
+              if ((existing?.revision ?? null) !== write.expected) { tx.abort(); return; }
+              result = { revision: (write.expected ?? 0) + 1, body: write.body };
+              store.put(result, key);
+            } catch { tx.abort(); }
+          };
+        });
+      }
+      resolve({
+        read: () => readOrEnqueue(false),
+        enqueue: () => readOrEnqueue(true),
+        listLeads,
+        readLeadDraft: () => readDraft(),
+        saveLeadDraft: async (expected, body) => {
+          const result = await readDraft({ expected, body });
+          if (!result) throw Error('Draft was not saved');
+          return result;
+        },
+      });
     };
   });
 }

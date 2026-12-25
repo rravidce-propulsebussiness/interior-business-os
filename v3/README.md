@@ -31,6 +31,12 @@ Production remains unchanged. The V3 source is the only replacement candidate.
 - [x] Shared Leads directory screen, local search and lifecycle filters, cached
   resource across navigation, and serialized native database operations.
   Three additional local-resource tests passed; UI build/device checks pending.
+- [x] Separate revisioned unfinished-form store; four additional real SQLite
+  tests passed (reopen, concurrent edit, scope isolation, feed invalidation).
+  Shared synthetic lead draft editor saves locally but never submits a command.
+- [ ] Complete full quick-add field/configuration parity and canonical lead
+  creation receipts before allowing real submissions. Existing quick-add action
+  returns a success flag, not an exact durable original receipt.
 - [ ] Resolve and commit reproducible pnpm lockfile; verify SDK dependencies,
   typecheck, web/Android/iOS bundles and real native development builds.
 - [ ] Move the validated application into apps/universal and root pnpm workspace.
@@ -51,8 +57,8 @@ Production remains unchanged. The V3 source is the only replacement candidate.
 The app is intentionally isolated outside the root pnpm workspace until its
 lockfile is resolved and verified. Development package IDs cannot upgrade
 production applications. The fixture adapter only stores synthetic records and never connects to Supabase
-or any server. Browser IndexedDB v2 preserves the original outbox and adds a
-synthetic lead directory. Browser fixture storage
+or any server. Browser IndexedDB v3 preserves the original outbox and synthetic lead directory,
+and adds revisioned synthetic unfinished forms. Browser fixture storage
 is not approved for real tenant data. Native startup requires SQLCipher and
 does not fall back to plaintext, but actual encryption and wrong-key recovery
 must still be tested on built Android and iOS binaries.

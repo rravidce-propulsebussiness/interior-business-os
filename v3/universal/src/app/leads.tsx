@@ -1,3 +1,4 @@
+import { Link } from 'expo-router';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { filterLeads } from '../data/lead-directory';
@@ -54,6 +55,7 @@ export default function LeadsScreen() {
         <Text accessibilityRole="header" style={styles.title}>Leads</Text>
         <Text style={styles.secondary}>Synthetic development directory · Local records only</Text>
       </View>
+      <Link href="/lead-draft" style={styles.newDraft}>New lead draft</Link>
       <TextInput
         value={query}
         onChangeText={setQuery}
@@ -108,6 +110,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 26, fontWeight: '700', color: colors.foreground },
   secondary: { fontSize: 13, color: colors.muted, lineHeight: 20 },
   primaryText: { color: colors.foreground, fontSize: 14, lineHeight: 20 },
+  newDraft: { color: colors.primary, fontWeight: '700', paddingVertical: 10, alignSelf: 'flex-start' },
   search: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 10, minHeight: 46, paddingHorizontal: 12, color: colors.foreground, fontSize: 14 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   filter: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, borderRadius: 20, paddingHorizontal: 14, minHeight: 44, justifyContent: 'center' },

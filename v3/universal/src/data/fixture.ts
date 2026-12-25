@@ -1,4 +1,5 @@
 import type { Command, Entry } from './outbox';
+import type { LocalDraft } from './draft-store';
 import type { LeadSummary } from './lead-directory';
 
 export const fixtureCommand: Command = {
@@ -15,4 +16,6 @@ export interface FixtureStore {
   read(): Promise<Entry | null>;
   enqueue(): Promise<Entry>;
   listLeads(): Promise<LeadSummary[]>;
+  readLeadDraft(): Promise<LocalDraft | null>;
+  saveLeadDraft(expected: number | null, body: string): Promise<LocalDraft>;
 }

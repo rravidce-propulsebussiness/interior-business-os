@@ -1,6 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
+import { createDraftStore } from './draft-store';
 import type { FixtureStore } from './fixture';
 import { fixtureCommand } from './fixture';
 import { leadFixtureScope, readFixtureLeads, seedFixtureLeads } from './lead-fixture';
@@ -64,11 +65,15 @@ async function open(): Promise<FixtureStore> {
       },
       fixtureCommand.scope,
     );
+    const drafts = createDraftStore({ exec: (sql) => db.execAsync(sql), get: tx.get }, leadFixtureScope);
+    await drafts.initialize();
     await outbox.initialize();
     await records.initialize();
     return {
       read: () => serialize(() => outbox.get(fixtureCommand.id)),
       enqueue: () => serialize(() => outbox.enqueue(fixtureCommand)),
+      readLeadDraft: () => serialize(() => drafts.read('new-lead')),
+      saveLeadDraft: (expected, body) => serialize(() => drafts.save('new-lead', expected, body)),
       listLeads: () => serialize(async () => {
         await seedFixtureLeads(records);
         return readFixtureLeads(records);
