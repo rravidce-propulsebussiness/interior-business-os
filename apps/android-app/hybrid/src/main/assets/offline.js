@@ -39,10 +39,15 @@
     let updateVersion = '',
       availableVersion = '',
       updating = false;
+    let paintedAction = '';
     const paintUpdates = (root, path) => {
-      if (!updateVersion) return;
       let button = document.getElementById('business-app-updates');
-      if (!root || (path !== '/dashboard/settings' && !availableVersion)) {
+      if (
+        !root ||
+        path !== '/dashboard/settings' ||
+        !updateVersion ||
+        !availableVersion
+      ) {
         button?.remove();
         return;
       }
@@ -52,13 +57,11 @@
         button.id = 'business-app-updates';
         button.style.cssText =
           'display:block;margin:12px;padding:12px 18px;border:1px solid #88352b;background:#88352b;color:white;border-radius:12px;font-weight:600';
-        root.prepend(button);
+        root.append(button);
       }
       const label = updating
         ? 'Checking / downloading update…'
-        : availableVersion
-          ? 'Update available · ' + availableVersion
-          : 'App updates · ' + updateVersion;
+        : 'Update available · ' + availableVersion;
       if (button.textContent !== label) button.textContent = label;
       button.disabled = updating;
       button.onclick = () => settings.postMessage('updates');
@@ -84,13 +87,21 @@
         button?.remove();
         return;
       }
+      if (button && paintedAction !== action) {
+        button.remove();
+        button = null;
+      }
       if (!button) {
         button = document.createElement('button');
         button.type = 'button';
         button.id = 'business-phone-settings';
         button.style.cssText =
-          'display:block;margin:12px;padding:12px 18px;border:1px solid #88352b33;background:#fff8f2;color:#88352b;border-radius:12px;font-weight:600';
-        root.prepend(button);
+          action === 'open'
+            ? 'display:block;margin:12px 12px 20px;padding:10px 14px;border:1px solid #88352b33;background:white;color:#88352b;border-radius:10px;font-weight:600'
+            : 'display:block;margin:12px;padding:12px 18px;border:1px solid #88352b33;background:#fff8f2;color:#88352b;border-radius:12px;font-weight:600';
+        if (action === 'open') root.append(button);
+        else root.prepend(button);
+        paintedAction = action;
       }
       const label =
         action === 'print'
