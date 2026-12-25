@@ -218,14 +218,14 @@ jobs:
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/v3-android-build.log"
-          if ! ./gradlew :app:assembleRelease --no-daemon --stacktrace --info -PreactNativeArchitectures=arm64-v8a,x86_64 2>&1 | tee "$log"; then
+          if ! ./gradlew --init-script "$GITHUB_WORKSPACE/v3/scripts/foojay-plugin-routing.init.gradle" :app:assembleRelease --no-daemon --stacktrace --info -PreactNativeArchitectures=arm64-v8a,x86_64 2>&1 | tee "$log"; then
             if ! grep -Fq "org.gradle.toolchains.foojay-resolver-convention" "$log" || ! grep -Fq "could not resolve plugin artifact" "$log"; then
               exit 1
             fi
             # Retry exactly once for the observed plugin-resolution failure.
             # Preserve the initial error; do not change dependencies or ignore errors.
             cp "$log" "$RUNNER_TEMP/v3-android-first-attempt.log"
-            ./gradlew :app:assembleRelease --no-daemon --stacktrace --info --refresh-dependencies -PreactNativeArchitectures=arm64-v8a,x86_64 2>&1 | tee "$log"
+            ./gradlew --init-script "$GITHUB_WORKSPACE/v3/scripts/foojay-plugin-routing.init.gradle" :app:assembleRelease --no-daemon --stacktrace --info --refresh-dependencies -PreactNativeArchitectures=arm64-v8a,x86_64 2>&1 | tee "$log"
           fi
       - name: Verify test signer, package, architectures and embedded JavaScript
         run: python3 v3/scripts/verify-android-preview.py

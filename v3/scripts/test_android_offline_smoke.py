@@ -107,6 +107,32 @@ class Guards(unittest.TestCase):
                 emulator.adb('shell', 'am', 'start')
             self.assertEqual(emulator.adb('shell', 'pidof', check=False), result.stdout)
 
+    def test_connection_presentation_excludes_only_network_indicator_and_system_chrome(self):
+        def xml(label, value='Sample'):
+            return '<hierarchy>' + ''.join([
+                f'<node package="{smoke.PACKAGE}" resource-id="workspace-connectivity" text="{label}" bounds="[0,0][50,20]"/>',
+                f'<node package="{smoke.PACKAGE}" class="android.widget.EditText" text="{value}" enabled="true" bounds="[0,30][100,60]"/>',
+                '<node package="com.android.systemui" text="Clock"/>',
+            ]) + '</hierarchy>'
+        before = smoke.visible_presentation(xml('Offline'))
+        self.assertEqual(before, smoke.visible_presentation(xml('Online')))
+        self.assertNotEqual(before, smoke.visible_presentation(xml('Online', 'Changed')))
+        with self.assertRaises(RuntimeError):
+            smoke.visible_presentation('<hierarchy/>')
+
+    def test_connection_parity_rejects_a_process_restart(self):
+        from unittest.mock import Mock
+        device = Mock()
+        device.xml.return_value = f'<hierarchy><node package="{smoke.PACKAGE}" resource-id="workspace-connectivity"/><node package="{smoke.PACKAGE}" text="Draft"/></hierarchy>'
+        device.adb.side_effect = ['123', '123', '123']
+        smoke.verify_connection_parity(device)
+        device.online.assert_called_once()
+        device.offline.assert_called_once()
+        device.reset_mock()
+        device.adb.side_effect = ['123', '456']
+        with self.assertRaisesRegex(RuntimeError, 'restarted'):
+            smoke.verify_connection_parity(device)
+
 
 if __name__ == '__main__':
     unittest.main()

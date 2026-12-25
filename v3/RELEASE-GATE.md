@@ -95,8 +95,15 @@ jobs. Android failed while resolving the published Foojay toolchain plugin
 The build now runs CocoaPods in the generated iOS directory, checks the
 official Gradle plugin marker and implementation metadata, and retries the
 specific Android plugin resolution failure once with refreshed dependencies.
-The native build results are still required; neither change is a claim of
-successful compilation. No SDK or dependency version is changed.
+Native compilation subsequently succeeded on b701e70b4. Run 51797426743
+later hit repeated Maven Central HTTP 429 responses for the pinned Foojay
+plugin marker before reaching the official Plugin Portal. A CI-scoped Gradle
+initialization script now excludes only the two exact Foojay 1.0.0 coordinates
+from the standard Maven Central and Google plugin repositories. The official
+Plugin Portal and other dependency routes remain unchanged. This uses
+[non-exclusive repository filtering](https://docs.gradle.org/current/userguide/filtering_repository_content.html),
+not a new mirror or a dependency downgrade. The corrected build still requires
+successful CI. No SDK or dependency version is changed.
 
 ## Native compile and signing checkpoint
 
@@ -130,9 +137,16 @@ and must not be represented as server-confirmed.
 
 The exported-app browser suite compares navigation, content, controls, input
 values, geometry and renderer identity across disconnect/reconnect on mobile
-and desktop viewports. A separate authorized lead editor test verifies the
-same input elements and submit action remain mounted. These are required
-regressions, not evidence of complete production parity until CI passes.
+and desktop viewports. The extended fixture coverage includes project and
+customer directories, finance, payments, WhatsApp, the module and operations
+catalogs, RCC, cutlist, manufacturing settings, documents and settings.
+A separate authorized lead editor test verifies the same input elements and
+submit action remain mounted. The native emulator gate also toggles actual
+connectivity on a recovered synthetic lead draft, comparing the app-owned
+accessibility hierarchy and process identity without relaunching. These are
+required regressions, not evidence of complete production parity until CI
+passes. Empty fixture registers do not establish functional transaction or
+messaging parity.
 The current production website and legacy Android app are separate from the
 development candidate; their replacement and full module parity are still
 release gates.

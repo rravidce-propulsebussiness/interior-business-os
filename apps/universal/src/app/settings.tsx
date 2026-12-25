@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Platform, Switch, Text, View } from 'react-native';
 import { useWorkspace } from '../data/WorkspaceProvider';
-import { Badge, Button, Card, Notice, Screen, ui } from '../ui/components';
+import { Button, Card, Notice, Screen, ui } from '../ui/components';
 import { colors } from '../ui/tokens';
 import { useUpdates } from '../ui/UpdateProvider';
 
 export default function Settings() {
-  const { store, account, switchAccount, syncEnabled, setSyncEnabled, online } =
+  const { store, account, switchAccount, syncEnabled, setSyncEnabled } =
     useWorkspace();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -56,9 +56,6 @@ export default function Settings() {
             }}
           />
         </View>
-        <Badge tone={online ? 'success' : 'warning'}>
-          {online ? 'Network available' : 'Offline'}
-        </Badge>
         <Text style={ui.muted}>
           {syncEnabled
             ? 'Your preference is saved. This development build has no live server transport, so it will not send records.'

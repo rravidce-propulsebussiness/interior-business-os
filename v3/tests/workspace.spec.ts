@@ -125,7 +125,7 @@ async function workspacePresentation(page: Page) {
       text: region.textContent?.replace(/\s+/g, ' ').trim(),
       controls: [
         ...region.querySelectorAll(
-          'input,textarea,button,[role="button"],[role="link"],a',
+          'input,textarea,button,[role="button"],[role="link"],[role="switch"],[role="checkbox"],a',
         ),
       ].map((node) => ({
         role: node.getAttribute('role') ?? node.tagName,
@@ -133,6 +133,10 @@ async function workspacePresentation(page: Page) {
         value: 'value' in node ? String(node.value) : null,
         disabled:
           node.getAttribute('aria-disabled') ?? node.hasAttribute('disabled'),
+        checked:
+          node.getAttribute('aria-checked') ??
+          ('checked' in node ? node.checked : null),
+        selected: node.getAttribute('aria-selected'),
         dimensions: dimensions(node),
       })),
     }));
@@ -217,6 +221,87 @@ test('the exported workspace keeps its UI, navigation and draft values across co
         await expect(page.getByRole('textbox', { name: /^Name/ })).toHaveValue(
           'Connection parity draft',
         );
+      }
+    }
+  }
+});
+
+test('remaining local module screens preserve their presentation across disconnect and reconnect', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(240_000);
+  await page.goto('/');
+  await offlineReady(page);
+  const connectivity = page.getByTestId('workspace-connectivity');
+  const content = page.getByTestId('workspace-content');
+  const screens: { path: string; text?: string; button?: string }[] = [
+    { path: '/modules/projects', button: 'Open Villa interior test' },
+    { path: '/modules/customers', button: 'Open Sample customer A' },
+    { path: '/modules/finance', text: 'No local records' },
+    { path: '/modules/payments', text: 'No local records' },
+    { path: '/modules/whatsapp', text: 'No local records' },
+    { path: '/modules', text: 'Business modules' },
+    { path: '/operations', text: 'Site operations' },
+    { path: '/rcc', text: 'Draft saved on this device' },
+    {
+      path: '/cutlist',
+      text: 'Local manufacturing draft',
+      button: 'Add unit and generate panels',
+    },
+    { path: '/manufacturing', text: 'Saved locally' },
+    {
+      path: '/documents',
+      text: 'No saved documents',
+      button: 'Choose files',
+    },
+    { path: '/settings', text: 'Synchronization' },
+  ];
+  for (const size of [
+    { width: 390, height: 844 },
+    { width: 1280, height: 900 },
+  ]) {
+    await page.setViewportSize(size);
+    for (const screen of screens) {
+      await context.setOffline(false);
+      await page.goto(screen.path);
+      await expect(connectivity).toHaveText('Online');
+      if (screen.text)
+        await expect(
+          content.getByText(screen.text, { exact: true }).first(),
+        ).toBeVisible();
+      if (screen.button)
+        await expect(
+          content.getByRole('button', { name: screen.button, exact: true }),
+        ).toBeEnabled();
+      if (screen.path === '/settings')
+        await expect(
+          content.getByRole('switch', {
+            name: 'Automatically sync when connected',
+          }),
+        ).toBeEnabled();
+      await page.evaluate(() => {
+        const node = document.querySelector(
+          '[data-testid="workspace-content"]',
+        );
+        if (!node) throw new Error('Workspace content unavailable');
+        node.setAttribute('data-connectivity-probe', 'same-renderer');
+      });
+      const before = await workspacePresentation(page);
+      const url = page.url();
+      for (const connected of [false, true]) {
+        await context.setOffline(!connected);
+        await expect(connectivity).toHaveText(connected ? 'Online' : 'Offline');
+        await expect(content).toHaveAttribute(
+          'data-connectivity-probe',
+          'same-renderer',
+        );
+        expect(page.url()).toBe(url);
+        await expect
+          .poll(() => workspacePresentation(page), {
+            message: 'Connection changed the local presentation at ' + screen.path,
+          })
+          .toEqual(before);
       }
     }
   }

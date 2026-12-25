@@ -55,6 +55,28 @@ def matches(xml, labels, editable=False):
     return list(dict.fromkeys(result))
 
 
+def visible_presentation(xml):
+    """Compare app-owned accessibility geometry and controls, not the OS chrome."""
+    rows = []
+    indicators = []
+    for node in ET.fromstring(xml).iter('node'):
+        if node.get('package') != PACKAGE:
+            continue
+        resource = node.get('resource-id', '')
+        description = node.get('content-desc', '')
+        if (resource.rsplit('/', 1)[-1] == 'workspace-connectivity' or
+                description in ('Network available', 'Offline · saved on device')):
+            indicators.append(node)
+            continue
+        rows.append(tuple(node.get(key, '') for key in (
+            'class', 'resource-id', 'text', 'content-desc', 'bounds',
+            'enabled', 'clickable', 'checkable', 'checked', 'selected', 'scrollable',
+        )))
+    if not indicators or not rows:
+        raise RuntimeError('Preview accessibility presentation is incomplete')
+    return rows
+
+
 class Emulator:
     def __init__(self):
         self.serial = os.environ.get('ANDROID_SERIAL', 'emulator-5554')
@@ -140,6 +162,15 @@ class Emulator:
             raise RuntimeError('Native preview did not launch: ' + started[-4000:])
         self.wait('Offline · saved on device')
 
+
+    def online(self):
+        self.adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable')
+        self.adb('shell', 'svc', 'wifi', 'enable')
+        self.adb('shell', 'svc', 'data', 'enable')
+        if self.adb('shell', 'settings', 'get', 'global', 'airplane_mode_on').strip() != '0':
+            raise RuntimeError('Airplane mode did not deactivate')
+        self.wait('Network available', 'Online')
+
     def offline(self):
         self.adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable')
         self.adb('shell', 'svc', 'wifi', 'disable')
@@ -168,6 +199,32 @@ def verify_boq(device, create):
     device.scroll_to(BOQ_COUNT)
     device.scroll_to(BOQ_FLOORS)
     device.scroll_to('Local draft', down=False)
+
+
+def verify_connection_parity(device):
+    # Start from a recovered lead form while disconnected. Do not relaunch,
+    # recreate the form or simulate a successful backend synchronization.
+    device.route('/modules/leads', 'Leads')
+    device.tap('Open ' + DRAFT, DRAFT)
+    device.wait(DRAFT, editable=True)
+    device.wait('Saved locally · not submitted')
+    before = visible_presentation(device.xml())
+    process = device.adb('shell', 'pidof', PACKAGE).strip()
+    if not process:
+        raise RuntimeError('Preview process is not running')
+    for connected in (True, False):
+        if connected:
+            device.online()
+        else:
+            device.offline()
+            device.wait('Offline · saved on device', 'Offline')
+        device.wait(DRAFT, editable=True)
+        device.wait('Saved locally · not submitted')
+        if device.adb('shell', 'pidof', PACKAGE).strip() != process:
+            raise RuntimeError('Connection change restarted the preview process')
+        after = visible_presentation(device.xml())
+        if after != before:
+            raise RuntimeError('Connection change altered the native lead presentation')
 
 
 def run(directory, source, output):
@@ -207,6 +264,7 @@ def run(directory, source, output):
     device.wait('Saved locally · not submitted')
     verify_quotation(device, create=False)
     verify_boq(device, create=False)
+    verify_connection_parity(device)
     output.mkdir(parents=True, exist_ok=True)
     (output / 'offline-smoke.json').write_text(json.dumps({
         'sourceCommit': source, 'apkSha256': digest, 'package': PACKAGE,
@@ -214,6 +272,8 @@ def run(directory, source, output):
         'localDraftSaved': True, 'processRestartDraftRecovered': True,
         'quotationCalculatedOffline': True, 'quotationRecoveredOffline': True,
         'boqCalculatedOffline': True, 'boqRecoveredOffline': True,
+        'connectionTransitionPresentationMatched': True,
+        'connectionTransitionSameProcess': True,
         'syntheticDataOnly': True, 'physicalDeviceVerified': False,
         'liveSynchronizationVerified': False, 'productionReleaseAccepted': False,
     }, indent=2) + '\n')
