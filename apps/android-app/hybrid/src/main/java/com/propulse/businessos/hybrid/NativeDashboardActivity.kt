@@ -33,6 +33,7 @@ class NativeDashboardActivity : ComponentActivity() {
     private data class Snapshot(
         val owner: String, val key: String, val version: String, val route: String,
         val issued: Long, val expires: Long, val props: JSONObject, val pending: JSONObject?,
+        val projectEdit: JSONObject?,
     )
 
     private val invalidated: (String?) -> Unit = { module ->
@@ -78,8 +79,8 @@ class NativeDashboardActivity : ComponentActivity() {
             BackHandler { back() }
             val view = snapshot
             key(view?.owner, view?.key, view?.route, view?.version) {
-                BusinessScreen(status, view?.route, view?.props, view?.pending, saving,
-                    ::back, ::navigate, ::saveLead)
+                BusinessScreen(status, view?.route, view?.props, view?.pending, view?.projectEdit, saving,
+                    ::back, ::navigate, ::saveRecord)
             }
         }
     }
@@ -172,10 +173,22 @@ class NativeDashboardActivity : ComponentActivity() {
                 }
                 if (ChatFiles.scope(app) != owner || QuotationRuntime.key(app) != key) return@runCatching null
                 val leadId = LeadWorkspaces.id(module)
-                val pending = if (leadId != null && props.optJSONObject("permissions")?.opt("manage") == true)
-                    Edits.read(app).optJSONObject("$owner:leads:$leadId") else null
+                val projectId = ProjectWorkspaces.id(module)
+                val projectEdit = if (projectId == null) null else if (previous != null && previous.props === props)
+                    previous.projectEdit else {
+                    val menu = app.getSharedPreferences("mobile_identity", Context.MODE_PRIVATE).getString("menu", null)
+                    val versionCode = props.optJSONObject("data")?.optJSONObject("projectRaw")?.optInt("version") ?: 0
+                    if (menu.isNullOrBlank() || versionCode <= 0) null
+                    else ProjectEdit.read(app, owner, menu, projectId, versionCode)
+                }
+                val pending = when {
+                    leadId != null && props.optJSONObject("permissions")?.opt("manage") == true ->
+                        Edits.read(app).optJSONObject("$owner:leads:$leadId")
+                    projectEdit != null -> Edits.read(app).optJSONObject("$owner:projects:$projectId")
+                    else -> null
+                }
                 if (ChatFiles.scope(app) != owner || QuotationRuntime.key(app) != key) return@runCatching null
-                Snapshot(owner, key, version, requested, issued, expires, props, pending)
+                Snapshot(owner, key, version, requested, issued, expires, props, pending, projectEdit)
             }.getOrNull()
             handler.post {
                 if (!active || ticket != epoch || isFinishing || isDestroyed) return@post
@@ -190,22 +203,25 @@ class NativeDashboardActivity : ComponentActivity() {
         }
     }
 
-    private fun saveLead(inputs: Map<String, String>) {
+    private fun saveRecord(inputs: Map<String, String>) {
         if (saving || inputs["name"].isNullOrBlank()) return
         val value = snapshot ?: return
-        val lead = value.props.optJSONObject("lead") ?: return
-        if (!active || !permitted(value) || value.pending != null ||
-            value.props.optJSONObject("permissions")?.opt("manage") != true) return
-        val record = lead.optString("id")
-        val revision = lead.optInt("version", 0)
-        if (revision <= 0 || NativeDashboardPolicy.module(route) != LeadWorkspaces.PREFIX + record) return
+        if (!active || !permitted(value) || value.pending != null) return
+        if (businessPage(route, value.props, value.pending, value.projectEdit)?.editable != true) return
+        val project = value.projectEdit
+        val recordData = project ?: value.props.optJSONObject("lead") ?: return
+        val original = project?.optJSONObject("fields") ?: recordData
+        val record = recordData.optString("id")
+        val revision = recordData.optInt("version", 0)
+        val kind = if (project == null) "leads" else "projects"
+        val labels = if (project == null) leadFields else projectFields
         val patch = JSONObject()
         for ((field, text) in inputs) {
-            if (field !in leadFields || text.length > 10000) return
-            if (text != lead.label(field)) patch.put(field, text)
+            if (field !in labels || text.length > 10000) return
+            if (text != original.label(field)) patch.put(field, text)
         }
         if (patch.length() == 0) return
-        val request = JSONObject().put("id", java.util.UUID.randomUUID().toString()).put("kind", "leads")
+        val request = JSONObject().put("id", java.util.UUID.randomUUID().toString()).put("kind", kind)
             .put("record", record).put("version", revision).put("patch", patch)
         saving = true
         val app = applicationContext
@@ -221,7 +237,7 @@ class NativeDashboardActivity : ComponentActivity() {
                 val message = when {
                     result.optBoolean("queued") -> "Saved on phone · sync pending"
                     result.optString("reason") == "pending" -> "An earlier edit is still pending."
-                    result.optString("reason") == "stale" -> "Lead changed. Sync before editing."
+                    result.optString("reason") == "stale" -> "Record changed. Sync before editing."
                     else -> "Edit not saved. Check access and storage."
                 }
                 Toast.makeText(this, message, Toast.LENGTH_LONG).show()

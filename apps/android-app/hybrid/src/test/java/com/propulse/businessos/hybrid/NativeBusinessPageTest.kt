@@ -50,6 +50,19 @@ class NativeBusinessPageTest {
         assertEquals(listOf("/dashboard/projects"), page.entries.mapNotNull { it.link })
     }
 
+    @Test fun projectRequiresMatchingDescriptorAndPermission() {
+        val route = "/dashboard/projects/$id"
+        val data = JSONObject("""{"id":"$id","data":{"project":{"id":"$id","name":"Sample"},
+            "permissions":{"manage":true},"projectRaw":{"id":"$id","version":2}}}""")
+        val grant = JSONObject("""{"kind":"projects","id":"$id","version":2,"fields":{"name":"Sample"}}""")
+        assertFalse(requireNotNull(businessPage(route, data, null)).editable)
+        assertTrue(requireNotNull(businessPage(route, data, null, grant)).editable)
+        assertFalse(requireNotNull(businessPage(route, data, JSONObject(), grant)).editable)
+        assertFalse(requireNotNull(businessPage(route, data, null, grant.put("version", 1))).editable)
+        data.getJSONObject("data").getJSONObject("permissions").put("manage", false)
+        assertFalse(requireNotNull(businessPage(route, data, null, grant.put("version", 2))).editable)
+    }
+
     @Test fun registersPreserveScopeAcrossPages() {
         val route = "/dashboard/operations/project_tasks?project=$id"
         val data = JSONObject("""{"entity":"project_tasks","project":"$id","result":{"page":1,"total":26,

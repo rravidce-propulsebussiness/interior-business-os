@@ -7,7 +7,7 @@ Signed-in local-first debug builds open Compose from the launcher. The Native
 button reopens it after sign-in. Release navigation is unchanged. This ports
 the scoped reader and lead queue from the native dashboard work into #748.
 
-Compose renders the dashboard, CRM search and history, lead edits, project
+Compose renders the dashboard, CRM search and history, lead and project edits, project
 and quotation lists and summaries, invoice and expense registers, employees,
 BOQ and interior lists, saved report names, quotation packages, marketplace and order lists. Operations
 includes project selection, paged registers and record summaries. Navigation
@@ -15,7 +15,7 @@ checks the route
 against both the renderer and the existing encrypted module reader. Unsupported
 links cannot open web content inside this flow. Back exits to the launcher.
 
-Editing outside lead details, complete project and quotation workflows,
+Editing outside lead and project details, complete project and quotation workflows,
 operation commands, settings, messaging integration, sign-in, parity and device
 validation remain open. No production migration or signing is claimed.
 Five JVM route and expiry tests passed locally against the Kotlin policy.

@@ -24,12 +24,12 @@ private val paper = Color(0xFFF8F4F1)
 private val ink = Color(0xFF2C1E1E)
 
 @Composable
-internal fun BusinessScreen(status: String, route: String?, props: JSONObject?, pending: JSONObject?,
+internal fun BusinessScreen(status: String, route: String?, props: JSONObject?, pending: JSONObject?, projectEdit: JSONObject?,
     saving: Boolean, back: () -> Unit, navigate: (String) -> Unit, save: (Map<String, String>) -> Unit) {
-    val page = remember(route, props, pending?.toString()) {
-        if (route == null || props == null) null else businessPage(route, props, pending)
+    val page = remember(route, props, pending?.toString(), projectEdit) {
+        if (route == null || props == null) null else businessPage(route, props, pending, projectEdit)
     }
-    var editing by remember { mutableStateOf(false) }
+    var editing by remember(page?.editable) { mutableStateOf(false) }
     val directory = route?.let { it in NativeDashboardPolicy.directories || NativeDashboardPolicy.module(it) == "quotations" } == true
     val leads = route != null && NativeDashboardPolicy.module(route) == "leads" &&
         props?.optBoolean("directoryComplete") == true
@@ -70,7 +70,7 @@ internal fun BusinessScreen(status: String, route: String?, props: JSONObject?, 
                     }
                 }
                 if (page?.editable == true) item {
-                    Button(onClick = { editing = true }, enabled = !saving) { Text("Edit lead") }
+                    Button(onClick = { editing = true }, enabled = !saving) { Text(if (projectEdit == null) "Edit lead" else "Edit project") }
                 }
                 if (page != null && rows.isEmpty()) item {
                     Text(if (query.isBlank()) "No saved records in this view" else "No matching records")
@@ -102,20 +102,22 @@ internal fun BusinessScreen(status: String, route: String?, props: JSONObject?, 
             }
         }
         if (editing && page?.editable == true && props != null) {
-            LeadEditor(props.getJSONObject("lead"), saving, { editing = false }, save)
+            val source = projectEdit?.getJSONObject("fields") ?: props.getJSONObject("lead")
+            RecordEditor(source, projectEdit != null, saving, { editing = false }, save)
         }
     }
 }
 
 @Composable
-private fun LeadEditor(lead: JSONObject, saving: Boolean, close: () -> Unit, save: (Map<String, String>) -> Unit) {
-    val original = remember { leadFields.keys.associateWith { lead.label(it) } }
+private fun RecordEditor(source: JSONObject, project: Boolean, saving: Boolean, close: () -> Unit, save: (Map<String, String>) -> Unit) {
+    val labels = if (project) projectFields else leadFields
+    val original = remember { labels.keys.associateWith { source.label(it) } }
     var inputs by remember { mutableStateOf(original) }
     val valid = inputs.getValue("name").isNotBlank()
-    AlertDialog(onDismissRequest = { if (!saving) close() }, title = { Text("Edit lead") },
+    AlertDialog(onDismissRequest = { if (!saving) close() }, title = { Text(if (project) "Edit project" else "Edit lead") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                leadFields.forEach { (field, title) ->
+                labels.forEach { (field, title) ->
                     OutlinedTextField(value = inputs.getValue(field),
                         onValueChange = { inputs = inputs + (field to it.take(10000)) },
                         label = { Text(title) }, enabled = !saving, singleLine = field != "notes",

@@ -5,6 +5,9 @@ import org.json.JSONObject
 internal val leadFields = linkedMapOf("name" to "Name", "phone" to "Phone",
     "location" to "Location", "notes" to "Requirement summary")
 
+internal val projectFields = linkedMapOf("name" to "Name", "site_address" to "Site address",
+    "city" to "City", "region" to "State or region", "notes" to "Notes")
+
 internal fun JSONObject.label(field: String): String = when (val value = opt(field)) {
     is String, is Number -> value.toString()
     else -> ""
@@ -23,7 +26,7 @@ internal data class Entry(val title: String, val text: String = "", val link: St
 
 internal data class BusinessPage(val title: String, val entries: List<Entry>, val editable: Boolean = false)
 
-internal fun businessPage(route: String, data: JSONObject, pending: JSONObject?): BusinessPage? {
+internal fun businessPage(route: String, data: JSONObject, pending: JSONObject?, projectEdit: JSONObject? = null): BusinessPage? {
     val module = NativeDashboardPolicy.module(route) ?: return null
     val entries = mutableListOf<Entry>()
     var editable = false
@@ -141,6 +144,19 @@ internal fun businessPage(route: String, data: JSONObject, pending: JSONObject?)
             if (module != "project-workspaces:" + project.label("id") || data.label("id") != project.label("id")) return null
             fields(project, mapOf("code" to "Project code", "client" to "Client", "status" to "Status",
                 "address" to "Address", "industry" to "Industry", "projectType" to "Type"))
+            val record = data.getJSONObject("data")
+            val raw = record.optJSONObject("projectRaw")
+            if (record.optJSONObject("permissions")?.opt("manage") == true && projectEdit != null &&
+                raw != null && raw.label("id") == project.label("id") &&
+                projectEdit.label("id") == project.label("id") && projectEdit.label("kind") == "projects" &&
+                projectEdit.optInt("version") > 0 && projectEdit.optInt("version") == raw.optInt("version") &&
+                projectEdit.optJSONObject("fields") != null) {
+                editable = pending == null
+                if (pending != null) {
+                    section(if (pending.has("error")) "Saved edit needs review" else "Saved on phone · sync pending")
+                    pending.optJSONObject("body")?.optJSONObject("fields")?.let { fields(it, projectFields) }
+                }
+            }
             project.label("name")
         }
         module == "quotations" -> {
