@@ -1,4 +1,5 @@
 import type { Command, Entry } from './outbox';
+import type { LeadSummary } from './lead-directory';
 
 export const fixtureCommand: Command = {
   scope: {
@@ -13,4 +14,5 @@ export const fixtureCommand: Command = {
 export interface FixtureStore {
   read(): Promise<Entry | null>;
   enqueue(): Promise<Entry>;
+  listLeads(): Promise<LeadSummary[]>;
 }

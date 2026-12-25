@@ -6,6 +6,7 @@ import { colors, desktopBreakpoint } from './tokens';
 
 const destinations = [
   { href: '/', label: 'Overview' },
+  { href: '/leads', label: 'Leads' },
   { href: '/fixture', label: 'Local storage test' },
 ] as const;
 

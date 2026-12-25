@@ -3,7 +3,13 @@ import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
 import type { FixtureStore } from './fixture';
 import { fixtureCommand } from './fixture';
+import { leadFixtureScope, readFixtureLeads, seedFixtureLeads } from './lead-fixture';
+import { createSerialExecutor } from './local-resource';
+import type { RecordTransaction } from './record-store';
+import { createRecordStore } from './record-store';
 import { createSqliteOutbox } from './sqlite-outbox';
+
+type Value = string | number | null;
 
 async function open(): Promise<FixtureStore> {
   const db = await SQLite.openDatabaseAsync('v3-development-fixture.sqlite');
@@ -23,20 +29,50 @@ async function open(): Promise<FixtureStore> {
     }
     if (!/^[0-9a-f]{64}$/.test(key)) throw new Error('Invalid database key');
     await db.execAsync("PRAGMA key = '" + key + "'");
-    // Read before schema writes so the wrong key fails closed.
     await db.getFirstAsync('SELECT count(*) FROM sqlite_master');
+
+    // Keep the keyed connection private. Expo exclusive transactions create
+    // another connection, which must not be assumed to inherit a SQLCipher key.
+    const serialize = createSerialExecutor();
+    const tx: RecordTransaction = {
+      async run(sql: string, ...params: Value[]) {
+        await db.runAsync(sql, ...params);
+      },
+      get: <T,>(sql: string, ...params: Value[]) =>
+        db.getFirstAsync<T>(sql, ...params),
+      all: <T,>(sql: string, ...params: Value[]) =>
+        db.getAllAsync<T>(sql, ...params),
+    };
+    const records = createRecordStore({
+      ...tx,
+      async transaction<T>(work: (transaction: RecordTransaction) => Promise<T>) {
+        await db.execAsync('BEGIN IMMEDIATE');
+        try {
+          const value = await work(tx);
+          await db.execAsync('COMMIT');
+          return value;
+        } catch (error) {
+          try { await db.execAsync('ROLLBACK'); } catch { /* Preserve original error. */ }
+          throw error;
+        }
+      },
+    }, leadFixtureScope);
     const outbox = createSqliteOutbox(
       {
         exec: (sql) => db.execAsync(sql),
-        get: <T,>(sql: string, ...params: (string | number | null)[]) =>
-          db.getFirstAsync<T>(sql, ...params),
+        get: tx.get,
       },
       fixtureCommand.scope,
     );
     await outbox.initialize();
+    await records.initialize();
     return {
-      read: () => outbox.get(fixtureCommand.id),
-      enqueue: () => outbox.enqueue(fixtureCommand),
+      read: () => serialize(() => outbox.get(fixtureCommand.id)),
+      enqueue: () => serialize(() => outbox.enqueue(fixtureCommand)),
+      listLeads: () => serialize(async () => {
+        await seedFixtureLeads(records);
+        return readFixtureLeads(records);
+      }),
     };
   } catch (error) {
     await db.closeAsync();

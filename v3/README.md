@@ -25,6 +25,12 @@ Production remains unchanged. The V3 source is the only replacement candidate.
   exact body coverage, deletions, rollback, generation rotation and paging;
   six additional SQLite tests passed. JSON projections are not final normalized
   module schemas. Verified server snapshot/record retrieval remains required.
+- [x] Session-grant and feed-coordinator source; see the separate tests and
+  PowerSync decision record. Cryptographic verification remains pending.
+- [x] Leads projection validation and synthetic record persistence (seven tests).
+- [x] Shared Leads directory screen, local search and lifecycle filters, cached
+  resource across navigation, and serialized native database operations.
+  Three additional local-resource tests passed; UI build/device checks pending.
 - [ ] Resolve and commit reproducible pnpm lockfile; verify SDK dependencies,
   typecheck, web/Android/iOS bundles and real native development builds.
 - [ ] Move the validated application into apps/universal and root pnpm workspace.
@@ -44,8 +50,9 @@ Production remains unchanged. The V3 source is the only replacement candidate.
 
 The app is intentionally isolated outside the root pnpm workspace until its
 lockfile is resolved and verified. Development package IDs cannot upgrade
-production applications. The fixture adapter only stores a fixed synthetic
-record and never connects to Supabase or any server. Browser fixture storage
+production applications. The fixture adapter only stores synthetic records and never connects to Supabase
+or any server. Browser IndexedDB v2 preserves the original outbox and adds a
+synthetic lead directory. Browser fixture storage
 is not approved for real tenant data. Native startup requires SQLCipher and
 does not fall back to plaintext, but actual encryption and wrong-key recovery
 must still be tested on built Android and iOS binaries.
@@ -80,3 +87,5 @@ Worker tests use simulated transport with actual SQLite. They do not prove
 server receipt authenticity or live integration. Scope retirement must close or
 serialize outstanding database operations before another owner is activated.
 No automatic background scheduler is enabled yet.
+The local resource singleton is for synthetic development only; real records
+require session-owned resources with expiry and revocation invalidation.

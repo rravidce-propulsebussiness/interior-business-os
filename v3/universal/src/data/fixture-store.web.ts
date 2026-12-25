@@ -2,19 +2,32 @@ import type { Entry } from './outbox';
 import { newEntry, sameOriginal } from './outbox';
 import type { FixtureStore } from './fixture';
 import { fixtureCommand } from './fixture';
+import { decodeLeadDirectory } from './lead-directory';
+import type { LeadSummary } from './lead-directory';
+import { fixtureLeadRows, leadFixtureScope } from './lead-fixture';
 
 // Synthetic records only. Real tenant data must not enter this unencrypted store.
 function open(): Promise<FixtureStore> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('business-os-v3-development-fixture', 1);
+    const request = indexedDB.open('business-os-v3-development-fixture', 2);
+    let abandoned = false;
     request.onupgradeneeded = () => {
-      request.result.createObjectStore('outbox', { keyPath: 'id' });
+      if (!request.result.objectStoreNames.contains('outbox')) {
+        request.result.createObjectStore('outbox', { keyPath: 'id' });
+      }
+      if (!request.result.objectStoreNames.contains('lead-directory')) {
+        request.result.createObjectStore('lead-directory');
+      }
     };
     request.onerror = () => reject(new Error('Cannot open fixture database'));
-    request.onblocked = () => reject(new Error('Fixture database upgrade blocked'));
+    request.onblocked = () => {
+      abandoned = true;
+      reject(new Error('Fixture database upgrade blocked'));
+    };
     request.onsuccess = () => {
       const db = request.result;
-      db.onversionchange = () => db.close();
+      if (abandoned) { db.close(); return; }
+      db.onversionchange = () => { db.close(); opened = undefined; };
       function readOrEnqueue(write: true): Promise<Entry>;
       function readOrEnqueue(write: false): Promise<Entry | null>;
       function readOrEnqueue(write: boolean): Promise<Entry | null> {
@@ -40,7 +53,34 @@ function open(): Promise<FixtureStore> {
           };
         });
       }
-      resolve({ read: () => readOrEnqueue(false), enqueue: () => readOrEnqueue(true) });
+      function listLeads(): Promise<LeadSummary[]> {
+        return new Promise((done, fail) => {
+          const tx = db.transaction('lead-directory', 'readwrite');
+          const store = tx.objectStore('lead-directory');
+          const request = store.get('synthetic-v1');
+          let rows: LeadSummary[] = [];
+          tx.oncomplete = () => done(rows);
+          tx.onabort = () => fail(new Error('Lead directory transaction aborted'));
+          tx.onerror = () => fail(new Error('Lead directory transaction failed'));
+          request.onsuccess = () => {
+            try {
+              if (request.result === undefined) {
+                rows = fixtureLeadRows();
+                store.add({
+                  mobileScope: leadFixtureScope.userId + ':' + leadFixtureScope.organizationId,
+                  version: 'a'.repeat(64),
+                  options: { module: 'leads', props: { directoryComplete: true, count: rows.length, rows } },
+                }, 'synthetic-v1');
+              } else {
+                rows = decodeLeadDirectory(request.result, leadFixtureScope).rows;
+              }
+            } catch {
+              tx.abort();
+            }
+          };
+        });
+      }
+      resolve({ read: () => readOrEnqueue(false), enqueue: () => readOrEnqueue(true), listLeads });
     };
   });
 }

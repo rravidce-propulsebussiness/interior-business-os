@@ -6,9 +6,9 @@ export default function Overview() {
     <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.title}>Universal workspace development</Text>
       <Text style={styles.body}>
-        The storage test uses the same React Native screen on web and mobile.
-        Authentication and business modules are not enabled. No production
-        records are available in this build.
+        The Leads directory and storage test use shared React Native screens on web and mobile.
+        Only synthetic records are enabled. Production authentication, business actions
+        and server delivery are not available in this build.
       </Text>
     </View>
   );
