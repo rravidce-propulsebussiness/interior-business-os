@@ -346,20 +346,31 @@ test('Sync is off on connected Wi-Fi until enabled and can be paused again', asy
   const messages = [],
     requests = [];
   let button;
+  const buttons = new Map();
+  const positions = new Map();
+  function insert(el, position) {
+    buttons.set(el.id, el);
+    positions.set(el.id, position);
+    if (el.id === 'business-phone-settings') button = el;
+  }
   const document = {
     visibilityState: 'visible',
     querySelector: () => ({
-      prepend: (el) => {
-        button = el;
-      },
+      prepend: (el) => insert(el, 'top'),
+      append: (el) => insert(el, 'bottom'),
     }),
-    getElementById: () => button,
-    createElement: () => ({
-      style: {},
-      remove: () => {
-        button = null;
-      },
-    }),
+    getElementById: (id) => buttons.get(id),
+    createElement: () => {
+      const el = {
+        style: {},
+        remove: () => {
+          buttons.delete(el.id);
+          positions.delete(el.id);
+          if (button === el) button = null;
+        },
+      };
+      return el;
+    },
     addEventListener() {},
   };
   const window = {
@@ -387,6 +398,17 @@ test('Sync is off on connected Wi-Fi until enabled and can be paused again', asy
   assert.equal(window.businessPhoneOffline(), true);
   window.__businessSync(false, true);
   assert.equal(button.textContent, 'Sync · Off');
+  assert.equal(positions.get('business-phone-settings'), 'bottom');
+  window.__businessUpdate('1.0.36', '', false);
+  assert.equal(buttons.has('business-app-updates'), false);
+  window.__businessUpdate('1.0.36', '1.0.37', false);
+  assert.equal(
+    buttons.get('business-app-updates').textContent,
+    'Update available · 1.0.37',
+  );
+  assert.equal(positions.get('business-app-updates'), 'bottom');
+  window.__businessUpdate('1.0.37', '', false);
+  assert.equal(buttons.has('business-app-updates'), false);
   button.onclick();
   assert.deepEqual(messages, ['status', 'open']);
   await assert.rejects(
@@ -403,7 +425,10 @@ test('Sync is off on connected Wi-Fi until enabled and can be paused again', asy
   window.__businessSync(false, false);
   assert.equal(window.businessPhoneOffline(), true);
   location.pathname = '/dashboard/quotations/example/preview';
+  window.__businessUpdate('1.0.36', '1.0.37', false);
   window.__businessSync(false, false);
+  assert.equal(buttons.has('business-app-updates'), false);
+  assert.equal(positions.get('business-phone-settings'), 'top');
   button.onclick();
   assert.equal(messages.at(-1), 'print');
 });
