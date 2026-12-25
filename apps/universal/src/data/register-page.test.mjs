@@ -137,7 +137,7 @@ test('read-only authority pages confirmed records without reading or shadowing i
   assert.ok(page.rows.every((entry) => entry.kind === 'record'));
 });
 
-test('later logical pages advance ID keysets without restarting source offsets', async () => {
+test('read-only pagination delegates one logical offset to the authorized store', async () => {
   const source = fixture(
     [],
     Array.from({ length: 1000 }, (_, i) => row(i)),
@@ -152,15 +152,12 @@ test('later logical pages advance ID keysets without restarting source offsets',
     Array.from({ length: 25 }, (_, i) => String(500 + i)),
   );
   const reads = source.calls.filter((call) => call[0] === 'records');
-  assert.equal(reads.length, 11);
-  assert.deepEqual(
-    reads.map((call) => call[2].after),
-    [
-      undefined,
-      ...Array.from({ length: 10 }, (_, i) => String((i + 1) * 50 - 1)),
-    ],
-  );
-  assert.ok(reads.every((call) => call[2].offset === undefined));
+  assert.equal(reads.length, 1);
+  assert.deepEqual(reads[0][2], {
+    search: undefined,
+    offset: 500,
+    limit: 26,
+  });
 });
 
 test('a source that ignores continuation fails instead of repeatedly scanning forever', async () => {
@@ -172,8 +169,34 @@ test('a source that ignores continuation fails instead of repeatedly scanning fo
   await assert.rejects(
     readRegisterPage(source, 'leads', {
       offset: 500,
-      includeDrafts: false,
     }),
     /progression/,
+  );
+});
+
+test('read-only pages reject duplicate or oversized responses', async () => {
+  const source = fixture([], []);
+  for (const records of [
+    [row(1), row(1)],
+    Array.from({ length: 27 }, (_, i) => row(i)),
+  ]) {
+    source.list = async () => records;
+    await assert.rejects(
+      readRegisterPage(source, 'leads', { includeDrafts: false }),
+      /Invalid confirmed page/,
+    );
+  }
+});
+
+test('read-only page cannot publish after authority is retired during its read', async () => {
+  const source = fixture([], []);
+  let active = true;
+  source.list = async () => {
+    active = false;
+    return [row(1)];
+  };
+  await assert.rejects(
+    readRegisterPage(source, 'leads', { includeDrafts: false }, () => active),
+    /retired/,
   );
 });

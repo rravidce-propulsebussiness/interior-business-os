@@ -1,8 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from './WorkspaceProvider';
 import { readRegisterPage } from './register-page';
+import { createRegisterPageCache } from './register-page-cache';
 import type { RegisterEntry } from './register-page';
-import type { WorkspaceDraft, WorkspaceRecord } from './workspace-types';
+import type {
+  ScopedWorkspaceStore,
+  WorkspaceDraft,
+  WorkspaceRecord,
+} from './workspace-types';
+
+type Page = {
+  rows: RegisterEntry<WorkspaceDraft, WorkspaceRecord>[];
+  hasMore: boolean;
+};
+const pages = createRegisterPageCache<Page>();
+
+function mayReuse(owner: ScopedWorkspaceStore, module: string): boolean {
+  // Verified editable records can depend on shorter-lived record-level draft
+  // grants. Always read those afresh instead of reusing presentation rows.
+  return (
+    owner.mode === 'fixture' ||
+    (owner.can('record:read', module) && !owner.can('draft:read', module))
+  );
+}
 
 export function useRegisterPage(
   module: string,
@@ -14,6 +34,7 @@ export function useRegisterPage(
     () => ({ store, module, search, offset }),
     [store, module, search, offset],
   );
+  const cacheKey = JSON.stringify([module, search, offset]);
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
   const [snapshot, setSnapshot] = useState<{
@@ -26,6 +47,7 @@ export function useRegisterPage(
   } | null>(null);
   useEffect(() => {
     let active = true;
+    let cacheableRead = false;
     const owner = query.store;
     const current = () =>
       active &&
@@ -36,6 +58,8 @@ export function useRegisterPage(
       void Promise.resolve()
         .then(() => {
           if (!current()) throw new Error('Register scope retired');
+          const includeDrafts = owner.can('draft:read', query.module);
+          cacheableRead = owner.mode === 'fixture' || !includeDrafts;
           return readRegisterPage<WorkspaceDraft, WorkspaceRecord>(
             owner,
             query.module,
@@ -43,17 +67,25 @@ export function useRegisterPage(
               search: query.search,
               offset: query.offset,
               limit: 25,
-              includeDrafts: owner.can('draft:read', query.module),
+              includeDrafts,
             },
             current,
           );
         })
         .then((page) => {
+          if (
+            cacheableRead &&
+            current() &&
+            mayReuse(owner, query.module) &&
+            current()
+          )
+            pages.remember(owner, generation, cacheKey, page);
           if (current())
             setSnapshot({ query, generation, attempt, ...page, error: null });
         })
         .catch(() => {
-          if (current())
+          if (current()) {
+            pages.forget(owner, generation, cacheKey);
             setSnapshot({
               query,
               generation,
@@ -62,12 +94,13 @@ export function useRegisterPage(
               hasMore: false,
               error: 'Local records could not be read.',
             });
+          }
         });
     }
     return () => {
       active = false;
     };
-  }, [query, generation, attempt, switching, isCurrentScope]);
+  }, [query, generation, attempt, switching, isCurrentScope, cacheKey]);
   const visible =
     !switching &&
     store !== null &&
@@ -78,6 +111,21 @@ export function useRegisterPage(
       (snapshot.generation === generation &&
         snapshot.attempt === attempt &&
         isCurrentScope(store, undefined, generation)));
+  // Same-generation cache is used only while the normal local read is pending.
+  // An explicit retry, changed generation, account switch or denied authority
+  // never displays a cached protected page. A failed revalidation replaces it.
+  const cached =
+    !visible &&
+    attempt === 0 &&
+    !switching &&
+    store !== null &&
+    store.isActive() &&
+    isCurrentScope(store, undefined, generation) &&
+    mayReuse(store, module) &&
+    isCurrentScope(store, undefined, generation)
+      ? pages.peek(store, generation, cacheKey)
+      : undefined;
+  if (cached) return { ...cached, error: null, loading: false, retry };
   return {
     rows: visible ? snapshot.rows : [],
     hasMore: visible && snapshot.hasMore,
