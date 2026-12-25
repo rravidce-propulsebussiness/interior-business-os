@@ -639,7 +639,11 @@ export class LeadCreateWorkspace {
               return { retryAt: Date.now() + 1000 };
             const entry = await this.commands.get(original.id);
             slot.editor.assertCurrent();
-            if (!entry || !sameOriginal(entry, original) || entry.state !== 'queued')
+            if (
+              !entry ||
+              !sameOriginal(entry, original) ||
+              entry.state !== 'queued'
+            )
               return 'done';
             if (entry.nextAttemptAt > this.dependencies.now())
               return { retryAt: entry.nextAttemptAt };
