@@ -22,8 +22,18 @@ class NativeDirectoryPolicyTest {
         listOf("/dashboard?tab=finance", "/dashboard/crm/leads?view=board",
             "/dashboard/crm/leads?activity=visits", "/dashboard/crm/leads?q=a&q=b",
             "/dashboard/crm/leads/$lead?manage=true", "/dashboard/crm/leads/not-a-uuid",
-            "/dashboard/crm/leads/$lead#history", "/dashboard/quotations")
+            "/dashboard/crm/leads/$lead#history", "/dashboard/quotations?edit=true")
             .forEach { assertNull(it, NativeDirectoryPolicy.module(it)) }
+    }
+    @Test fun quotationDirectoryOnly() {
+        val base = "/dashboard/quotations"
+        listOf(base, "$base?page=200", "$base?q=Q%2010&status=shared&page=2").forEach {
+            assertEquals("quotations", NativeDirectoryPolicy.module(it))
+        }
+        listOf("?q=x&q=y", "?status=draft", "?page=0", "?page=201", "?page=-1",
+            "?page=2&page=3", "/new", "/packages", "?share=true").forEach {
+            assertNull(NativeDirectoryPolicy.module(base + it))
+        }
     }
     @Test fun exactExclusiveExpiryAndVersion() {
         assertTrue(NativeDirectoryPolicy.current(1000, 2000, 1999, version))

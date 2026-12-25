@@ -64,6 +64,7 @@ class NativeDirectoryActivity : ComponentActivity() {
         handler.post {
             val current = NativeDirectoryPolicy.module(route)
             if (active && (module == null || module == current ||
+                module == "projects" && current?.startsWith(ProjectWorkspaces.PREFIX) == true ||
                 module == "leads" && current?.startsWith(LeadWorkspaces.PREFIX) == true)) {
                     epoch++
                     reading = false
@@ -131,6 +132,14 @@ class NativeDirectoryActivity : ComponentActivity() {
         }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        intent.getStringExtra("nativeRoute")?.let { initial ->
+            val expected = NativeDirectoryPolicy.module(initial)
+            if (expected == null || ModuleRuntime.module(Uri.parse(initial), true) != expected) {
+                finish()
+                return
+            }
+            openNative(initial)
+        }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { goBack() }
         })
@@ -223,7 +232,10 @@ class NativeDirectoryActivity : ComponentActivity() {
                 if (redraw) when (module) {
                     "dashboard" -> render(result.props)
                     "leads" -> renderLeads(result.props)
-                    else -> renderLead(result.props, result.pending)
+                    "projects" -> showDirectory()
+                    "quotations" -> renderQuotations(result.props)
+                    else -> if (module.startsWith(ProjectWorkspaces.PREFIX)) showProject(result.props)
+                            else renderLead(result.props, result.pending)
                 }
             }
         }
@@ -315,7 +327,9 @@ class NativeDirectoryActivity : ComponentActivity() {
         toolbarTitle.text = when (NativeDirectoryPolicy.module(route)) {
             "dashboard" -> "Business OS"
             "leads" -> "Leads & CRM"
-            else -> "Lead details"
+            "quotations" -> "Quotations"
+            "projects" -> if (route == "/dashboard/customers") "Customers" else "Projects"
+            else -> if (NativeProjects.module(route) != null) "Project overview" else "Lead details"
         }
         clear("Opening saved workspace…")
         scroll.scrollTo(0, 0)
@@ -364,6 +378,90 @@ class NativeDirectoryActivity : ComponentActivity() {
                 if (query.isNotBlank()) builder.appendQueryParameter("q", query)
                 navigate(builder.build().toString())
             }.show()
+    }
+
+    private fun renderQuotations(props: JSONObject) {
+        val selection = props.optJSONObject("selection")
+            ?: return clear("Sync quotations and retry.")
+        val page = selection.optInt("page")
+        val total = selection.optInt("total", -1)
+        val shared = selection.optString("viewStatus") == "shared"
+        val records = rows(props, "records")
+        if (page !in 1..200 || total !in 0..5000 ||
+            records.size != minOf(25, (total - (page - 1) * 25).coerceAtLeast(0))) {
+            return clear("Sync quotations and retry.")
+        }
+        body.removeAllViews()
+        val list = box(body)
+        heading(list, if (shared) "Shared quotations ($total)" else "Quotations ($total)")
+        val query = selection.optString("query")
+        val input = EditText(this).apply {
+            setSingleLine(true)
+            hint = "Quotation number"
+            setText(query)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(100))
+        }
+        list.addView(input)
+        fun select(term: String, onlyShared: Boolean, number: Int) {
+            val uri = Uri.parse("/dashboard/quotations").buildUpon()
+            if (term.isNotBlank()) uri.appendQueryParameter("q", term.trim())
+            if (onlyShared) uri.appendQueryParameter("status", "shared")
+            if (number > 1) uri.appendQueryParameter("page", number.toString())
+            val target = uri.build()
+            if (QuotationDirectory.accepts(target)) navigate(target.toString())
+            else input.error = "Enter a valid quotation number"
+        }
+        button(list, "Search") { select(input.text.toString(), shared, 1) }
+        button(list, if (shared) "Show all" else "Shared only") { select(query, !shared, 1) }
+        if (records.isEmpty()) list.addView(label("No matching saved quotations.", 14f, muted))
+        records.forEach { record ->
+            val state = when {
+                !record.optBoolean("hasIssued") -> "Draft"
+                props.optBoolean("sharingAvailable") && record.optBoolean("issuedShared") -> "Shared"
+                else -> "Issued"
+            }
+            row(list, record.optString("quotationNumber"), state)
+        }
+        if (page > 1) button(list, "Previous") { select(query, shared, page - 1) }
+        if (page * 25 < total) button(list, "Next") { select(query, shared, page + 1) }
+        button(list, "Open existing quotation editor") { openExisting(route) }
+    }
+
+    private fun showDirectory(term: String = "", offset: Int = 0) {
+        val value = snapshot ?: return
+        if (!active || !permitted(value)) return clear("Reopen the saved workspace.")
+        val page = NativeProjects.page(route, value.props, term, offset)
+            ?: return clear("Sync this directory before opening it.")
+        body.removeAllViews()
+        val list = box(body)
+        heading(list, page.title)
+        val input = EditText(this).apply {
+            hint = "Search saved records"
+            setSingleLine(true)
+            setText(term)
+        }
+        list.addView(input)
+        fun current() = active && snapshot?.version == value.version && permitted(value)
+        button(list, "Search") {
+            if (current()) showDirectory(input.text.toString())
+        }
+        if (term.isNotBlank()) button(list, "Clear search") { if (current()) showDirectory() }
+        for (item in page.items) row(list, item.title, item.description, item.target)
+        if (page.items.isEmpty()) list.addView(label("No matching saved records.", 14f, muted))
+        if (offset > 0) button(list, "Previous") { if (current()) showDirectory(term, offset - 25) }
+        if (page.more) button(list, "Next") { if (current()) showDirectory(term, offset + 25) }
+        scroll.scrollTo(0, 0)
+    }
+
+    private fun showProject(props: JSONObject) {
+        val fields = NativeProjects.overview(route, props)
+            ?: return clear("Project unavailable. Sync and retry.")
+        body.removeAllViews()
+        val details = box(body)
+        heading(details, fields.first().second)
+        fields.drop(1).forEach { (name, value) -> row(details, name, value) }
+        button(details, "All projects") { navigate("/dashboard/projects") }
+        button(details, "More actions in existing workspace") { openExisting(route) }
     }
 
     private fun renderLeads(props: JSONObject) {

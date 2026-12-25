@@ -24,11 +24,21 @@ internal object NativeDirectoryPolicy {
      * validates parameter values and record access. */
     fun module(value: String): String? {
         val uri = URI(destination(value) ?: return null)
+        NativeProjects.module(value)?.let { return it }
         val query = uri.rawQuery?.split('&').orEmpty()
         val keys = query.map { it.substringBefore('=') }
         if (keys.distinct().size != keys.size || query.any { !it.contains('=') }) return null
         return when {
             uri.rawPath == "/dashboard" && query.isEmpty() -> "dashboard"
+            uri.rawPath == "/dashboard/quotations" && keys.all { it in setOf("q", "page", "status") } &&
+                query.all {
+                    when (it.substringBefore('=')) {
+                        "page" -> it.substringAfter('=').matches(Regex("[0-9]{1,3}")) &&
+                            it.substringAfter('=').toInt() in 1..200
+                        "status" -> it == "status=shared" || it == "status="
+                        else -> true // QuotationDirectory also validates the decoded search term.
+                    }
+                } -> "quotations"
             uri.rawPath == leads && keys.all { it in listKeys } &&
                 query.none { it.startsWith("view=") && it != "view=list" } -> "leads"
             detail.matches(uri.rawPath.orEmpty()) && keys.all { it == "page" } ->

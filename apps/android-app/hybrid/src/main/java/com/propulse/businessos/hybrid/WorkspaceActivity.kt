@@ -65,6 +65,12 @@ class WorkspaceActivity : ComponentActivity() {
         list.addView(box,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(9) })
     }
     private fun full(path:String) {
+        if (NativeDirectoryActivity.available(this) && QuotationRuntime.key(this) != null &&
+            ChatFiles.scope(this).isNotEmpty() && NativeDirectoryPolicy.module(path) != null &&
+            NativeDashboardPolicy.module(path) == null) {
+            startActivity(Intent(this, NativeDirectoryActivity::class.java).putExtra("nativeRoute", path))
+            return
+        }
         if (NativeDashboardActivity.available(this) && QuotationRuntime.key(this) != null &&
             ChatFiles.scope(this).isNotEmpty() && NativeDashboardPolicy.module(path) != null) {
             startActivity(Intent(this, NativeDashboardActivity::class.java).putExtra("nativePath", path))
