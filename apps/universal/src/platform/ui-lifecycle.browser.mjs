@@ -20,6 +20,7 @@ before(async () => {
         key,
         mode: 'fixture',
         can() { return true; },
+        isActive() { return fixture.currentStore === this; },
         lists: [],
         navigation: deferred(),
         list(module,options) { const pending = deferred(); this.lists.push({module,options,...pending});return pending.promise; },
@@ -194,6 +195,9 @@ async function openFixture(t, mode) {
       : route.abort(),
   );
   const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, []));
   await page.goto(`${origin}/?mode=${mode}`);
   await page.waitForFunction(
     () =>
@@ -326,21 +330,50 @@ test('late native restoration cannot navigate a replacement scope or override a 
   ]);
 });
 
+async function resolveInitialDirectory(page, owner, name, count) {
+  // Resolve each independent reference read and the serialized count pages.
+  for (const query of [
+    { module: 'projects', limit: 26 },
+    { module: 'leads', limit: 200 },
+    { module: 'projects', limit: 200 },
+    { module: 'customers', limit: 200 },
+  ]) {
+    await page.waitForFunction(
+      ({ owner, query }) =>
+        window.fixture.stores[owner].lists.some(
+          (call) =>
+            call.module === query.module && call.options.limit === query.limit,
+        ),
+      { owner, query },
+    );
+    await page.evaluate(
+      ({ owner, query, name, count }) => {
+        const call = window.fixture.stores[owner].lists.find(
+          (call) =>
+            call.module === query.module && call.options.limit === query.limit,
+        );
+        call.resolve(
+          Array.from({ length: count }, (_, index) => ({
+            id: String(index).padStart(4, '0'),
+            data: { name: name + index },
+          })),
+        );
+      },
+      { owner, query, name, count },
+    );
+  }
+}
+
 test('dashboard counts and reference choices disappear in the first replacement-scope commit', async (t) => {
   const page = await openFixture(t, 'directory');
-  await page.waitForFunction(() => window.fixture.stores.A.lists.length === 4);
-  await page.evaluate(() => {
-    for (const call of window.fixture.stores.A.lists)
-      call.resolve(
-        Array.from({ length: 7 }, (_, index) => ({
-          id: String(index),
-          data: { name: 'Private A project ' + index },
-        })),
-      );
-  });
+  await resolveInitialDirectory(page, 'A', 'Private A project ', 7);
   await page.getByRole('button', { name: 'Private A project 0' }).waitFor();
+  await page.waitForFunction(() => {
+    const text = document.getElementById('root').textContent;
+    return text.includes('device7') && text.includes('projects7');
+  });
   await page.evaluate(() => window.fixture.setStore('B'));
-  await page.waitForFunction(() => window.fixture.stores.B.lists.length === 4);
+  await resolveInitialDirectory(page, 'B', 'Other project ', 2);
   const commits = await page.evaluate(() =>
     window.fixture.commits.filter((commit) => commit.store === 'B'),
   );
@@ -362,16 +395,7 @@ test('dashboard counts and reference choices disappear in the first replacement-
 
 test('reference choices use bounded local pages and discard results from an older search', async (t) => {
   const page = await openFixture(t, 'directory');
-  await page.waitForFunction(() => window.fixture.stores.A.lists.length === 4);
-  await page.evaluate(() => {
-    for (const call of window.fixture.stores.A.lists)
-      call.resolve(
-        Array.from({ length: 26 }, (_, index) => ({
-          id: String(index),
-          data: { name: 'Project ' + index },
-        })),
-      );
-  });
+  await resolveInitialDirectory(page, 'A', 'Project ', 26);
   await page.getByRole('button', { name: 'Project 24', exact: true }).waitFor();
   assert.equal(
     await page.getByRole('button', { name: 'Project 25', exact: true }).count(),
@@ -409,7 +433,7 @@ test('reference choices use bounded local pages and discard results from an olde
     0,
   );
   await page.evaluate(() => window.fixture.setStore('B'));
-  await page.waitForFunction(() => window.fixture.stores.B.lists.length === 4);
+  await resolveInitialDirectory(page, 'B', 'Other project ', 2);
   assert.equal(
     await page
       .getByRole('textbox', { name: 'Search project records' })
