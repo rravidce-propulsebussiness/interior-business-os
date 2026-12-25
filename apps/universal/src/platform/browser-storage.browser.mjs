@@ -50,6 +50,10 @@ const files = new Map([
     new URL('../data/workspace-projection.ts', import.meta.url),
   ],
   [
+    'data/workspace-draft-completion.ts',
+    new URL('../data/workspace-draft-completion.ts', import.meta.url),
+  ],
+  [
     'platform/attachment-vault.web.ts',
     new URL('./attachment-vault.web.ts', import.meta.url),
   ],

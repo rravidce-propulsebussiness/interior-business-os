@@ -22,6 +22,7 @@ before(async () => {
         can() { return true; },
         isActive() { return fixture.currentStore === this; },
         lists: [],
+        get references() { return this.lists.filter(call=>Object.hasOwn(call.options??{},'search')); },
         navigation: deferred(),
         list(module,options) { const pending = deferred(); this.lists.push({module,options,...pending});return pending.promise; },
         async listDrafts() { return []; },
@@ -206,6 +207,39 @@ async function openFixture(t, mode) {
   return page;
 }
 
+async function resolveDashboardCounts(page, owner, count) {
+  // Count scans may run sequentially. Resolve their public query shape, rather
+  // than assuming they were dispatched alongside the independent reference UI.
+  for (const moduleKey of ['leads', 'projects', 'customers']) {
+    await page.waitForFunction(
+      ({ owner, moduleKey }) =>
+        window.fixture.stores[owner].lists.some(
+          (call) =>
+            call.module === moduleKey &&
+            call.options?.limit === 200 &&
+            !Object.hasOwn(call.options ?? {}, 'search'),
+        ),
+      { owner, moduleKey },
+    );
+    await page.evaluate(
+      ({ owner, moduleKey, count }) => {
+        const call = window.fixture.stores[owner].lists.find(
+          (call) =>
+            call.module === moduleKey &&
+            call.options?.limit === 200 &&
+            !Object.hasOwn(call.options ?? {}, 'search'),
+        );
+        call.resolve(
+          Array.from({ length: count }, (_, index) => ({
+            id: String(index).padStart(4, '0'),
+          })),
+        );
+      },
+      { owner, moduleKey, count },
+    );
+  }
+}
+
 const orgA = {
   id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   name: 'Private company A',
@@ -331,37 +365,23 @@ test('late native restoration cannot navigate a replacement scope or override a 
 });
 
 async function resolveInitialDirectory(page, owner, name, count) {
-  // Resolve each independent reference read and the serialized count pages.
-  for (const query of [
-    { module: 'projects', limit: 26 },
-    { module: 'leads', limit: 200 },
-    { module: 'projects', limit: 200 },
-    { module: 'customers', limit: 200 },
-  ]) {
-    await page.waitForFunction(
-      ({ owner, query }) =>
-        window.fixture.stores[owner].lists.some(
-          (call) =>
-            call.module === query.module && call.options.limit === query.limit,
-        ),
-      { owner, query },
-    );
-    await page.evaluate(
-      ({ owner, query, name, count }) => {
-        const call = window.fixture.stores[owner].lists.find(
-          (call) =>
-            call.module === query.module && call.options.limit === query.limit,
-        );
-        call.resolve(
-          Array.from({ length: count }, (_, index) => ({
-            id: String(index).padStart(4, '0'),
-            data: { name: name + index },
-          })),
-        );
-      },
-      { owner, query, name, count },
-    );
-  }
+  // The reference response is independent of the sequential count scan.
+  await page.waitForFunction(
+    (owner) => window.fixture.stores[owner].references.length === 1,
+    owner,
+  );
+  await page.evaluate(
+    ({ owner, name, count }) => {
+      window.fixture.stores[owner].references[0].resolve(
+        Array.from({ length: count }, (_, index) => ({
+          id: String(index).padStart(4, '0'),
+          data: { name: name + index },
+        })),
+      );
+    },
+    { owner, name, count },
+  );
+  await resolveDashboardCounts(page, owner, count);
 }
 
 test('dashboard counts and reference choices disappear in the first replacement-scope commit', async (t) => {
@@ -373,7 +393,9 @@ test('dashboard counts and reference choices disappear in the first replacement-
     return text.includes('device7') && text.includes('projects7');
   });
   await page.evaluate(() => window.fixture.setStore('B'));
-  await resolveInitialDirectory(page, 'B', 'Other project ', 2);
+  await page.waitForFunction(
+    () => window.fixture.stores.B.references.length === 1,
+  );
   const commits = await page.evaluate(() =>
     window.fixture.commits.filter((commit) => commit.store === 'B'),
   );
@@ -391,6 +413,26 @@ test('dashboard counts and reference choices disappear in the first replacement-
     await page.getByRole('button', { name: 'Private A project 0' }).count(),
     0,
   );
+  await resolveInitialDirectory(page, 'B', 'Other project ', 2);
+  await page
+    .getByRole('button', { name: 'Other project 0', exact: true })
+    .waitFor();
+  await page.waitForFunction(() => {
+    const text = document.getElementById('root').textContent;
+    return text.includes('device2') && text.includes('projects2');
+  });
+  assert.ok(
+    await page.evaluate(() =>
+      window.fixture.commits
+        .filter((commit) => commit.store === 'B')
+        .every(
+          (commit) =>
+            !commit.text.includes('Private A project') &&
+            !commit.text.includes('device7') &&
+            !commit.text.includes('projects7'),
+        ),
+    ),
+  );
 });
 
 test('reference choices use bounded local pages and discard results from an older search', async (t) => {
@@ -402,24 +444,28 @@ test('reference choices use bounded local pages and discard results from an olde
     0,
   );
   await page.getByRole('button', { name: 'Next project choices' }).click();
-  await page.waitForFunction(() => window.fixture.stores.A.lists.length === 5);
+  await page.waitForFunction(
+    () => window.fixture.stores.A.references.length === 2,
+  );
   assert.deepEqual(
-    await page.evaluate(() => window.fixture.stores.A.lists[4].options),
+    await page.evaluate(() => window.fixture.stores.A.references[1].options),
     { search: '', offset: 25, limit: 26 },
   );
   await page
     .getByRole('textbox', { name: 'Search project records' })
     .fill('Needle');
-  await page.waitForFunction(() => window.fixture.stores.A.lists.length === 6);
+  await page.waitForFunction(
+    () => window.fixture.stores.A.references.length === 3,
+  );
   assert.deepEqual(
-    await page.evaluate(() => window.fixture.stores.A.lists[5].options),
+    await page.evaluate(() => window.fixture.stores.A.references[2].options),
     { search: 'Needle', offset: 0, limit: 26 },
   );
   await page.evaluate(() => {
-    window.fixture.stores.A.lists[5].resolve([
+    window.fixture.stores.A.references[2].resolve([
       { id: 'match', data: { name: 'Needle project' } },
     ]);
-    window.fixture.stores.A.lists[4].resolve([
+    window.fixture.stores.A.references[1].resolve([
       { id: 'stale', data: { name: 'Older page result' } },
     ]);
   });
@@ -433,13 +479,25 @@ test('reference choices use bounded local pages and discard results from an olde
     0,
   );
   await page.evaluate(() => window.fixture.setStore('B'));
-  await resolveInitialDirectory(page, 'B', 'Other project ', 2);
+  await page.waitForFunction(
+    () => window.fixture.stores.B.references.length === 1,
+  );
   assert.equal(
     await page
       .getByRole('textbox', { name: 'Search project records' })
       .inputValue(),
     '',
   );
+  assert.equal(
+    await page
+      .getByRole('button', { name: 'Needle project', exact: true })
+      .count(),
+    0,
+  );
+  await resolveInitialDirectory(page, 'B', 'Other project ', 2);
+  await page
+    .getByRole('button', { name: 'Other project 0', exact: true })
+    .waitFor();
   assert.equal(
     await page
       .getByRole('button', { name: 'Needle project', exact: true })

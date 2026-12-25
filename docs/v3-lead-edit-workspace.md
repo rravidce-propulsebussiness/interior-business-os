@@ -123,6 +123,46 @@ retire access. Durable receipts remain stored even when a late public result
 must be suppressed. Confirmed record refresh uses the existing V2 feed; the
 editor does not write a guessed confirmed projection.
 
+## Starting another edit after confirmation
+
+New command envelopes use version 2. At first enqueue, the command may retain
+the exact saved draft revision only when its four raw fields and complete
+read/edit origin match the immutable original. The command insert and the
+saved-row image assertion share one persistence transaction. A concurrent
+change rejects that linked enqueue; it cannot silently link a different draft.
+Existing version-1 commands and version-2 commands with a null draft link stay
+recoverable, but do not acquire a completion link after the fact.
+
+A matching canonical server receipt confirms the command. In the same local
+transaction, the exact linked draft may advance from revision n to a small
+encrypted completion marker at n+1. That optional cleanup requires the complete
+saved-row image, captured authority and input-attempt identity to remain
+unchanged. A newer save, pending input or failed input prevents cleanup while
+the valid receipt remains durable. No receipt is inferred from matching field
+values, the latest server version or an absent response.
+
+The marker retains only its submission ID and submitted revision; the exact
+original and canonical receipt remain in the encrypted command row. Ordinary
+save and delete operations cannot revive or erase a completed draft, including
+an older editor that rereads the newer revision. Ordinary deleted-draft
+tombstones retain their existing behavior.
+
+An explicit Refresh Editing Access requests a fresh command grant. Before
+command discovery or generic baseline seeding, the coordinator asks the shared
+command store to begin a draft after confirmation. This private operation
+checks the marker against the retained version-2 confirmed original and
+receipt, requires the same read fingerprint, enrollment generation and branch,
+and requires the fresh baseline version to equal the receipt's committed
+version. It then seeds only the fresh admission's four baseline fields, at
+revision n+2, with mandatory full-image assertions on both retained rows.
+It returns no old command body or old draft values to the new editor.
+
+SQLite and IndexedDB implement these assertions in their existing commit
+transactions. There is no schema reset, revision reset, second queue or new
+synchronization engine. A changed enrollment, changed read authority, later
+server edit, malformed marker, legacy command or newer local input remains
+preserved for separate recovery instead of being automatically rebased.
+
 ## Executable evidence
 
 The production paths are composed in actual SQLite tests with the real read
@@ -146,6 +186,12 @@ Relevant suites:
   explicit discard and failed-memory isolation.
 - `data/sync-worker-return.test.mjs`: final owner checks and denied transitions
   without altering a durable receipt or inventing a retry.
+- `data/workspace-draft-completion.test.mjs` and the corresponding Chromium
+  completion suite: full-image transaction assertions, terminal markers,
+  optional cleanup races and pending/failed-input preservation.
+- `platform/verified-lead-workflow.browser.mjs`: rendered consecutive edits
+  and receipt confirmation before a fresh edit, using actual encrypted storage
+  and the production coordinator with a synthetic HTTP service.
 
 Current run counts, source identity and observed native results are recorded
 separately in `v3/acceptance-evidence.json`. Counts from overlapping focused and
@@ -162,7 +208,8 @@ seconds, and retires on lifecycle/session changes. It is not a long-lived
 offline authorization lease and cannot be reopened from a saved proof. A draft
 from a changed enrollment or target remains preserved and inaccessible; this
 stage adds no cross-origin recovery or automatic rebase. Further edits after a
-committed base changes require a separately proven completion/recovery policy.
+commit are supported only by the exact linked completion policy above. Broader
+recovery across changed authority or later server versions remains unfinished.
 
 This lane covers four fields of an existing lead. New leads, other lead fields,
 other command families, full domain-normalized storage, attachment delivery,

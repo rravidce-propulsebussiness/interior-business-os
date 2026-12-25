@@ -1,7 +1,7 @@
 {
   "version": 1,
   "checkpointDate": "2026-12-25",
-  "scope": "Universal read-v2, scoped lead-edit contract/admission and register keyset source checkpoint, extending published b9123f92. Each check applies only to its stated source/run; production, all-module, hosted and physical-device acceptance remain false.",
+  "scope": "Universal shared lead editing, exact receipt-linked draft completion and strict app/test TypeScript boundary, extending the published b08c7045 development checkpoint. Each check applies only to its stated source/run; production, all-module, hosted and physical-device acceptance remain false.",
   "productionReleaseAccepted": false,
   "allModuleParityAccepted": false,
   "hostedStagingAccepted": false,
@@ -733,7 +733,9 @@
         "final-universal-client-inspection-typescript-20261225.log",
         "final-universal-client-inspection-lint-20261225.log"
       ],
-      "scope": "Full universal strict TypeScript after the inspection-owner fix; focused production/test lint."
+      "scope": "Historical root-compiler local check after the inspection-owner fix; focused production/test lint. This check used root TypeScript5.9.3, not the app/CI compiler.",
+      "typescriptVersion": "5.9.3",
+      "limitation": "The later clean90bfa CI run with app TypeScript6.0.3 found Node fixture typing errors. The b08c7045 split strict projects and its exact compiler validation supersede this as the type boundary proof."
     },
     {
       "id": "lead-editor-three-platform-exports",
@@ -743,6 +745,129 @@
       "evidenceFile": "lead-editor-expo-exports-final.log",
       "scope": "All three JavaScript/Hermes exports include the completed shared editor and final inspection-owner fence. A later concurrent register-presentation expansion was separately merged and verified by the254-case Node suite.",
       "limitation": "JavaScript exports are not native compilation. Fresh CI for the complete published merged head is still required."
+    },
+    {
+      "id": "universal-runtime-and-test-type-boundary",
+      "status": "passed",
+      "sourceCommit": "b08c7045e0775eedb30afc9b57e69c01e1044c44",
+      "typescriptVersion": "6.0.3",
+      "projects": [
+        "apps/universal/tsconfig.json",
+        "apps/universal/tsconfig.tests.json"
+      ],
+      "strict": true,
+      "exitCodes": [0, 0],
+      "evidenceFile": "universal-type-boundary-pinned-result.json",
+      "scope": "Isolated source901f008d plus the three exactly published configuration files; runtime excludes test roots and test project explicitly includes Node/React types. Same existing typecheck script runs both projects.",
+      "ciRun": 51795350601,
+      "ciScopedDataJob": "passed",
+      "limitation": "Native and full-root checks are separate gates."
+    },
+    {
+      "id": "android-3319-standalone-artifact",
+      "status": "passed",
+      "sourceCommit": "3319bce36c26c28870c5613635f4772b2956ea0d",
+      "runId": 51793157652,
+      "jobId": 160119428919,
+      "artifactId": 17851324336,
+      "artifactSha256": "10960c1c4f2573e7b7606fdf6defd53e709bbfea2ef8ac5bc6c935623fa86d40",
+      "apkSha256": "f0cf0503c96f7dd8453bf5e6043d23aaf27047fc54dbec6ed11a3b3efcad2b27",
+      "apkBytes": 69636347,
+      "package": "in.sghomes.businessos.v3development",
+      "productionRelease": false,
+      "evidenceFile": "android-3319-verified/independent-verification.json",
+      "scope": "CI build and verifier passed; independently checked official apksigner/aapt outputs, isolated non-debuggable package, exact single development signer, two ABIs and4078364-byte embedded bundle.",
+      "limitation": "This source predates the lead-editor90bfa checkpoint and completion work. Artifact acceptance is separate from emulator, native-encryption, physical-device and production acceptance."
+    },
+    {
+      "id": "lead-completion-accepted-client",
+      "status": "passed",
+      "sourceBase": "39d1d95ec",
+      "authDomainTestsPassed": 441,
+      "authDomainFilesPassed": 26,
+      "coordinatorTestsIncluded": 32,
+      "sqliteCommandStoreTestsPassed": 40,
+      "typescriptVersion": "6.0.3",
+      "runtimeTypeScriptExitCode": 0,
+      "testTypeScriptExitCode": 0,
+      "sourceFilesVerified": 271,
+      "sourceDriftObserved": false,
+      "evidenceFile": "lead-completion-accepted-client-validation.json",
+      "scope": "Final command/authority/HTTP/SQLite composition after terminal markers, input barriers, explicit-discard drain and derived-baseline retry fix. Includes overlapping focused cases; counts are not additive.",
+      "limitation": "Synthetic issuer/HTTP and local SQLite. No hosted issuer or compiled SQLCipher/device acceptance."
+    },
+    {
+      "id": "lead-completion-final-foundation",
+      "status": "passed",
+      "testsPassed": 284,
+      "testsSkipped": 0,
+      "seconds": 5.91356926,
+      "evidenceFile": "lead-completion-final-foundation.log",
+      "scope": "Complete data/platform Node suite after the final private derived-attempt tracker and discard-drain fixes.",
+      "limitation": "Native runtime/encryption acceptance remains separate."
+    },
+    {
+      "id": "lead-completion-three-platform-exports",
+      "status": "passed",
+      "platforms": ["web", "android", "ios"],
+      "exitCode": 0,
+      "seconds": 78.154,
+      "sourceFilesVerified": 287,
+      "sourceDriftDuringExport": false,
+      "evidenceFiles": [
+        "lead-completion-three-platform-exports-result.json",
+        "lead-completion-export-bundle-proof.json"
+      ],
+      "scope": "All exports include the terminal marker and fresh-draft handoff. Production source remained unchanged after export; subsequent edits affected only a browser test harness.",
+      "limitation": "JavaScript/Hermes export does not establish native compilation or emulator acceptance."
+    },
+    {
+      "id": "android-3319-first-emulator",
+      "status": "failed_before_application_ui",
+      "sourceCommit": "3319bce36c26c28870c5613635f4772b2956ea0d",
+      "runId": 51793157652,
+      "jobId": 160126629161,
+      "diagnosticArtifactId": 17852262148,
+      "diagnosticArtifactSha256": "205bfa2a285c86f50e9e30e3855bb241f65966b65923ad4a4f2df96868f5266c",
+      "installationPassed": true,
+      "launchCommandExitCode": 1,
+      "nativeEncryptionVerified": false,
+      "scope": "Disposable qemu API35 Google APIs x86_64. Failure UI shows Pixel Launcher ANR. Original wrapper suppressed launch stdout/stderr; this is an observation, not a proven cause.",
+      "followup": "Preserved concurrent explicit-component launcher fix39d1d95ec; bounded diagnostics/root capability observation is separate work."
+    },
+    {
+      "id": "b2ab-foundation-ci",
+      "status": "passed",
+      "sourceCommit": "b2ab3cdfb047885f343b81f7e40c36fc06eb12f1",
+      "runId": 51791087386,
+      "evidenceFile": "github-b2ab-foundation-success.json",
+      "scope": "Exact earlier published foundation workflow completed both jobs successfully, including database verification, existing application build and pnpm check.",
+      "limitation": "Earlier source; later lead-client/config/completion changes have separate evidence."
+    },
+    {
+      "id": "lead-completion-accepted-browser",
+      "status": "passed",
+      "testsPassed": 73,
+      "testsSkipped": 0,
+      "seconds": 56.58256663,
+      "runtime": "Actual Chromium",
+      "sourceFilesVerified": 265,
+      "sourceDriftObserved": false,
+      "evidenceFile": "lead-completion-accepted-browser-result.json",
+      "scope": "All eight platform browser suites after completion, derived-attempt retry and the concurrent dashboard test-fixture correction. Includes eight rendered lead workflows and eight encrypted completion cases.",
+      "limitation": "Real browser/IndexedDB/WebCrypto and shared React code; synthetic HTTP/platform ports. No hosted or native-device acceptance."
+    },
+    {
+      "id": "concurrent-dashboard-fixture-combination",
+      "status": "passed",
+      "integratedCommit": "63b72b8e762fc42d73ac065b3d52fc6a274fb345",
+      "testsPassed": 8,
+      "testsSkipped": 0,
+      "source": "apps/universal/src/platform/ui-lifecycle.browser.mjs",
+      "sha256": "f1d3226d5dd33830299077be1fa420c56c27842a63d1308646c799ab4f52c6b6",
+      "evidenceFile": "dashboard-harness-rebase-evidence.json",
+      "scope": "Combined concurrent pageerror/B-data assertions with non-vacuous A-count, first-B-render, semantic query routing and bounded pagination/stale-search checks. This test-only merge followed the full73-browser pass; all production files remain identical.",
+      "limitation": "The8 focused cases overlap the73 integrated cases and must not be added as distinct tests."
     }
   ],
   "unverifiedCapabilities": [
@@ -758,10 +883,10 @@
     "Complete normalized-domain local storage and all command-family delivery"
   ],
   "publishedCiCheckpoint": {
-    "commit": "3319bce36c26c28870c5613635f4772b2956ea0d",
-    "tree": "c675c4fd56ee02e5ec0589ac7bc25ca819dfa95d",
+    "commit": "b08c7045e0775eedb30afc9b57e69c01e1044c44",
+    "tree": "1e132b0953acc30d9b0c196680774293f94f12c0",
     "productionDeployment": false,
-    "scope": "Latest published native-fix base observed before this shared editor checkpoint. Native run51793157652 data/auth and three exports/browser passed; Android compile and iOS native acceptance pending."
+    "scope": "Strict app/test type boundary published after shared lead editor90bfa and concurrent dashboard/register improvements. Native run51795350601 scoped data job passed; complete native/foundation results remain separately observed. Earlier3319 Android candidate passed independent artifact checks; its iOS job could not acquire a hosted runner and did not compile."
   },
   "databaseEvidenceArtifacts": [
     {

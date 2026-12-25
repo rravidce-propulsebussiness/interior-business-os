@@ -86,7 +86,7 @@ before(async () => {
         import {bootstrapFixture,configuration,ids} from './auth/lead-read-v2-fixture.test-support';
         import {universalLeadEditRequestSchema} from '@business-os/core/universal-lead-edit';
 
-        const f=window.fixture={Context:createContext(null),route:{module:'leads',id:ids.record},calls:[],grants:[],commits:[],generation:0,holds:0,online:true,clock:1000,sequence:0};
+        const f=window.fixture={Context:createContext(null),route:{module:'leads',id:ids.record},calls:[],grants:[],commits:[],generation:0,holds:0,online:true,clock:1000,sequence:0,serverVersion:7,commitMode:'unknown'};
         const base=Date.parse('2026-12-25T12:00:00.000Z');
         const epoch=new SessionEpoch();
         const scope={userId:ids.user,organizationId:ids.organization};
@@ -94,6 +94,7 @@ before(async () => {
         const lifecycle={isForeground:()=>true,subscribe:()=>()=>{}};
         const tokens={scope:epoch,getAccessToken:async()=> 'fixture.access.token'};
         const baseline={name:'  Confirmed lead A  ',phone:'+919999999999',location:'  Pune  ',notes:'Confirmed notes A'};
+        const receipts=new Map();
         f.baseline=baseline;
         f.requestId=()=> '99999999-9999-4999-8999-'+String(++f.sequence).padStart(12,'0');
         const instant=()=>base+f.clock-1000;
@@ -105,7 +106,7 @@ before(async () => {
           value.authority.context.grants.push({permission:'lead.manage',scope:{kind:'organization'}});
           value.authority.observedAt=new Date(instant()).toISOString();
           value.authority.expiresAt=new Date(instant()+900000).toISOString();
-          Object.assign(value.snapshot.records[0],baseline,{organization_id:scope.organizationId,version:7});
+          Object.assign(value.snapshot.records[0],baseline,{organization_id:scope.organizationId,version:f.serverVersion});
           return value;
         }
         function admission(location){
@@ -113,11 +114,11 @@ before(async () => {
           const read=bootstrap().authority;
           return {
             version:1,requestId:location.searchParams.get('requestId'),scope:{...scope},purpose,
-            authority:{issuer:'business-os/universal-lead-edit-admission-v1',scope:{...scope},fingerprint:(purpose==='command'?'d':'e').repeat(64),observedAt:read.observedAt,expiresAt:new Date(instant()+300000).toISOString(),readAuthority:read,
+            authority:{issuer:'business-os/universal-lead-edit-admission-v1',scope:{...scope},fingerprint:(purpose==='command'?'d':'e').repeat(63)+(f.serverVersion%16).toString(16),observedAt:read.observedAt,expiresAt:new Date(instant()+300000).toISOString(),readAuthority:read,
               editEnrollment:{generation:ids.other,reviewedUntil:new Date(base+3600000).toISOString()},
-              target:{leadId:ids.record,branchId:null,currentVersion:7,lifecycle:'open'},
-              capabilities:[{domain:'lead',operation:'lead_edit',scope:{kind:'record',id:ids.record,branchId:null},...(purpose==='command'?{actions:['draft:read','draft:write','command:create'],baseVersion:7,fields:['name','phone','location','notes']}:{actions:['receipt:read']})}]},
-            baseline:purpose==='command'?{leadId:ids.record,baseVersion:7,fields:{...baseline}}:null,
+              target:{leadId:ids.record,branchId:null,currentVersion:f.serverVersion,lifecycle:'open'},
+              capabilities:[{domain:'lead',operation:'lead_edit',scope:{kind:'record',id:ids.record,branchId:null},...(purpose==='command'?{actions:['draft:read','draft:write','command:create'],baseVersion:f.serverVersion,fields:['name','phone','location','notes']}:{actions:['receipt:read']})}]},
+            baseline:purpose==='command'?{leadId:ids.record,baseVersion:f.serverVersion,fields:{...baseline}}:null,
           };
         }
         const pending={};
@@ -135,7 +136,20 @@ before(async () => {
           }else if(action==='admission') response=Response.json(admission(location));
           else if(action==='commit'||action==='receipt'){
             const {original}=universalLeadEditRequestSchema.parse(JSON.parse(String(init.body)));
-            response=Response.json({version:1,outcome:'unknown',original,receipt:null});
+            let retained=receipts.get(original.id);
+            if(retained&&JSON.stringify(retained.original)!==JSON.stringify(original))throw Error('Fixture original changed');
+            if(!retained&&action==='commit'&&f.commitMode!=='unknown'){
+              const body=JSON.parse(original.body);
+              if(body.leadId!==ids.record||body.baseVersion!==f.serverVersion)throw Error('Fixture version conflict');
+              retained={original,receipt:{operation:'lead_edit',submissionId:original.id,leadId:body.leadId,baseVersion:body.baseVersion,committedVersion:body.baseVersion+1}};
+              receipts.set(original.id,retained);
+              Object.assign(baseline,body.fields);
+              if(typeof f.canonicalNotes==='string')baseline.notes=f.canonicalNotes;
+              f.serverVersion++;
+            }
+            response=retained&&!(action==='commit'&&f.commitMode==='lost-after-commit')
+              ?Response.json({version:1,outcome:'confirmed',...retained})
+              :Response.json({version:1,outcome:'unknown',original,receipt:null});
           }else throw Error('Unexpected fixture route');
           if(pending[action]) await pending[action].promise;
           return response;
@@ -479,6 +493,143 @@ test('repeated UI taps retain one original and unknown receipt checks never rese
   assert.equal(JSON.parse(state.calls[0].original.body).fields.notes, raw);
   for (const call of state.calls)
     assert.deepEqual(call.original, state.calls[0].original);
+});
+
+test('a confirmed submission can start a second explicit edit from the fresh server baseline', async (t) => {
+  const page = await fixture(t);
+  const canonical = '  Canonical baseline returned by the fresh admission  ';
+  await page.evaluate((notes) => {
+    window.fixture.commitMode = 'confirmed';
+    window.fixture.canonicalNotes = notes;
+  }, canonical);
+  await edit(page);
+  const first = '  First confirmed raw note 🧱\n  ';
+  await saved(page, first);
+  await submit(page);
+  await page.getByText('Confirmed by the server', { exact: true }).waitFor();
+  const completed = await page.evaluate(async () => {
+    const f = window.fixture;
+    return f.store.getDraftState('leads', f.route.id);
+  });
+  assert.equal(completed.draft, null);
+  assert.ok(completed.revision >= 3);
+  await page
+    .getByRole('button', { name: 'Refresh editing access', exact: true })
+    .click();
+  await page.getByLabel('Notes', { exact: true }).waitFor();
+  await page.waitForFunction(
+    (expected) =>
+      document.querySelector('textarea[aria-label="Notes"]')?.value ===
+      expected,
+    canonical,
+  );
+  const fresh = await page.evaluate(async () => {
+    const f = window.fixture;
+    return f.store.getDraftState('leads', f.route.id);
+  });
+  assert.equal(fresh.revision, completed.revision + 1);
+  assert.equal(fresh.draft.data.notes, canonical);
+  const second = '  Second confirmed raw note\n  ';
+  await page.evaluate(() => {
+    window.fixture.canonicalNotes = null;
+  });
+  await saved(page, second);
+  await submit(page);
+  await page.getByText('Confirmed by the server', { exact: true }).waitFor();
+  const result = await page.evaluate(async () => ({
+    commits: window.fixture.calls
+      .filter((call) => call.action === 'commit')
+      .map((call) => JSON.parse(call.body).original),
+    version: window.fixture.serverVersion,
+    draft: await window.fixture.store.getDraftState(
+      'leads',
+      window.fixture.route.id,
+    ),
+    encryptedCommands: (await window.fixture.rawRows())
+      .filter((row) => row.module === 'workspace-commands')
+      .map((row) => ({
+        id: row.id,
+        plain: row.json,
+        encrypted: row.ciphertext instanceof ArrayBuffer,
+      })),
+  }));
+  assert.equal(result.commits.length, 2);
+  assert.notEqual(result.commits[0].id, result.commits[1].id);
+  assert.deepEqual(
+    result.commits.map((command) => ({
+      baseVersion: JSON.parse(command.body).baseVersion,
+      notes: JSON.parse(command.body).fields.notes,
+    })),
+    [
+      { baseVersion: 7, notes: first },
+      { baseVersion: 8, notes: second },
+    ],
+  );
+  assert.equal(result.version, 9);
+  assert.equal(result.draft.draft, null);
+  assert.ok(result.draft.revision > fresh.revision);
+  assert.equal(result.encryptedCommands.length, 2);
+  for (const command of result.encryptedCommands) {
+    assert.equal(command.plain, undefined);
+    assert.equal(command.encrypted, true);
+  }
+});
+
+test('receipt confirmation unlocks a fresh edit without replaying the uncertain original', async (t) => {
+  const page = await fixture(t);
+  await page.evaluate(() => {
+    window.fixture.commitMode = 'lost-after-commit';
+  });
+  await edit(page);
+  const first = 'Raw note with a lost submission response';
+  await saved(page, first);
+  await submit(page);
+  await page.getByText('Result not yet confirmed', { exact: true }).waitFor();
+  await page
+    .getByRole('button', {
+      name: "Check this submission's result",
+      exact: true,
+    })
+    .click();
+  await page
+    .getByRole('button', { name: 'Check server receipt', exact: true })
+    .click();
+  await page.waitForFunction(
+    () =>
+      window.fixture.holds === 0 &&
+      !document.body.textContent.includes('Result not yet confirmed'),
+  );
+  await page
+    .getByRole('button', { name: 'Refresh editing access', exact: true })
+    .click();
+  await page.getByLabel('Notes', { exact: true }).waitFor();
+  await page.waitForFunction(
+    (expected) =>
+      document.querySelector('textarea[aria-label="Notes"]')?.value ===
+      expected,
+    first,
+  );
+  const result = await page.evaluate(() => ({
+    requests: window.fixture.calls
+      .filter((call) => ['commit', 'receipt'].includes(call.action))
+      .map((call) => ({
+        action: call.action,
+        original: JSON.parse(call.body).original,
+      })),
+    version: window.fixture.serverVersion,
+  }));
+  assert.deepEqual(
+    result.requests.map((request) => request.action),
+    ['commit', 'receipt'],
+  );
+  assert.deepEqual(result.requests[0].original, result.requests[1].original);
+  assert.equal(result.version, 8);
+  assert.equal(
+    await page
+      .getByRole('button', { name: 'Submit lead update', exact: true })
+      .count(),
+    1,
+  );
 });
 
 test('a rendered owner replacement hides old raw input and rejects a late held submission result', async (t) => {

@@ -157,6 +157,45 @@ function policyFor(owner, fingerprint, configuration = {}) {
       onCapture?.(action, envelope, next);
       return guard;
     },
+    captureDraftCompletion(envelope) {
+      assertCurrent();
+      const selected = handle;
+      if (
+        !selected.completion ||
+        envelope.version !== 2 ||
+        !envelope.submittedDraft ||
+        envelope.origin.readFingerprint !== fingerprint ||
+        envelope.origin.enrollmentGeneration !==
+          selected.enrollmentGeneration ||
+        envelope.origin.branchId !== selected.branchId ||
+        !['command', 'recovery'].includes(selected.mode)
+      )
+        return null;
+      return captured(selected);
+    },
+    captureDraftHandoff(envelope) {
+      assertCurrent();
+      const selected = handle;
+      const body = JSON.parse(envelope.entry.body);
+      if (
+        !selected.completion ||
+        selected.mode !== 'command' ||
+        envelope.version !== 2 ||
+        !envelope.submittedDraft ||
+        envelope.entry.state !== 'confirmed' ||
+        envelope.entry.receipt !== receipt(envelope.entry).receipt ||
+        selected.baseVersion !== body.baseVersion + 1
+      )
+        denied();
+      return {
+        origin: {
+          ...originFor(envelope.entry, selected),
+          baseVersion: selected.baseVersion,
+        },
+        fields: { ...(selected.fields ?? body.fields) },
+        assertCurrent: captured(selected),
+      };
+    },
   };
   return {
     policy,
@@ -276,6 +315,42 @@ function commandRead(sql, params) {
     params[4] === moduleKey
   );
 }
+function rawDraft(f, leadId = id(20)) {
+  return f.raw
+    .prepare(
+      "SELECT * FROM v3_workspace_rows WHERE namespace='verified' AND kind='draft' AND module='leads' AND id=?",
+    )
+    .get(leadId);
+}
+function admitDraft(f, original = command()) {
+  const admission = f.grants.policy.admit(original);
+  const origin = admission.origin;
+  return f.workspace.admitLeadDraft({
+    readOptions: f.options,
+    leadId: origin.leadId,
+    branchId: origin.branchId,
+    metadata: {
+      kind: origin.kind,
+      fingerprint: origin.editFingerprint,
+      enrollmentGeneration: origin.enrollmentGeneration,
+      baseVersion: origin.baseVersion,
+    },
+    assertCurrent: admission.assertCurrent,
+    subscribeRetirement: () => () => {},
+  });
+}
+async function saveLinkedDraft(f, original = command()) {
+  const grant = admitDraft(f, original);
+  const body = JSON.parse(original.body);
+  const before = await f.workspace.getDraftState('leads', body.leadId);
+  const saved = await f.workspace.saveDraft(
+    'leads',
+    body.leadId,
+    body.fields,
+    before.revision,
+  );
+  return { grant, saved, fields: body.fields, original };
+}
 
 test('immutable workspace command retains exact raw original and origin across durable reopen', async (t) => {
   const { open } = fixture(t);
@@ -300,8 +375,11 @@ test('immutable workspace command retains exact raw original and origin across d
   assert.deepEqual(Object.keys(retained).sort(), [
     'entry',
     'origin',
+    'submittedDraft',
     'version',
   ]);
+  assert.equal(retained.version, 2);
+  assert.equal(retained.submittedDraft, null);
   assert.deepEqual(retained.origin, first.grants.originFor(command()));
   assert.equal(saved.json.includes('Original'), true);
   // This Node fixture proves SQLite/CAS behavior; native SQLCipher and browser
@@ -318,6 +396,328 @@ test('immutable workspace command retains exact raw original and origin across d
   assert.deepEqual(await reopened.commands.get(queued.id), queued);
   assert.deepEqual(await reopened.commands.enqueue(command()), queued);
   assert.equal(reopened.saved(queued.id).revision, 1);
+});
+
+test('enqueue retains an exact submitted-draft link without changing the raw original', async (t) => {
+  const f = await fixture(t).open({ policy: { completion: true } });
+  const draft = await saveLinkedDraft(f);
+  await f.commands.enqueue(draft.original);
+  const retained = JSON.parse(f.saved(draft.original.id).json);
+  assert.equal(retained.version, 2);
+  assert.deepEqual(retained.submittedDraft, { revision: draft.saved.revision });
+  assert.equal(retained.entry.body, draft.original.body);
+  assert.equal(rawDraft(f).revision, draft.saved.revision);
+});
+
+test('a different raw draft is retained without inventing a submitted-draft link', async (t) => {
+  const f = await fixture(t).open({ policy: { completion: true } });
+  const draft = await saveLinkedDraft(f);
+  const newer = { ...draft.fields, notes: '  Not the submitted raw notes  ' };
+  await f.workspace.saveDraft('leads', id(20), newer, draft.saved.revision);
+  const before = rawDraft(f);
+  await f.commands.enqueue(draft.original);
+  assert.equal(
+    JSON.parse(f.saved(draft.original.id).json).submittedDraft,
+    null,
+  );
+  await f.commands.claim(draft.original.id, 1000);
+  await f.commands.confirm(receipt(draft.original));
+  assert.deepEqual(rawDraft(f), before);
+  assert.equal(f.saved(draft.original.id).status, 'confirmed');
+});
+
+test('link capture asserts the draft image atomically against another owner save before enqueue commit', async (t) => {
+  const { open } = fixture(t);
+  const first = await open({ policy: { completion: true } });
+  const draft = await saveLinkedDraft(first);
+  const second = await open({ policy: { completion: true } });
+  admitDraft(second);
+  const reached = deferred();
+  const release = deferred();
+  t.after(() => release.resolve());
+  let paused = false;
+  first.hooks.afterGet = async (sql, params) => {
+    if (!paused && sql.includes('v3_workspace_rows') && params[4] === 'leads') {
+      paused = true;
+      reached.resolve();
+      await release.promise;
+    }
+  };
+  const pending = first.commands
+    .enqueue(draft.original)
+    .catch((error) => error);
+  await reached.promise;
+  const updated = {
+    ...draft.fields,
+    notes: 'Other editor saved during capture',
+  };
+  await second.workspace.saveDraft(
+    'leads',
+    id(20),
+    updated,
+    draft.saved.revision,
+  );
+  release.resolve();
+  assert.equal((await pending).name, 'WorkspaceDraftConflictError');
+  assert.equal(first.saved(draft.original.id), undefined);
+  assert.deepEqual(JSON.parse(rawDraft(first).json), updated);
+});
+
+test('confirmation completes only the linked draft and terminal marker rejects old-grant reread writes', async (t) => {
+  const f = await fixture(t).open({ policy: { completion: true } });
+  const draft = await saveLinkedDraft(f);
+  await f.commands.enqueue(draft.original);
+  await f.commands.claim(draft.original.id, 1000);
+  const result = await f.commands.confirm(receipt(draft.original));
+  assert.equal(result.state, 'confirmed');
+  const completed = rawDraft(f);
+  assert.equal(completed.deleted, 1);
+  assert.equal(completed.revision, draft.saved.revision + 1);
+  assert.deepEqual(JSON.parse(completed.json), {
+    kind: 'lead-edit-completed-v1',
+    submissionId: draft.original.id,
+    submittedDraftRevision: draft.saved.revision,
+  });
+  const reread = await f.workspace.getDraftState('leads', id(20));
+  assert.equal(reread.draft, null);
+  assert.equal(reread.revision, completed.revision);
+  await assert.rejects(
+    f.workspace.saveDraft('leads', id(20), draft.fields, reread.revision),
+    { name: 'WorkspaceDraftCompletedError' },
+  );
+  await assert.rejects(
+    f.workspace.deleteDraft('leads', id(20), reread.revision),
+    {
+      name: 'WorkspaceDraftCompletedError',
+    },
+  );
+  assert.deepEqual(rawDraft(f), completed);
+  assert.equal(
+    JSON.parse(f.saved(draft.original.id).json).entry.body,
+    draft.original.body,
+  );
+});
+
+for (const kind of ['new-values', 'same-values']) {
+  test(`confirmation preserves a newer draft revision with ${kind}`, async (t) => {
+    const f = await fixture(t).open({ policy: { completion: true } });
+    const draft = await saveLinkedDraft(f);
+    await f.commands.enqueue(draft.original);
+    await f.commands.claim(draft.original.id, 1000);
+    const data =
+      kind === 'same-values'
+        ? draft.fields
+        : { ...draft.fields, notes: '  Raw input accepted after submission  ' };
+    await f.workspace.saveDraft('leads', id(20), data, draft.saved.revision);
+    const before = rawDraft(f);
+    await f.commands.confirm(receipt(draft.original));
+    assert.equal(f.saved(draft.original.id).status, 'confirmed');
+    assert.deepEqual(rawDraft(f), before);
+  });
+}
+
+test('optional completion mismatch during commit preserves the concurrent draft and still records receipt', async (t) => {
+  const { open } = fixture(t);
+  const first = await open({ policy: { completion: true } });
+  const draft = await saveLinkedDraft(first);
+  await first.commands.enqueue(draft.original);
+  await first.commands.claim(draft.original.id, 1000);
+  const second = await open({ policy: { completion: true } });
+  admitDraft(second);
+  const reached = deferred();
+  const release = deferred();
+  t.after(() => release.resolve());
+  let paused = false;
+  first.hooks.afterGet = async (sql, params) => {
+    if (!paused && sql.includes('v3_workspace_rows') && params[4] === 'leads') {
+      paused = true;
+      reached.resolve();
+      await release.promise;
+    }
+  };
+  const pending = first.commands.confirm(receipt(draft.original));
+  await reached.promise;
+  const newer = { ...draft.fields, name: 'New accepted input' };
+  await second.workspace.saveDraft(
+    'leads',
+    id(20),
+    newer,
+    draft.saved.revision,
+  );
+  release.resolve();
+  assert.equal((await pending).state, 'confirmed');
+  assert.deepEqual(JSON.parse(rawDraft(first).json), newer);
+  assert.equal(rawDraft(first).deleted, 0);
+  assert.equal(first.saved(draft.original.id).status, 'confirmed');
+});
+
+test('failed newer editor input skips completion while retaining receipt and its failure barrier', async (t) => {
+  const f = await fixture(t).open({ policy: { completion: true } });
+  const draft = await saveLinkedDraft(f);
+  await f.commands.enqueue(draft.original);
+  await f.commands.claim(draft.original.id, 1000);
+  const editor = f.workspace.createDraftEditor(
+    'leads',
+    id(20),
+    draft.saved.revision,
+  );
+  assert.throws(() => editor.save({ ...draft.fields, name: 12 }), /raw name/);
+  const before = rawDraft(f);
+  assert.equal(
+    (await f.commands.confirm(receipt(draft.original))).state,
+    'confirmed',
+  );
+  assert.deepEqual(rawDraft(f), before);
+  await assert.rejects(f.workspace.flush(), /previous local write failed/);
+  await editor.discard();
+  await f.workspace.flush();
+  // Explicitly recording this already-known exact receipt may finish the
+  // unmodified linked draft. It performs no HTTP or replay operation.
+  await f.commands.confirm(receipt(draft.original));
+  assert.equal(rawDraft(f).deleted, 1);
+});
+
+test('new input during optional SQL write suppresses only completion, never the canonical receipt', async (t) => {
+  const f = await fixture(t).open({ policy: { completion: true } });
+  const draft = await saveLinkedDraft(f);
+  await f.commands.enqueue(draft.original);
+  await f.commands.claim(draft.original.id, 1000);
+  const editor = f.workspace.createDraftEditor(
+    'leads',
+    id(20),
+    draft.saved.revision,
+  );
+  const before = rawDraft(f);
+  let invalidated = false;
+  f.hooks.afterRun = (sql, params) => {
+    if (
+      !invalidated &&
+      sql.includes('INSERT INTO v3_workspace_rows') &&
+      params[4] === 'leads'
+    ) {
+      invalidated = true;
+      assert.throws(
+        () => editor.save({ ...draft.fields, notes: 5 }),
+        /raw name/,
+      );
+    }
+  };
+  assert.equal(
+    (await f.commands.confirm(receipt(draft.original))).state,
+    'confirmed',
+  );
+  assert.equal(invalidated, true);
+  assert.deepEqual(rawDraft(f), before);
+  assert.equal(f.saved(draft.original.id).status, 'confirmed');
+  await assert.rejects(f.workspace.flush(), /previous local write failed/);
+  await editor.discard();
+});
+
+test('fresh exact grant consumes completed tombstone once and preserves the original receipt', async (t) => {
+  const f = await fixture(t).open({ policy: { completion: true } });
+  const draft = await saveLinkedDraft(f);
+  await f.commands.enqueue(draft.original);
+  await f.commands.claim(draft.original.id, 1000);
+  await f.commands.confirm(receipt(draft.original));
+  const retained = JSON.parse(f.saved(draft.original.id).json);
+  const freshFields = { ...draft.fields, notes: 'Fresh canonical baseline' };
+  f.grants.renew({
+    baseVersion: 8,
+    editFingerprint: 'c'.repeat(64),
+    fields: freshFields,
+  });
+  const freshOriginal = {
+    ...command(101),
+    body: JSON.stringify({
+      ...JSON.parse(command(101).body),
+      baseVersion: 8,
+      fields: freshFields,
+    }),
+  };
+  admitDraft(f, freshOriginal);
+  assert.equal(await f.commands.beginDraftAfterConfirmation(id(20)), true);
+  const fresh = await f.workspace.getDraftState('leads', id(20));
+  assert.equal(fresh.revision, draft.saved.revision + 2);
+  assert.deepEqual(fresh.draft.data, freshFields);
+  assert.equal(await f.commands.beginDraftAfterConfirmation(id(20)), false);
+  assert.deepEqual(JSON.parse(f.saved(draft.original.id).json), retained);
+  // An authorized historical confirmation cannot erase the fresh n+2 image.
+  f.grants.renew({ mode: 'recovery' });
+  await f.commands.confirm(receipt(draft.original));
+  assert.equal(rawDraft(f).revision, draft.saved.revision + 2);
+  assert.deepEqual(JSON.parse(rawDraft(f).json), freshFields);
+});
+
+for (const changed of ['generation', 'branch', 'base']) {
+  test(`fresh baseline handoff refuses changed ${changed} without modifying the marker`, async (t) => {
+    const f = await fixture(t).open({ policy: { completion: true } });
+    const draft = await saveLinkedDraft(f);
+    await f.commands.enqueue(draft.original);
+    await f.commands.claim(draft.original.id, 1000);
+    await f.commands.confirm(receipt(draft.original));
+    const before = rawDraft(f);
+    f.grants.renew({
+      baseVersion: changed === 'base' ? 9 : 8,
+      editFingerprint: 'c'.repeat(64),
+      ...(changed === 'generation' ? { enrollmentGeneration: id(501) } : {}),
+      ...(changed === 'branch' ? { branchId: id(31) } : {}),
+    });
+    await assert.rejects(
+      f.commands.beginDraftAfterConfirmation(id(20)),
+      WorkspaceCommandAccessError,
+    );
+    assert.deepEqual(rawDraft(f), before);
+    assert.equal(f.saved(draft.original.id).status, 'confirmed');
+  });
+}
+
+test('legacy v1 remains recoverable without retroactively inventing a completion link', async (t) => {
+  const f = await fixture(t).open({ policy: { completion: true } });
+  const draft = await saveLinkedDraft(f);
+  await f.commands.enqueue(draft.original);
+  const { submittedDraft, ...old } = JSON.parse(
+    f.saved(draft.original.id).json,
+  );
+  assert.equal(submittedDraft.revision, draft.saved.revision);
+  f.raw
+    .prepare('UPDATE v3_workspace_rows SET json=? WHERE module=? AND id=?')
+    .run(JSON.stringify({ ...old, version: 1 }), moduleKey, draft.original.id);
+  const before = rawDraft(f);
+  await f.commands.claim(draft.original.id, 1000);
+  f.grants.renew({ mode: 'recovery' });
+  await f.commands.confirm(receipt(draft.original));
+  assert.deepEqual(rawDraft(f), before);
+  assert.equal(JSON.parse(f.saved(draft.original.id).json).version, 1);
+  assert.equal(await f.commands.beginDraftAfterConfirmation(id(20)), false);
+});
+
+test('a marker cannot consume another edit origin even with matching lead, revision and committed base', async (t) => {
+  const f = await fixture(t).open({ policy: { completion: true } });
+  const draft = await saveLinkedDraft(f);
+  await f.commands.enqueue(draft.original);
+  await f.commands.claim(draft.original.id, 1000);
+  await f.commands.confirm(receipt(draft.original));
+  const completed = rawDraft(f);
+  const metadata = JSON.parse(completed.authorization_json);
+  metadata.edit.fingerprint = 'e'.repeat(64);
+  f.raw
+    .prepare(
+      "UPDATE v3_workspace_rows SET authorization_json=? WHERE module='leads' AND id=?",
+    )
+    .run(JSON.stringify(metadata), id(20));
+  const before = rawDraft(f);
+  f.grants.renew({ baseVersion: 8, editFingerprint: 'c'.repeat(64) });
+  const freshOriginal = {
+    ...command(101),
+    body: JSON.stringify({ ...JSON.parse(command(101).body), baseVersion: 8 }),
+  };
+  admitDraft(f, freshOriginal);
+  await assert.rejects(
+    f.commands.beginDraftAfterConfirmation(id(20)),
+    /Invalid retained workspace command/,
+  );
+  assert.deepEqual(rawDraft(f), before);
+  assert.equal(f.saved(draft.original.id).status, 'confirmed');
 });
 
 test('same ID cannot replace either the immutable raw body or its admitted origin', async (t) => {
@@ -1040,7 +1440,26 @@ test('corrupt encrypted envelope or row-header disagreement fails closed without
       }),
     },
     { json: JSON.stringify({ ...JSON.parse(saved.json), extra: true }) },
-    { json: JSON.stringify({ ...JSON.parse(saved.json), version: 2 }) },
+    { json: JSON.stringify({ ...JSON.parse(saved.json), version: 3 }) },
+    { json: JSON.stringify({ ...JSON.parse(saved.json), submittedDraft: {} }) },
+    {
+      json: JSON.stringify({
+        ...JSON.parse(saved.json),
+        submittedDraft: { revision: 0 },
+      }),
+    },
+    {
+      json: JSON.stringify({
+        ...JSON.parse(saved.json),
+        submittedDraft: { revision: Number.MAX_SAFE_INTEGER },
+      }),
+    },
+    {
+      json: JSON.stringify({
+        ...JSON.parse(saved.json),
+        submittedDraft: { revision: 1, extra: true },
+      }),
+    },
     {
       json: JSON.stringify({
         ...JSON.parse(saved.json),

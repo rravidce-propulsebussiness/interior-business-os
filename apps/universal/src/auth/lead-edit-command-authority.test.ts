@@ -298,6 +298,9 @@ function withEntry(
 ): WorkspaceCommandEnvelope {
   return { ...original, entry };
 }
+function linked(original: WorkspaceCommandEnvelope): WorkspaceCommandEnvelope {
+  return { ...original, version: 2, submittedDraft: { revision: 3 } };
+}
 async function ready() {
   const f = await fixture();
   const policy = f.createPolicy();
@@ -305,6 +308,163 @@ async function ready() {
   const grant = policy.admitGrant(input);
   return { ...f, policy, input, grant, original: envelope(policy) };
 }
+
+describe('exact submitted-draft completion and fresh-baseline authority', () => {
+  it('pins optional completion to the exact command handle and immutable draft link', async () => {
+    const f = await ready();
+    const before = linked(
+      withEntry(f.original, claim(f.original.entry, scope, 0)),
+    );
+    const next = confirmed(before.entry);
+    const guard = f.policy.captureDraftCompletion(before, next)!;
+    expect(guard).not.toBeNull();
+    expect(() => guard()).not.toThrow();
+    (before as { submittedDraft: { revision: number } }).submittedDraft
+      .revision++;
+    expect(() => guard()).toThrow(WorkspaceCommandAccessError);
+    (before as { submittedDraft: { revision: number } }).submittedDraft
+      .revision--;
+    expect(() => guard()).toThrow(WorkspaceCommandAccessError);
+  });
+
+  it.each(['legacy', 'unlinked'] as const)(
+    'never completes %s envelopes',
+    async (kind) => {
+      const f = await ready();
+      const sent = withEntry(f.original, claim(f.original.entry, scope, 0));
+      const before: WorkspaceCommandEnvelope =
+        kind === 'legacy'
+          ? sent
+          : { ...sent, version: 2, submittedDraft: null };
+      const next = confirmed(before.entry);
+      expect(f.policy.captureDraftCompletion(before, next)).toBeNull();
+      expect(() =>
+        f.policy.captureDraftHandoff(withEntry(before, next)),
+      ).toThrow(WorkspaceCommandAccessError);
+    },
+  );
+
+  it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1])(
+    'rejects a malformed submitted draft revision %s before completion',
+    async (revision) => {
+      const f = await ready();
+      const before = {
+        ...withEntry(f.original, claim(f.original.entry, scope, 0)),
+        version: 2,
+        submittedDraft: { revision },
+      } as WorkspaceCommandEnvelope;
+      expect(() =>
+        f.policy.captureDraftCompletion(before, confirmed(before.entry)),
+      ).toThrow(WorkspaceCommandAccessError);
+    },
+  );
+
+  it('permits same-incarnation receipt recovery to complete only its exact linked original', async () => {
+    const f = await ready();
+    const before = linked(
+      withEntry(f.original, holdUnknown(claim(f.original.entry, scope, 0))),
+    );
+    f.target.version = 8;
+    f.policy.admitGrant(await f.load('receipt-recovery'));
+    const next = confirmed(before.entry);
+    const guard = f.policy.captureDraftCompletion(before, next)!;
+    expect(guard).not.toBeNull();
+    expect(() => guard()).not.toThrow();
+    f.target.generation = ids.request;
+    f.policy.admitGrant(await f.load('receipt-recovery'));
+    expect(() => guard()).toThrow(WorkspaceCommandAccessError);
+    // Historical confirmation remains permitted; local draft erasure does not.
+    expect(() => f.policy.capture('confirm', before, next)).not.toThrow();
+    expect(f.policy.captureDraftCompletion(before, next)).toBeNull();
+  });
+
+  it.each(['branch', 'generation', 'later-version'] as const)(
+    'keeps historical confirmation separate from optional completion after %s changes',
+    async (change) => {
+      const f = await ready();
+      const before = linked(
+        withEntry(f.original, claim(f.original.entry, scope, 0)),
+      );
+      f.target.version = 8;
+      if (change === 'branch') f.target.branchId = ids.other;
+      if (change === 'generation') f.target.generation = ids.request;
+      if (change === 'later-version') f.target.version = 9;
+      f.policy.admitGrant(await f.load('receipt-recovery'));
+      const next = confirmed(before.entry);
+      expect(() => f.policy.capture('confirm', before, next)).not.toThrow();
+      expect(f.policy.captureDraftCompletion(before, next)).toBeNull();
+    },
+  );
+
+  it('supplies only the fresh command baseline and pins its handoff against renewal', async () => {
+    const f = await ready();
+    const retained = linked(
+      withEntry(f.original, confirmed(claim(f.original.entry, scope, 0))),
+    );
+    const body = retained.entry.body;
+    f.target.version = 8;
+    f.target.commandFingerprint = 'f'.repeat(64);
+    const fresh = await f.load();
+    f.policy.admitGrant(fresh);
+    const handoff = f.policy.captureDraftHandoff(retained);
+    expect(handoff.origin).toMatchObject({
+      baseVersion: 8,
+      editFingerprint: 'f'.repeat(64),
+    });
+    expect(handoff.fields).toEqual(rawFields);
+    expect(Object.isFrozen(handoff.fields)).toBe(true);
+    expect(retained.entry.body).toBe(body);
+    expect(() => handoff.assertCurrent()).not.toThrow();
+    f.policy.admitGrant(await f.load());
+    expect(() => handoff.assertCurrent()).toThrow(WorkspaceCommandAccessError);
+    expect(() =>
+      f.policy.captureDraftHandoff(retained).assertCurrent(),
+    ).not.toThrow();
+  });
+
+  it.each([
+    'old-command',
+    'receipt-only',
+    'wrong-base',
+    'branch',
+    'generation',
+    'read-fingerprint',
+  ] as const)('denies a fresh-draft handoff under %s', async (change) => {
+    const f = await ready();
+    const retained = linked(
+      withEntry(f.original, confirmed(claim(f.original.entry, scope, 0))),
+    );
+    if (change !== 'old-command') {
+      f.target.version = change === 'wrong-base' ? 9 : 8;
+      if (change === 'branch') f.target.branchId = ids.other;
+      if (change === 'generation') f.target.generation = ids.request;
+      if (change === 'read-fingerprint')
+        (retained.origin as { readFingerprint: string }).readFingerprint =
+          'a'.repeat(64);
+      f.policy.admitGrant(
+        await f.load(
+          change === 'receipt-only' ? 'receipt-recovery' : 'command',
+        ),
+      );
+    }
+    expect(() => f.policy.captureDraftHandoff(retained)).toThrow(
+      WorkspaceCommandAccessError,
+    );
+  });
+
+  it('retires captured fresh handoff at backgrounding without reviving it on foreground', async () => {
+    const f = await ready();
+    const retained = linked(
+      withEntry(f.original, confirmed(claim(f.original.entry, scope, 0))),
+    );
+    f.target.version = 8;
+    f.policy.admitGrant(await f.load());
+    const handoff = f.policy.captureDraftHandoff(retained);
+    f.transition(false);
+    f.transition(true);
+    expect(() => handoff.assertCurrent()).toThrow(WorkspaceCommandAccessError);
+  });
+});
 
 describe('installed read parent and independent live command registrations', () => {
   it('requires the exact installed V2 store and grants no operation from parent lifetime alone', async () => {

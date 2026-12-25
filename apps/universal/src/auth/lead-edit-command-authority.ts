@@ -23,6 +23,7 @@ import {
   WorkspaceCommandAccessError,
   type WorkspaceCommandAction,
   type WorkspaceCommandAuthority,
+  type WorkspaceCommandDraftHandoff,
   type WorkspaceCommandEnvelope,
   type WorkspaceCommandGuard,
   type WorkspaceCommandOrigin,
@@ -170,6 +171,7 @@ function validateReceipt(entry: Entry) {
     receipt.committedVersion !== body.baseVersion + 1
   )
     denied();
+  return receipt;
 }
 function immutableEntry(raw: Entry): Entry {
   const shape = exactObject(raw, [
@@ -228,18 +230,46 @@ function immutableEntry(raw: Entry): Entry {
 function immutableEnvelope(
   raw: WorkspaceCommandEnvelope,
 ): WorkspaceCommandEnvelope {
-  exactObject(raw, ['version', 'entry', 'origin']);
-  if (raw.version !== 1) denied();
+  exactObject(
+    raw,
+    raw?.version === 2
+      ? ['version', 'entry', 'origin', 'submittedDraft']
+      : ['version', 'entry', 'origin'],
+  );
+  if (raw.version !== 1 && raw.version !== 2) denied();
   const entry = immutableEntry(raw.entry);
   const origin = immutableOrigin(raw.origin);
   const body = parseUniversalLeadEditBody(entry.body);
   if (body.leadId !== origin.leadId || body.baseVersion !== origin.baseVersion)
     denied();
-  return Object.freeze({
-    version: 1,
-    entry,
-    origin,
-  });
+  if (raw.version === 1) return Object.freeze({ version: 1, entry, origin });
+  let submittedDraft: Readonly<{ revision: number }> | null = null;
+  if (raw.submittedDraft !== null) {
+    const link = exactObject(raw.submittedDraft, ['revision']);
+    if (
+      typeof link.revision !== 'number' ||
+      !Number.isSafeInteger(link.revision) ||
+      link.revision < 1 ||
+      link.revision > Number.MAX_SAFE_INTEGER - 2
+    )
+      denied();
+    submittedDraft = Object.freeze({ revision: link.revision });
+  }
+  return Object.freeze({ version: 2, entry, origin, submittedDraft });
+}
+
+function sameEnvelope(
+  left: WorkspaceCommandEnvelope,
+  right: WorkspaceCommandEnvelope,
+) {
+  return (
+    sameEntry(left.entry, right.entry) &&
+    sameOrigin(left.origin, right.origin) &&
+    left.version === right.version &&
+    (left.version === 1 ||
+      (right.version === 2 &&
+        left.submittedDraft?.revision === right.submittedDraft?.revision))
+  );
 }
 
 function assertTransition(
@@ -516,11 +546,7 @@ export class LeadEditCommandAuthority implements WorkspaceCommandAuthority {
       if (!selected) denied();
       return this.pinned(selected, () => {
         const current = immutableEnvelope(envelope);
-        if (
-          !sameEntry(original.entry, current.entry) ||
-          !sameOrigin(original.origin, current.origin)
-        )
-          denied();
+        if (!sameEnvelope(original, current)) denied();
         if (
           next === undefined
             ? transition !== undefined
@@ -530,6 +556,107 @@ export class LeadEditCommandAuthority implements WorkspaceCommandAuthority {
           denied();
         assertTransition(action, original.entry, transition);
       });
+    } catch {
+      denied();
+    }
+  }
+
+  captureDraftCompletion(
+    envelope: WorkspaceCommandEnvelope,
+    confirmed: Entry,
+  ): WorkspaceCommandGuard | null {
+    try {
+      this.assertCurrent();
+      const retained = immutableEnvelope(envelope);
+      const next = immutableEntry(confirmed);
+      assertTransition('confirm', retained.entry, next);
+      if (!sameScope(retained.entry.scope, this.parent.options.scope)) denied();
+      if (retained.version !== 2 || !retained.submittedDraft) return null;
+      const receipt = validateReceipt(next);
+      const previous = retained.origin;
+      let selected: GrantSlot | undefined;
+      const command = this.slots.get(`${previous.leadId}:command`);
+      if (
+        command?.proof.purpose === 'command' &&
+        sameOrigin(previous, originFor(command.proof))
+      ) {
+        try {
+          this.assertSlot(command);
+          selected = command;
+        } catch {
+          /* A separately admitted recovery may still record this receipt. */
+        }
+      }
+      if (!selected) {
+        const recovery = this.slots.get(`${previous.leadId}:receipt-recovery`);
+        if (
+          recovery?.proof.purpose === 'receipt-recovery' &&
+          recovery.proof.authority.readAuthority.fingerprint ===
+            previous.readFingerprint &&
+          recovery.proof.authority.editEnrollment.generation ===
+            previous.enrollmentGeneration &&
+          recovery.proof.authority.target.branchId === previous.branchId &&
+          recovery.proof.authority.target.currentVersion ===
+            receipt.committedVersion
+        ) {
+          try {
+            this.assertSlot(recovery);
+            selected = recovery;
+          } catch {
+            /* Completion is optional; historical confirmation remains separate. */
+          }
+        }
+      }
+      if (!selected) return null;
+      return this.pinned(selected, () => {
+        if (
+          !sameEnvelope(retained, immutableEnvelope(envelope)) ||
+          !sameEntry(next, immutableEntry(confirmed))
+        )
+          denied();
+        assertTransition('confirm', retained.entry, next);
+      });
+    } catch {
+      denied();
+    }
+  }
+
+  captureDraftHandoff(
+    envelope: WorkspaceCommandEnvelope,
+  ): WorkspaceCommandDraftHandoff {
+    try {
+      this.assertCurrent();
+      const retained = immutableEnvelope(envelope);
+      if (
+        retained.version !== 2 ||
+        !retained.submittedDraft ||
+        retained.entry.state !== 'confirmed' ||
+        !sameScope(retained.entry.scope, this.parent.options.scope)
+      )
+        denied();
+      const receipt = validateReceipt(retained.entry);
+      const slot = this.slots.get(`${retained.origin.leadId}:command`);
+      if (!slot || slot.proof.purpose !== 'command') denied();
+      this.assertSlot(slot);
+      const fresh = originFor(slot.proof);
+      if (
+        fresh.readFingerprint !== retained.origin.readFingerprint ||
+        fresh.enrollmentGeneration !== retained.origin.enrollmentGeneration ||
+        fresh.leadId !== retained.origin.leadId ||
+        fresh.branchId !== retained.origin.branchId ||
+        fresh.baseVersion !== receipt.committedVersion
+      )
+        denied();
+      const fields = Object.freeze({ ...slot.proof.baseline.fields });
+      const assertCurrent = this.pinned(slot, () => {
+        if (
+          !sameEnvelope(retained, immutableEnvelope(envelope)) ||
+          slot.proof.purpose !== 'command' ||
+          !sameOrigin(fresh, originFor(slot.proof))
+        )
+          denied();
+      });
+      return Object.freeze({ origin: fresh, fields, assertCurrent });
     } catch {
       denied();
     }

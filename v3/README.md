@@ -13,7 +13,10 @@ module-authority boundary. Automatic reads run one bounded page per foreground,
 online interval; explicit Refresh and Pause controls retain the original
 authority deadline. A four-field existing-lead editor now composes fresh record
 admission, encrypted local drafts, immutable commands and explicit receipt
-recovery through the same workspace and existing worker. Its client composition
+recovery through the same workspace and existing worker. An exact linked
+confirmation can retire only the submitted draft and seed a subsequent explicit
+edit from a fresh grant's baseline. Newer or failed input remains preserved.
+Its client composition
 has actual SQLite and rendered Chromium proof with synthetic HTTP. Hosted
 staging, physical-device, all-module and production acceptance remain false.
 The app is still a development candidate.
@@ -78,10 +81,24 @@ The retained artifact contains diagnostics only, so no APK is accepted from
 that run. The iOS `b9123f92` job passed CocoaPods and reached Xcode compilation,
 which exposed the Google SDK's imported Swift error-enum name. Checkpoint
 `3319bce3` fixes those two observed failures without changing signing identities,
-dependencies or deployment gates. Its fresh native validation is pending.
-The Android emulator offline-launch/draft-recovery job runs only after a
-verified standalone preview exists. No completed simulator build, accepted APK
-or physical-device result is claimed here.
+dependencies or deployment gates. Its Android build and strict artifact gate
+now pass. The independently checked development APK contains the embedded app,
+both required ABIs and exactly the expected development signer. This source
+predates the shared lead editor and is not a production release.
+
+The first emulator installed that APK but failed its launch command before
+reaching app UI. Its diagnostic screen showed a Pixel Launcher ANR; the original
+wrapper did not preserve command output, so the cause is not established.
+Concurrent checkpoint `39d1d95e` resolves the explicit application component.
+The iOS `3319bce3` job could not acquire a hosted runner and did not compile.
+The later `b08c7045` iOS job acquired a runner; its result remains separately
+tracked. No offline recovery, native-encryption or physical-device pass follows
+from the successful APK artifact check.
+
+Checkpoint `b08c7045` also separates the strict app and Node test TypeScript
+projects. Both use the app's pinned TypeScript 6.0.3. Historical local checks
+with root TypeScript 5.9.3 are preserved as earlier evidence; they do not stand
+in for the later clean CI compiler gate.
 
 The validation concurrency group includes the commit SHA so distinct commits
 can finish their native gates. Duplicate runs of the same ref and commit may
@@ -94,32 +111,37 @@ Results belong to their stated checkpoint. Concurrent work on the remote branch
 must be integrated and revalidated before release; a successful earlier run is
 not evidence for later changes.
 
-| Check                              | Observed result                                                                                                                                 | Limit                                                                                                                     |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Repository enumeration             | 765 branches, 756 PRs including 48 open, four tags, four releases, 29 active workflow definitions, 3,987 Actions artifacts                      | Snapshot at the recorded SHAs; provider deployment mappings are not independently verified                                |
-| Recovery bundle                    | Bundle verification, fresh mirror restore and full `git fsck` passed; all 770 saved refs matched exactly                                        | Covers the captured Git history, not later commits, uncommitted changes or database/provider state                        |
-| Root Vitest                        | 548 files passed, 43 skipped; 8,359 tests passed, 45 skipped; exit 0                                                                            | Read-workspace/notification/calling stage; later edit/read-v2 sources have focused tests; skips are not passes            |
-| Server auth and API regressions    | Seven targeted suites, 134 tests passed                                                                                                         | Includes mocked provider boundaries; no live provider or hosted RLS acceptance claim                                      |
-| Integrated backend gate regression | Twelve test files, 338 tests passed with zero skips; strict TypeScript and lint passed                                                          | Includes 66 new gate HTTP cases and 138 existing gate cases; hosted delivery remains unverified                           |
-| Isolated PostgreSQL baseline       | All 390 existing migrations and the unchanged verifier passed: 2,153 SQL PASS markers in 898.31 seconds                                         | Fresh PostgreSQL 17.7 on loopback only; all 533 database-source fingerprints unchanged; no production access              |
-| Canonical gate receipts            | Existing retained-original harness: 77 SQL PASS markers; existing concurrency harness: five PASS markers                                        | Local PostgreSQL transactions; no hosted auth or mobile-device claim                                                      |
-| Foundation Node tests              | 254 passed, zero skipped, including shared command persistence, draft admission and return-boundary checks                                      | All data/platform Node tests; V3 preview/configuration guards are separate                                                |
-| Browser storage and lifecycle      | 63 real Chromium cases passed, zero skips, in the complete integrated platform suite                                                            | Actual encrypted storage and shared React routes with synthetic provider/platform services; no physical-device acceptance |
-| Exported universal browser UI      | Eleven Playwright tests passed locally in 43.67 seconds and in the published facc6654 CI job                                                    | Original assertions retained after viewport transition fix; no hosted staging acceptance                                  |
-| Expo dependencies                  | `expo install --check` passed                                                                                                                   | Compatibility check, not native runtime acceptance                                                                        |
-| Universal exports                  | Web, Android and iOS JavaScript exports completed                                                                                               | JavaScript exports are not native APK/IPA compilation                                                                     |
-| Strict types                       | Database package and focused server/API compile passed; universal/shared package checks are recorded by their owners                            | Whole existing Business app type/build gates remain separately tracked                                                    |
-| Existing application builds        | Business build, TypeScript and static generation passed after the read/calling/notification stage; earlier admin/websites builds passed         | New edit/read-v2 routes have separate focused checks and still need their integrated build                                |
-| Native builds                      | Android b2ab release compilation passed; verifier rejected observed V2 label. iOS b912 passed CocoaPods, then failed the Swift Google enum name | Narrow fixes published in 3319bce3; fresh artifact/runtime validation pending                                             |
-| Lead edit receipts and client      | 84 core/HTTP tests, 18 PostgreSQL proof groups, and 47 client/outbox tests passed                                                               | Working-tree stage; real SQL/SQLite with synthetic HTTP; no live edit authority/UI                                        |
-| Incremental lead read-v2           | 341 core/HTTP tests, 11 PostgreSQL proof groups, 68 shared v1/v2 transport tests and 17 SQLite composition tests passed                         | Original deadlines, exact installed owner, bounded deltas and tombstones; UI/session checks are separately recorded       |
-| Read-v2 session and UI             | 22 session tests, 15 actual SQLite/session cases and 17 Chromium staging/provider cases passed                                                  | Automatic/manual refresh, exact installed-parent bridge, safe owner drain and original expiry; synthetic HTTP             |
-| Exact-record edit admission        | 51 core tests, 39 HTTP tests, 13 PostgreSQL proof groups; core/business-app TypeScript passed                                                   | Read-only server observation; the separate client composition below provides the draft/command integration                |
-| Universal client auth/domain       | 26 files / 408 tests passed; subsequent inspection-owner fix passed the 21-case workflow follow-up and full strict TypeScript                   | Focused follow-up overlaps the full suite; counts are not additive                                                        |
-| Shared lead editing                | 21 actual SQLite/HTTP compositions, 53 command-policy cases, 25 common-store cases and six rendered Chromium workflows passed                   | Overlapping focused scopes; four existing-lead fields, synthetic HTTP and no hosted/native acceptance                     |
-| Draft privacy and lifetime         | 83 focused Node storage cases, 27 Chromium storage cases and five actual React memory cases passed                                              | Same-origin draft access only; no cross-enrollment recovery or long-lived offline lease                                   |
-| Local register pagination          | 57 storage regressions and 19 real Chromium storage cases passed; all 42 benchmark outputs match                                                | Dense offset-500 payload reads 4,200→550; absent searches still scan all candidates and draft overlay point reads remain  |
-| Reachable history secret review    | 30,077 text blobs scanned; zero selected-pattern matches; sensitive-path candidates were example files                                          | Excludes 591 binary/oversized objects and external issue/artifact/provider state; not proof of all-secret absence         |
+| Check                              | Observed result                                                                                                                         | Limit                                                                                                                     |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Repository enumeration             | 765 branches, 756 PRs including 48 open, four tags, four releases, 29 active workflow definitions, 3,987 Actions artifacts              | Snapshot at the recorded SHAs; provider deployment mappings are not independently verified                                |
+| Recovery bundle                    | Bundle verification, fresh mirror restore and full `git fsck` passed; all 770 saved refs matched exactly                                | Covers the captured Git history, not later commits, uncommitted changes or database/provider state                        |
+| Root Vitest                        | 548 files passed, 43 skipped; 8,359 tests passed, 45 skipped; exit 0                                                                    | Read-workspace/notification/calling stage; later edit/read-v2 sources have focused tests; skips are not passes            |
+| Server auth and API regressions    | Seven targeted suites, 134 tests passed                                                                                                 | Includes mocked provider boundaries; no live provider or hosted RLS acceptance claim                                      |
+| Integrated backend gate regression | Twelve test files, 338 tests passed with zero skips; strict TypeScript and lint passed                                                  | Includes 66 new gate HTTP cases and 138 existing gate cases; hosted delivery remains unverified                           |
+| Isolated PostgreSQL baseline       | All 390 existing migrations and the unchanged verifier passed: 2,153 SQL PASS markers in 898.31 seconds                                 | Fresh PostgreSQL 17.7 on loopback only; all 533 database-source fingerprints unchanged; no production access              |
+| Canonical gate receipts            | Existing retained-original harness: 77 SQL PASS markers; existing concurrency harness: five PASS markers                                | Local PostgreSQL transactions; no hosted auth or mobile-device claim                                                      |
+| Foundation Node tests              | 284 passed, zero skipped, after the final completion and derived-baseline retry fixes                                                   | All data/platform Node tests; V3 preview/configuration guards are separate                                                |
+| Browser storage and lifecycle      | 73 real Chromium cases passed, zero skips, in the final integrated platform suite                                                       | Actual encrypted storage and shared React routes with synthetic provider/platform services; no physical-device acceptance |
+| Exported universal browser UI      | Eleven Playwright tests passed locally in 43.67 seconds and in the published facc6654 CI job                                            | Original assertions retained after viewport transition fix; no hosted staging acceptance                                  |
+| Expo dependencies                  | `expo install --check` passed                                                                                                           | Compatibility check, not native runtime acceptance                                                                        |
+| Universal exports                  | Web, Android and iOS JavaScript exports completed                                                                                       | JavaScript exports are not native APK/IPA compilation                                                                     |
+| Strict types                       | App TypeScript6.0.3 strict runtime and Node-test projects passed; historical root5.9.3 checks remain separately qualified               | Exact b08c scoped CI data job passed; whole-root and native runs remain separately tracked                                |
+| Existing application builds        | Business build, TypeScript and static generation passed after the read/calling/notification stage; earlier admin/websites builds passed | New edit/read-v2 routes have separate focused checks and still need their integrated build                                |
+| Native builds                      | Android3319 compile and independent APK verification passed; first emulator launch failed before app UI; iOS3319 had no hosted runner   | Exact source-specific artifact proof; runtime, SQLCipher, iOS and physical-device acceptance remain pending               |
+| Lead edit receipts and client      | 84 core/HTTP tests, 18 PostgreSQL proof groups, and 47 client/outbox tests passed                                                       | Working-tree stage; real SQL/SQLite with synthetic HTTP; no live edit authority/UI                                        |
+| Incremental lead read-v2           | 341 core/HTTP tests, 11 PostgreSQL proof groups, 68 shared v1/v2 transport tests and 17 SQLite composition tests passed                 | Original deadlines, exact installed owner, bounded deltas and tombstones; UI/session checks are separately recorded       |
+| Read-v2 session and UI             | 22 session tests, 15 actual SQLite/session cases and 17 Chromium staging/provider cases passed                                          | Automatic/manual refresh, exact installed-parent bridge, safe owner drain and original expiry; synthetic HTTP             |
+| Exact-record edit admission        | 51 core tests, 39 HTTP tests, 13 PostgreSQL proof groups; core/business-app TypeScript passed                                           | Read-only server observation; the separate client composition below provides the draft/command integration                |
+| Universal client auth/domain       | 26 files / 441 tests passed; both strict runtime/test projects passed with app TypeScript 6.0.3                                         | Focused follow-up overlaps the full suite; counts are not additive                                                        |
+| Shared lead editing                | 32 actual SQLite/HTTP compositions, 73 command-policy cases, 40 common-store cases and eight rendered Chromium workflows passed         | Overlapping focused scopes; four existing-lead fields, synthetic HTTP and no hosted/native acceptance                     |
+| Draft privacy and lifetime         | 83 focused Node storage cases, 27 Chromium storage cases and five actual React memory cases passed                                      | Same-origin draft access only; no cross-enrollment recovery or long-lived offline lease                                   |
+| Local register pagination          | 57 storage regressions and 19 real Chromium storage cases passed; all 42 benchmark outputs match                                        | Dense offset-500 payload reads 4,200→550; absent searches still scan all candidates and draft overlay point reads remain  |
+| Reachable history secret review    | 30,077 text blobs scanned; zero selected-pattern matches; sensitive-path candidates were example files                                  | Excludes 591 binary/oversized objects and external issue/artifact/provider state; not proof of all-secret absence         |
+
+After the full73-browser pass, concurrent dashboard-fixture improvements from
+`63b72b8e` were combined without changing production code. All8 affected browser
+cases and focused lint passed again, preserving both sets of assertions. These
+focused cases overlap the full suite.
 
 The eleven UI checks exercise desktop/mobile layout, persisted lead drafts after
 navigation and reload, browser-process/profile reopen while offline, account and

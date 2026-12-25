@@ -11,6 +11,13 @@ import {
 import type { Cursor, Domain } from './record-store.ts';
 import { assertDraftCommit, planProjection } from './workspace-projection.ts';
 import {
+  assertDraftCompletion,
+  assertWorkspaceRowImage,
+  draftCompletionEligible,
+  sameWorkspaceRowImage,
+  WorkspaceDraftCompletionSuppressed,
+} from './workspace-draft-completion.ts';
+import {
   createWorkspaceAuthorityBoundary,
   nextAuthorityBinding,
   storedWorkspaceAuthorization,
@@ -333,81 +340,139 @@ export async function createSqliteWorkspacePersistence(
       }));
     },
     async commit(change, guard) {
-      await db.transaction(async (tx) => {
-        await assertBinding(tx);
-        guard();
-        if (
-          change.cursor &&
-          (await meta(tx, 'cursor')) !== change.cursor.expected
-        )
-          throw new Error(
-            'Stale synchronization cursor; reload before applying changes',
-          );
-        for (const write of change.writes) {
+      const completion = change.completeDraft;
+      if (completion) assertDraftCompletion(completion);
+      const transact = async (includeCompletion: boolean) => {
+        let completed = false;
+        const commitGuard = () => {
           guard();
-          const row = write.row;
-          if (
-            authority.binding &&
-            row.authorization?.fingerprint !== authority.binding.fingerprint
-          )
-            throw new WorkspaceAuthorityChangedError();
-          const before = await get(tx, row.kind, row.module, row.id);
-          if (write.type === 'draft') assertDraftCommit(before, write);
-          else {
-            const domain = domainForModule(row.module);
-            if (
-              row.kind === 'record' &&
-              domain &&
-              (await meta(tx, 'feed:' + domain)) !== null
-            )
-              throw new Error(
-                'Domain projections require the feed checkpoint transaction',
-              );
-            if (!shouldApplyWorkspaceRow(before, row)) continue;
+          if (completed && completion && !draftCompletionEligible(completion))
+            throw new WorkspaceDraftCompletionSuppressed();
+        };
+        await db.transaction(async (tx) => {
+          await assertBinding(tx);
+          guard();
+          for (const expected of change.assertRows ?? []) {
+            const actual = await get(
+              tx,
+              expected.kind,
+              expected.module,
+              expected.id,
+            );
+            guard();
+            assertWorkspaceRowImage(actual, expected);
           }
-          guard();
-          await put(tx, row);
-        }
-        if (change.projection) {
-          const update = change.projection;
           if (
-            authority.binding &&
-            update.kind !== 'invalidate' &&
-            update.authorization?.fingerprint !== authority.binding.fingerprint
+            change.cursor &&
+            (await meta(tx, 'cursor')) !== change.cursor.expected
           )
-            throw new WorkspaceAuthorityChangedError();
-          const current = await projection(tx, update.domain);
-          guard();
-          const rows = planProjection(current, update);
-          if (update.kind === 'invalidate') {
-            await tx.run(
-              `DELETE FROM v3_workspace_rows WHERE ${predicate} AND kind = 'record' AND module = ?`,
-              ...scoped,
-              domainModules[update.domain],
+            throw new Error(
+              'Stale synchronization cursor; reload before applying changes',
             );
-            await tx.run(
-              `DELETE FROM v3_workspace_meta WHERE ${predicate} AND key = ?`,
-              ...scoped,
-              'feed:' + update.domain,
-            );
-          } else {
-            for (const row of rows) {
-              guard();
-              await put(tx, row);
+          for (const write of change.writes) {
+            guard();
+            const row = write.row;
+            if (
+              authority.binding &&
+              row.authorization?.fingerprint !== authority.binding.fingerprint
+            )
+              throw new WorkspaceAuthorityChangedError();
+            const before = await get(tx, row.kind, row.module, row.id);
+            if (write.type === 'draft') assertDraftCommit(before, write);
+            else {
+              const domain = domainForModule(row.module);
+              if (
+                row.kind === 'record' &&
+                domain &&
+                (await meta(tx, 'feed:' + domain)) !== null
+              )
+                throw new Error(
+                  'Domain projections require the feed checkpoint transaction',
+                );
+              if (!shouldApplyWorkspaceRow(before, row)) continue;
             }
             guard();
-            await setMeta(
-              tx,
-              'feed:' + update.domain,
-              JSON.stringify(update.next),
-            );
+            await put(tx, row);
           }
-        }
-        if (change.cursor) await setMeta(tx, 'cursor', change.cursor.next);
-        if (change.syncEnabled !== undefined)
-          await setMeta(tx, 'sync_enabled', String(change.syncEnabled));
-        guard();
-      }, guard);
+          if (change.projection) {
+            const update = change.projection;
+            if (
+              authority.binding &&
+              update.kind !== 'invalidate' &&
+              update.authorization?.fingerprint !==
+                authority.binding.fingerprint
+            )
+              throw new WorkspaceAuthorityChangedError();
+            const current = await projection(tx, update.domain);
+            guard();
+            const rows = planProjection(current, update);
+            if (update.kind === 'invalidate') {
+              await tx.run(
+                `DELETE FROM v3_workspace_rows WHERE ${predicate} AND kind = 'record' AND module = ?`,
+                ...scoped,
+                domainModules[update.domain],
+              );
+              await tx.run(
+                `DELETE FROM v3_workspace_meta WHERE ${predicate} AND key = ?`,
+                ...scoped,
+                'feed:' + update.domain,
+              );
+            } else {
+              for (const row of rows) {
+                guard();
+                await put(tx, row);
+              }
+              guard();
+              await setMeta(
+                tx,
+                'feed:' + update.domain,
+                JSON.stringify(update.next),
+              );
+            }
+          }
+          if (change.cursor) await setMeta(tx, 'cursor', change.cursor.next);
+          if (change.syncEnabled !== undefined)
+            await setMeta(tx, 'sync_enabled', String(change.syncEnabled));
+          if (
+            includeCompletion &&
+            completion &&
+            (!authority.binding ||
+              completion.row.authorization?.fingerprint ===
+                authority.binding.fingerprint) &&
+            draftCompletionEligible(completion)
+          ) {
+            const expected = completion.expected;
+            const actual = await get(
+              tx,
+              expected.kind,
+              expected.module,
+              expected.id,
+            );
+            guard();
+            if (
+              sameWorkspaceRowImage(actual, expected) &&
+              draftCompletionEligible(completion)
+            ) {
+              assertDraftCommit(actual, {
+                type: 'draft',
+                row: completion.row,
+                expectedRevision: expected.revision,
+              });
+              completed = true;
+              await put(tx, completion.row);
+            }
+          }
+          commitGuard();
+        }, commitGuard);
+      };
+      try {
+        await transact(true);
+      } catch (error) {
+        if (!(error instanceof WorkspaceDraftCompletionSuppressed)) throw error;
+        // Roll back the optional tombstone if input changed during a native
+        // await, then retain the legitimate receipt in the same existing queue.
+        await transact(false);
+      }
     },
     retire() {
       retired = true;

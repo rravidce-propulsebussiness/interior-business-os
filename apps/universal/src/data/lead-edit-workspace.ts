@@ -363,6 +363,13 @@ export class LeadEditWorkspace {
             captured.draft.assertCurrent();
           };
           assertCurrent();
+          // A confirmed draft can begin again only from this fresh grant's
+          // baseline, after the retained receipt and exact draft link agree.
+          await this.commands.beginDraftAfterConfirmation(
+            leadId,
+            assertCurrent,
+          );
+          assertCurrent();
           let retained: Entry | null = null;
           let restart = true;
           this.inspectionOwner = Symbol('lead-editor-inspection');

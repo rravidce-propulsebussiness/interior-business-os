@@ -201,6 +201,16 @@ export type WorkspaceProjectionCommit =
   | Readonly<{ kind: 'invalidate'; domain: Domain; expected: Cursor | null }>;
 export type WorkspaceCommit = Readonly<{
   writes: readonly WorkspaceWrite[];
+  // Full retained images must still match inside the write transaction. These
+  // assertions bind a command's submitted draft and a completion handoff.
+  assertRows?: readonly WorkspaceRow[];
+  // A legitimate receipt must survive an ineligible or changed draft. This
+  // optional write is omitted on mismatch; it never resets an input barrier.
+  completeDraft?: Readonly<{
+    expected: WorkspaceRow;
+    row: WorkspaceRow;
+    eligible(): boolean;
+  }>;
   cursor?: Readonly<{ expected: string | null; next: string }>;
   syncEnabled?: boolean;
   projection?: WorkspaceProjectionCommit;

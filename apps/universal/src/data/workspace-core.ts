@@ -1,5 +1,10 @@
 import { sameScope } from './outbox.ts';
 import { registerWorkspaceCommandPort } from './workspace-command-registry.ts';
+import type { WorkspaceCompletedDraftSeed } from './workspace-command-types.ts';
+import {
+  assertOrdinaryDraftMutation,
+  parseCompletedDraft,
+} from './workspace-draft-completion.ts';
 import {
   createWorkspaceAuthorityBoundary,
   storedWorkspaceAuthorization,
@@ -174,11 +179,58 @@ export function createWorkspaceStore(
   let closing: Promise<void> | undefined;
   let revokeRequested = false;
   let editorSequence = 0;
+  let completionSequence = 0;
   let everAdmittedEdit = false;
   const draftGrants = new Map<string, LeadDraftGrant>();
   const listeners = new Set<() => void>();
   const pendingWrites = new Set<Promise<unknown>>();
+  const pendingWriteIdentities = new Map<Promise<unknown>, string>();
   const failedWrites = new Map<string, unknown>();
+  const draftInputVersions = new Map<string, number>();
+  const draftAttemptVersions = new Map<string, number>();
+  const draftKey = (module: string, id: string) => JSON.stringify([module, id]);
+  function inputIdentity(identity: string): string | null {
+    let parts: unknown;
+    try {
+      parts = JSON.parse(identity);
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(parts)) return null;
+    if (parts[0] === 'draft' && parts.length === 3)
+      return draftKey(String(parts[1]), String(parts[2]));
+    if (parts[0] === 'editor' && parts.length === 4)
+      return draftKey(String(parts[2]), String(parts[3]));
+    return null;
+  }
+  function acceptDraftInput(module: string, id: string, identity: string) {
+    const key = draftKey(module, id);
+    const version = (draftInputVersions.get(key) ?? 0) + 1;
+    const attempt = (draftAttemptVersions.get(identity) ?? 0) + 1;
+    if (!Number.isSafeInteger(version) || !Number.isSafeInteger(attempt))
+      throw new Error('Draft input generation limit reached');
+    draftInputVersions.set(key, version);
+    draftAttemptVersions.set(identity, attempt);
+  }
+  function captureDraftInput(leadId: string): () => boolean {
+    guard();
+    assertIdentity('leads', leadId);
+    const key = draftKey('leads', leadId);
+    const version = draftInputVersions.get(key) ?? 0;
+    const clear = () =>
+      ![...pendingWriteIdentities.values(), ...failedWrites.keys()].some(
+        (identity) => inputIdentity(identity) === key,
+      );
+    const initiallyClear = clear();
+    return () => {
+      guard();
+      return (
+        initiallyClear &&
+        (draftInputVersions.get(key) ?? 0) === version &&
+        clear()
+      );
+    };
+  }
   function notify(): void {
     for (const listener of listeners) {
       try {
@@ -236,18 +288,53 @@ export function createWorkspaceStore(
     // Tracking extends only the drain/failure barrier. It must not change tail:
     // a tracked preparation can later enqueue its durable work through write.
     pendingWrites.add(result);
+    pendingWriteIdentities.set(result, identity);
+    const draftAttempt = draftAttemptVersions.get(identity);
     void result.then(
       () => {
         pendingWrites.delete(result);
-        failedWrites.delete(identity);
+        pendingWriteIdentities.delete(result);
+        // An earlier successful write cannot acknowledge a later invalid or
+        // expired input attempt which failed before it could join the queue.
+        if (draftAttempt === draftAttemptVersions.get(identity))
+          failedWrites.delete(identity);
       },
       (error) => {
         pendingWrites.delete(result);
+        pendingWriteIdentities.delete(result);
         failedWrites.set(identity, error);
         failAuthority(error);
       },
     );
     return result;
+  }
+  function completionAttemptIdentity(leadId: string): string {
+    const sequence = completionSequence + 1;
+    if (!Number.isSafeInteger(sequence))
+      throw new Error('Draft completion attempt limit reached');
+    completionSequence = sequence;
+    return JSON.stringify(['draft-completion-attempt', sequence, leadId]);
+  }
+  function trackDraftCompletion<T>(
+    leadId: string,
+    preparation: Promise<T>,
+  ): Promise<T> {
+    const identity = completionAttemptIdentity(leadId);
+    const accepted = track(identity, preparation);
+    // Only a server-derived baseline attempt uses this private path. It has
+    // no unsaved user input to acknowledge and must allow a later explicit
+    // fresh-admission retry. Keep it in the drain until settlement, then clear
+    // this unique attempt alone; raw editors and commands keep their barriers.
+    return accepted.then(
+      (value) => {
+        failedWrites.delete(identity);
+        return value;
+      },
+      (error) => {
+        failedWrites.delete(identity);
+        throw error;
+      },
+    );
   }
   function write<T>(
     identity: string,
@@ -516,6 +603,7 @@ export function createWorkspaceStore(
     before: WorkspaceRow | null,
     grant: LeadDraftGrant | null = null,
   ): Promise<WorkspaceAuthorization | undefined> {
+    assertOrdinaryDraftMutation(before);
     if (access.kind === 'fixture') return undefined;
     if (grant) {
       grant.assertCurrent();
@@ -626,6 +714,7 @@ export function createWorkspaceStore(
     captured?: { grant: LeadDraftGrant | null },
   ): Promise<WorkspaceDraft> {
     assertIdentity(module, id);
+    acceptDraftInput(module, id, writeIdentity);
     let json: string;
     let grant: LeadDraftGrant | null;
     try {
@@ -700,6 +789,94 @@ export function createWorkspaceStore(
       },
       grant ? grant.assertCurrent : undefined,
     );
+  }
+  async function seedCompletedDraft(
+    input: WorkspaceCompletedDraftSeed,
+    assertCurrent: () => void,
+  ): Promise<void> {
+    guard();
+    assertCurrent();
+    const before = input.expected;
+    const marker = parseCompletedDraft(before);
+    const fresh = storedWorkspaceAuthorization(input.freshAuthorization);
+    const grant = activeDraftGrant('leads', before.id);
+    if (
+      access.kind !== 'verified' ||
+      !marker ||
+      !fresh?.edit ||
+      !before.authorization?.edit ||
+      !grant ||
+      !sameDraftAuthorization(fresh, grant.authorization) ||
+      fresh.fingerprint !== before.authorization.fingerprint ||
+      fresh.branchId !== before.authorization.branchId ||
+      fresh.projection !== undefined ||
+      fresh.projectId !== undefined ||
+      fresh.edit.enrollmentGeneration !==
+        before.authorization.edit.enrollmentGeneration ||
+      fresh.edit.baseVersion !== before.authorization.edit.baseVersion + 1 ||
+      input.confirmation.kind !== 'draft' ||
+      input.confirmation.module !== 'workspace-commands' ||
+      input.confirmation.id !== marker.submissionId ||
+      input.confirmation.deleted !== 0 ||
+      input.confirmation.status !== 'confirmed'
+    )
+      throw new WorkspaceAccessDeniedError();
+    validateLeadDraftData(input.fields);
+    if (
+      Object.keys(input.fields).sort().join(',') !== 'location,name,notes,phone'
+    )
+      throw new WorkspaceAccessDeniedError();
+    const json = encodeData(input.fields);
+    const revision = before.revision + 1;
+    validateDraftWrite(before.revision, json);
+    if (!Number.isSafeInteger(revision))
+      throw new Error('Draft revision limit reached');
+    const inputClear = captureDraftInput(before.id);
+    const checkAdmission = () => {
+      assertCurrent();
+      grant.assertCurrent();
+      if (!inputClear())
+        throw new Error('Lead input needs attention before a new draft');
+    };
+    checkAdmission();
+    const identity = completionAttemptIdentity(before.id);
+    try {
+      await write(
+        identity,
+        async (check) => {
+          checkAdmission();
+          const row: WorkspaceRow = {
+            kind: 'draft',
+            module: 'leads',
+            id: before.id,
+            status: 'draft',
+            deleted: 0,
+            revision,
+            updatedAt: timestamp(),
+            json,
+            authorization: grant.authorization,
+          };
+          await persistence.commit(
+            {
+              writes: [
+                { type: 'draft', row, expectedRevision: before.revision },
+              ],
+              assertRows: [before, input.confirmation],
+            },
+            () => {
+              check();
+              checkAdmission();
+            },
+          );
+        },
+        checkAdmission,
+      );
+    } finally {
+      // A failed derived baseline preserves the marker/receipt or the already
+      // committed fresh row. It cannot clear any editor/command failure or
+      // prevent a later explicit admission from retrying its own baseline.
+      failedWrites.delete(identity);
+    }
   }
   function prepareProjection(
     batch: VerifiedSnapshot | VerifiedDelta,
@@ -942,7 +1119,9 @@ export function createWorkspaceStore(
             },
             captured,
           );
-          pending = result.catch(() => undefined);
+          // A later rejection before queueing must not replace an earlier
+          // accepted save in this editor's explicit-discard drain.
+          pending = Promise.allSettled([pending, result]).then(() => undefined);
           return result;
         },
         async discard() {
@@ -1006,8 +1185,10 @@ export function createWorkspaceStore(
       } catch (error) {
         return Promise.reject(error);
       }
+      const writeIdentity = JSON.stringify(['draft', module, id]);
+      acceptDraftInput(module, id, writeIdentity);
       return write(
-        JSON.stringify(['draft', module, id]),
+        writeIdentity,
         async (check) => {
           const before = await persistence.get('draft', module, id);
           check();
@@ -1236,6 +1417,9 @@ export function createWorkspaceStore(
     read,
     write,
     track,
+    trackDraftCompletion,
+    captureDraftInput,
+    seedCompletedDraft,
   });
   return store;
 }

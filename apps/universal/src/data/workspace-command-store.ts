@@ -19,7 +19,16 @@ import {
   type WorkspaceCommandPort,
   type WorkspaceCommandStore,
 } from './workspace-command-types.ts';
-import type { WorkspaceRow } from './workspace-types.ts';
+import {
+  draftMatchesOrigin,
+  makeCompletedDraft,
+  parseCompletedDraft,
+} from './workspace-draft-completion.ts';
+import type {
+  WorkspaceCommit,
+  WorkspaceData,
+  WorkspaceRow,
+} from './workspace-types.ts';
 
 const moduleKey = 'workspace-commands';
 const pageSize = 64;
@@ -153,7 +162,7 @@ function entry(value: unknown): Entry {
   }
   return Object.freeze({ ...command, state, attempts, nextAttemptAt, receipt });
 }
-function origin(value: unknown, command: Command): WorkspaceCommandOrigin {
+function origin(value: unknown, command?: Command): WorkspaceCommandOrigin {
   const metadata = exactObject(value, [
     'kind',
     'readFingerprint',
@@ -163,18 +172,18 @@ function origin(value: unknown, command: Command): WorkspaceCommandOrigin {
     'branchId',
     'baseVersion',
   ]);
-  const body = JSON.parse(command.body) as {
-    leadId: string;
-    baseVersion: number;
-  };
+  const body = command
+    ? (JSON.parse(command.body) as { leadId: string; baseVersion: number })
+    : null;
   if (
     metadata.kind !== 'lead-edit-v1' ||
     typeof metadata.readFingerprint !== 'string' ||
     !fingerprint.test(metadata.readFingerprint) ||
     typeof metadata.editFingerprint !== 'string' ||
     !fingerprint.test(metadata.editFingerprint) ||
-    metadata.leadId !== body.leadId ||
-    metadata.baseVersion !== body.baseVersion
+    (body !== null &&
+      (metadata.leadId !== body.leadId ||
+        metadata.baseVersion !== body.baseVersion))
   )
     invalid();
   const baseVersion = safeInteger(metadata.baseVersion, 1);
@@ -201,13 +210,37 @@ function sameOrigin(a: WorkspaceCommandOrigin, b: WorkspaceCommandOrigin) {
   );
 }
 function envelope(value: unknown): WorkspaceCommandEnvelope {
-  const retained = exactObject(value, ['version', 'entry', 'origin']);
-  if (retained.version !== 1) invalid();
+  const version =
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>).version
+      : undefined;
+  const retained = exactObject(
+    value,
+    version === 2
+      ? ['version', 'entry', 'origin', 'submittedDraft']
+      : ['version', 'entry', 'origin'],
+  );
+  if (retained.version !== 1 && retained.version !== 2) invalid();
   const retainedEntry = entry(retained.entry);
+  const retainedOrigin = origin(retained.origin, retainedEntry);
+  if (retained.version === 1)
+    return Object.freeze({
+      version: 1,
+      entry: retainedEntry,
+      origin: retainedOrigin,
+    });
+  let submittedDraft: Readonly<{ revision: number }> | null = null;
+  if (retained.submittedDraft !== null) {
+    const link = exactObject(retained.submittedDraft, ['revision']);
+    const revision = safeInteger(link.revision, 1);
+    if (revision > Number.MAX_SAFE_INTEGER - 2) invalid();
+    submittedDraft = Object.freeze({ revision });
+  }
   return Object.freeze({
-    version: 1,
+    version: 2,
     entry: retainedEntry,
-    origin: origin(retained.origin, retainedEntry),
+    origin: retainedOrigin,
+    submittedDraft,
   });
 }
 function sameEntry(a: Entry, b: Entry) {
@@ -218,6 +251,38 @@ function sameEntry(a: Entry, b: Entry) {
     a.nextAttemptAt === b.nextAttemptAt &&
     a.receipt === b.receipt
   );
+}
+function sameEnvelope(
+  a: WorkspaceCommandEnvelope,
+  b: WorkspaceCommandEnvelope,
+) {
+  return (
+    sameEntry(a.entry, b.entry) &&
+    sameOrigin(a.origin, b.origin) &&
+    a.version === b.version &&
+    (a.version === 1 ||
+      (b.version === 2 &&
+        a.submittedDraft?.revision === b.submittedDraft?.revision))
+  );
+}
+function immutableRow(row: WorkspaceRow): WorkspaceRow {
+  return Object.freeze({
+    ...row,
+    ...(row.feed ? { feed: Object.freeze({ ...row.feed }) } : {}),
+    ...(row.authorization
+      ? {
+          authorization: Object.freeze({
+            ...row.authorization,
+            ...(row.authorization.edit
+              ? { edit: Object.freeze({ ...row.authorization.edit }) }
+              : {}),
+          }),
+        }
+      : {}),
+  });
+}
+function fieldsFor(command: Command): WorkspaceData {
+  return (JSON.parse(command.body) as { fields: WorkspaceData }).fields;
 }
 
 /** Private adapter over the existing workspace queue, CAS and encrypted row
@@ -297,11 +362,12 @@ export function createWorkspaceCommandStore(
     retained: WorkspaceCommandEnvelope,
     expectedRevision: number | null,
     guard: WorkspaceCommandGuard,
+    extra: Omit<WorkspaceCommit, 'writes'> = {},
   ) {
     guard();
     const row = makeRow(retained, (expectedRevision ?? 0) + 1);
     await port.persistence.commit(
-      { writes: [{ type: 'draft', row, expectedRevision }] },
+      { ...extra, writes: [{ type: 'draft', row, expectedRevision }] },
       guard,
     );
     guard();
@@ -337,7 +403,32 @@ export function createWorkspaceCommandStore(
           // transition. It cannot leave this owner classified as disposable
           // read-only cache if the subsequent preparation/write fails.
           port.noteEditingAdmitted();
-          return { before, retained, next, guard: capturedGuard };
+          let complete: WorkspaceCommandGuard | null = null;
+          if (
+            action === 'confirm' &&
+            retained.version === 2 &&
+            retained.submittedDraft
+          ) {
+            try {
+              complete =
+                authority.captureDraftCompletion?.(retained, next) ?? null;
+            } catch (error) {
+              if (!(error instanceof WorkspaceCommandAccessError)) throw error;
+            }
+          }
+          const input = complete
+            ? port.captureDraftInput(retained.origin.leadId)
+            : () => false;
+          const eligible = () => {
+            if (!complete || !input()) return false;
+            try {
+              complete();
+              return input();
+            } catch {
+              return false;
+            }
+          };
+          return { before, retained, next, guard: capturedGuard, eligible };
         },
         () => capturedGuard(),
       )
@@ -352,16 +443,49 @@ export function createWorkspaceCommandStore(
             if (!latest || latest.revision !== prepared.before.revision)
               throw new Error('Stale retained workspace command revision');
             const retained = decode(latest);
-            if (
-              !sameEntry(retained.entry, prepared.retained.entry) ||
-              !sameOrigin(retained.origin, prepared.retained.origin)
-            )
+            if (!sameEnvelope(retained, prepared.retained))
               throw new Error('Stale retained workspace command original');
-            if (!sameEntry(retained.entry, prepared.next)) {
+            let completeDraft: WorkspaceCommit['completeDraft'];
+            if (
+              prepared.eligible() &&
+              retained.version === 2 &&
+              retained.submittedDraft
+            ) {
+              const draft = await port.persistence.get(
+                'draft',
+                'leads',
+                retained.origin.leadId,
+              );
+              guard();
+              if (
+                draft &&
+                draft.revision === retained.submittedDraft.revision &&
+                draftMatchesOrigin(
+                  draft,
+                  retained.origin,
+                  fieldsFor(retained.entry),
+                ) &&
+                prepared.eligible()
+              ) {
+                const expected = immutableRow(draft);
+                completeDraft = {
+                  expected,
+                  row: makeCompletedDraft(
+                    expected,
+                    retained.entry.id,
+                    retained.submittedDraft.revision,
+                    safeInteger(now()),
+                  ),
+                  eligible: prepared.eligible,
+                };
+              }
+            }
+            if (!sameEntry(retained.entry, prepared.next) || completeDraft) {
               await persist(
                 Object.freeze({ ...retained, entry: prepared.next }),
                 latest.revision,
                 guard,
+                completeDraft ? { completeDraft } : {},
               );
             }
             guard();
@@ -412,9 +536,10 @@ export function createWorkspaceCommandStore(
           throw new WorkspaceCommandAccessError();
         const admission = authority.admit(copied);
         const retained = envelope({
-          version: 1,
+          version: 2,
           entry: newEntry(copied),
           origin: admission.origin,
+          submittedDraft: null,
         });
         if (retained.origin.readFingerprint !== currentFingerprint)
           throw new WorkspaceCommandAccessError();
@@ -431,7 +556,7 @@ export function createWorkspaceCommandStore(
               copied.id,
             );
             guard();
-            const result = before ? decode(before) : retained;
+            let result = before ? decode(before) : retained;
             if (
               !sameOriginal(result.entry, copied) ||
               !sameOrigin(result.origin, retained.origin)
@@ -439,9 +564,35 @@ export function createWorkspaceCommandStore(
               throw new Error(
                 'Command identity already retains another original or origin',
               );
+            let assertedDraft: WorkspaceRow | undefined;
+            if (!before) {
+              const draft = await port.persistence.get(
+                'draft',
+                'leads',
+                result.origin.leadId,
+              );
+              guard();
+              if (
+                draft &&
+                draftMatchesOrigin(draft, result.origin, fieldsFor(copied))
+              ) {
+                assertedDraft = immutableRow(draft);
+                result = envelope({
+                  ...result,
+                  version: 2,
+                  submittedDraft: { revision: draft.revision },
+                });
+              }
+            }
             finalGuard = combine(admitted, authority.capture('read', result));
             guard();
-            if (!before) await persist(result, null, guard);
+            if (!before)
+              await persist(
+                result,
+                null,
+                guard,
+                assertedDraft ? { assertRows: [assertedDraft] } : {},
+              );
             guard();
             return result.entry;
           },
@@ -560,6 +711,118 @@ export function createWorkspaceCommandStore(
       } catch (error) {
         return Promise.reject(error);
       }
+    },
+    beginDraftAfterConfirmation(leadId, callerGuard) {
+      let guard = combine(callerGuard);
+      const pending = port
+        .read(
+          async () => {
+            guard();
+            identifier(leadId);
+            const saved = await port.persistence.get('draft', 'leads', leadId);
+            guard();
+            if (!saved) return null;
+            const marker = parseCompletedDraft(saved);
+            if (!marker) return null;
+            const expected = immutableRow(saved);
+            const commandRow = await port.persistence.get(
+              'draft',
+              moduleKey,
+              marker.submissionId,
+            );
+            guard();
+            if (!commandRow) invalid();
+            const retained = decode(commandRow);
+            if (
+              retained.version !== 2 ||
+              !retained.submittedDraft ||
+              retained.entry.state !== 'confirmed' ||
+              retained.origin.leadId !== leadId ||
+              retained.submittedDraft.revision !==
+                marker.submittedDraftRevision ||
+              expected.revision !== retained.submittedDraft.revision + 1
+            )
+              invalid();
+            const previousAuthorization = expected.authorization;
+            if (
+              !previousAuthorization?.edit ||
+              previousAuthorization.projection !== undefined ||
+              previousAuthorization.projectId !== undefined ||
+              !sameOrigin(
+                retained.origin,
+                origin({
+                  kind: previousAuthorization.edit.kind,
+                  readFingerprint: previousAuthorization.fingerprint,
+                  editFingerprint: previousAuthorization.edit.fingerprint,
+                  enrollmentGeneration:
+                    previousAuthorization.edit.enrollmentGeneration,
+                  leadId: expected.id,
+                  branchId: previousAuthorization.branchId ?? null,
+                  baseVersion: previousAuthorization.edit.baseVersion,
+                }),
+              )
+            )
+              invalid();
+            if (!authority.captureDraftHandoff)
+              throw new WorkspaceCommandAccessError();
+            const handoff = authority.captureDraftHandoff(retained);
+            const fresh = origin(handoff.origin);
+            const rawFields = exactObject(handoff.fields, [
+              'name',
+              'phone',
+              'location',
+              'notes',
+            ]);
+            if (
+              Object.values(rawFields).some(
+                (field) => typeof field !== 'string',
+              ) ||
+              fresh.readFingerprint !== currentFingerprint ||
+              fresh.readFingerprint !== retained.origin.readFingerprint ||
+              fresh.enrollmentGeneration !==
+                retained.origin.enrollmentGeneration ||
+              fresh.leadId !== retained.origin.leadId ||
+              fresh.branchId !== retained.origin.branchId ||
+              fresh.baseVersion !== retained.origin.baseVersion + 1 ||
+              typeof handoff.assertCurrent !== 'function'
+            )
+              throw new WorkspaceCommandAccessError();
+            const fields = Object.freeze({ ...rawFields }) as WorkspaceData;
+            const assertHandoff = handoff.assertCurrent.bind(handoff);
+            guard = combine(callerGuard, assertHandoff);
+            guard();
+            port.noteEditingAdmitted();
+            return {
+              expected,
+              confirmation: immutableRow(commandRow),
+              freshAuthorization: Object.freeze({
+                fingerprint: fresh.readFingerprint,
+                ...(fresh.branchId === null
+                  ? {}
+                  : { branchId: fresh.branchId }),
+                edit: Object.freeze({
+                  kind: 'lead-edit-v1' as const,
+                  fingerprint: fresh.editFingerprint,
+                  enrollmentGeneration: fresh.enrollmentGeneration,
+                  baseVersion: fresh.baseVersion,
+                }),
+              }),
+              fields,
+            };
+          },
+          () => guard(),
+        )
+        .then(async (prepared) => {
+          guard();
+          if (!prepared) return false;
+          await port.seedCompletedDraft(prepared, guard);
+          guard();
+          return true;
+        });
+      return port.trackDraftCompletion(leadId, pending).then((completed) => {
+        guard();
+        return completed;
+      });
     },
     inspectNext(restart) {
       const scan = inspectTail.then(() => {
