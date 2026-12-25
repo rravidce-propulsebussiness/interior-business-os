@@ -1,5 +1,9 @@
 import 'server-only';
 import {
+  readUniversalJsonBody,
+  UniversalBodyError,
+} from './universal-json-body';
+import {
   PROJECT_GATE_ORIGINAL_MAX_UNITS,
   PROJECT_GATE_REQUEST_MAX_BYTES,
   PROJECT_GATE_RESPONSE_MAX_BYTES,
@@ -45,80 +49,6 @@ const input = z
   })
   .strict();
 
-class RequestBodyError extends Error {
-  readonly status: number;
-  readonly code: string;
-
-  constructor(status: number, code: string) {
-    super(code);
-    this.status = status;
-    this.code = code;
-  }
-}
-
-async function readInput(request: Request): Promise<unknown> {
-  const mime = request.headers.get('content-type')?.split(';')[0]?.trim();
-  if (mime?.toLowerCase() !== 'application/json')
-    throw new RequestBodyError(415, 'UNSUPPORTED_MEDIA_TYPE');
-  const encoding = request.headers
-    .get('content-encoding')
-    ?.trim()
-    .toLowerCase();
-  if (encoding && encoding !== 'identity')
-    throw new RequestBodyError(415, 'UNSUPPORTED_CONTENT_ENCODING');
-  const length = request.headers.get('content-length');
-  let declared: number | null = null;
-  if (length !== null) {
-    if (!/^\d+$/.test(length))
-      throw new RequestBodyError(400, 'VALIDATION_FAILED');
-    declared = Number(length);
-    if (
-      !Number.isSafeInteger(declared) ||
-      declared > PROJECT_GATE_REQUEST_MAX_BYTES
-    )
-      throw new RequestBodyError(413, 'PAYLOAD_TOO_LARGE');
-  }
-  if (!request.body) throw new RequestBodyError(400, 'VALIDATION_FAILED');
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      if (request.signal.aborted)
-        throw new RequestBodyError(400, 'VALIDATION_FAILED');
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > PROJECT_GATE_REQUEST_MAX_BYTES)
-        throw new RequestBodyError(413, 'PAYLOAD_TOO_LARGE');
-      chunks.push(value);
-    }
-  } catch (error) {
-    try {
-      await reader.cancel();
-    } catch {
-      // A disconnected request may already have closed its stream.
-    }
-    if (error instanceof RequestBodyError) throw error;
-    throw new RequestBodyError(400, 'VALIDATION_FAILED');
-  } finally {
-    reader.releaseLock();
-  }
-  if (declared !== null && declared !== size)
-    throw new RequestBodyError(400, 'VALIDATION_FAILED');
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  try {
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  } catch {
-    throw new RequestBodyError(400, 'VALIDATION_FAILED');
-  }
-}
-
 /** A fixed route chooses commit or receipt lookup. Neither a request field nor
  * an error can switch a receipt lookup into a writer or initiate a retry. */
 export async function universalProjectGate(
@@ -129,7 +59,7 @@ export async function universalProjectGate(
     requireUniversalStaging();
     universalQuery(request, []);
     const payload: ProjectGateApiRequest = input.parse(
-      await readInput(request),
+      await readUniversalJsonBody(request, PROJECT_GATE_REQUEST_MAX_BYTES),
     );
     const { original } = payload;
     const services = await universalServices(request);
@@ -155,7 +85,7 @@ export async function universalProjectGate(
       throw new DomainError('INTERNAL_ERROR');
     return universalJson(response);
   } catch (error) {
-    if (error instanceof RequestBodyError)
+    if (error instanceof UniversalBodyError)
       return universalJson({ error: error.code }, error.status);
     if (error instanceof z.ZodError || error instanceof SyntaxError)
       return universalFailure(new DomainError('VALIDATION_FAILED'));

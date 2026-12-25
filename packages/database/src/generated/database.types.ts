@@ -14842,6 +14842,8 @@ export interface Database {
         };
         Returns: Json;
       };
+      universal_lead_authority: { Args: { p_org: string }; Returns: Json };
+      universal_lead_snapshot: { Args: { p_org: string }; Returns: Json };
       website_asset_manage: {
         Args: {
           p_organization_id: string;

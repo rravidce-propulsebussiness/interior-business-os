@@ -35,9 +35,10 @@ env:
   EXPO_NO_TELEMETRY: '1'
   BUSINESS_OS_SKIP_AUTOBUILD: '1'
 concurrency:
-  group: v3-universal-${{ github.ref }}
-  # Validation has no deployment or production writes. A superseded queued
-  # simulator job must not prevent the current commit from starting its gates.
+  group: v3-universal-${{ github.ref }}-${{ github.sha }}
+  # Separate commits must finish native validation: frequent pushes previously
+  # cancelled compilation. Cancel only duplicate runs of the same ref and commit.
+  # This workflow has no deployment or production writes.
   cancel-in-progress: true
 jobs:
   data-foundation:
@@ -83,6 +84,9 @@ jobs:
           packages/database/src/bearer-server.test.ts
           packages/database/src/auth-errors.test.ts
           apps/business-app/src/app/api/universal
+          apps/business-app/src/lib/android-push-registration.test.ts
+          apps/business-app/src/lib/whatsapp-calling-route.test.ts
+          apps/business-app/src/lib/whatsapp-incoming.test.ts
           apps/business-app/src/app/auth/android/password/route.test.ts
           apps/business-app/src/app/auth/android/google/route.test.ts
           apps/business-app/src/lib/mobile-project-gate-delivery.test.ts

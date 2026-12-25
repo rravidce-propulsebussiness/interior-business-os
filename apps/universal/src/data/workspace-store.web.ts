@@ -16,6 +16,13 @@ import {
   planProjection,
   WorkspaceDraftConflictError,
 } from './workspace-projection.ts';
+import {
+  createWorkspaceAuthorityBoundary,
+  nextAuthorityBinding,
+  storedWorkspaceAuthorization,
+  validateAuthorityBinding,
+  WorkspaceAuthorityChangedError,
+} from './workspace-authority.ts';
 import type {
   ScopedWorkspaceStore,
   WorkspaceOptions,
@@ -31,7 +38,7 @@ export type {
 } from './workspace-types.ts';
 
 type EncryptedRow = Omit<WorkspaceRow, 'json'> & {
-  envelopeVersion?: 2;
+  envelopeVersion?: 2 | 3;
   iv: Uint8Array<ArrayBuffer>;
   ciphertext: ArrayBuffer;
 };
@@ -178,6 +185,8 @@ function identical(a: EncryptedRow | null, b: EncryptedRow | null): boolean {
     a.updatedAt === b.updatedAt &&
     a.deleted === b.deleted &&
     a.envelopeVersion === b.envelopeVersion &&
+    JSON.stringify(a.authorization ?? null) ===
+      JSON.stringify(b.authorization ?? null) &&
     equalCursor(a.feed ?? null, b.feed ?? null) &&
     bytesEqual(a.iv, b.iv) &&
     bytesEqual(new Uint8Array(a.ciphertext), new Uint8Array(b.ciphertext))
@@ -198,7 +207,9 @@ export async function openWorkspaceStore(
     scope: { ...options.scope },
     access: { ...options.access },
   };
-  const openingGuard = () => assertWorkspaceOptions(options);
+  assertWorkspaceOptions(options);
+  const authority = createWorkspaceAuthorityBoundary(options);
+  const openingGuard = () => authority.assertCurrent();
   openingGuard();
   if (typeof indexedDB === 'undefined' || !globalThis.crypto?.subtle)
     throw new Error(
@@ -221,8 +232,65 @@ export async function openWorkspaceStore(
   );
   try {
     const key = await getEncryptionKey(db, openingGuard);
+    let authorityRotated = false;
+    let activation: string | null = null;
+    if (authority.binding) {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(['rows', 'meta'], 'readwrite');
+        let failure: unknown;
+        const check = () => {
+          try {
+            openingGuard();
+            return true;
+          } catch (error) {
+            failure = error;
+            tx.abort();
+            return false;
+          }
+        };
+        tx.oncomplete = () => resolve();
+        tx.onabort = tx.onerror = () =>
+          reject(failure ?? new Error('Cannot bind workspace authority'));
+        const meta = tx.objectStore('meta');
+        const request = meta.get('authority_binding');
+        request.onsuccess = () => {
+          if (!check()) return;
+          try {
+            const stored = validateAuthorityBinding(request.result);
+            const admitted = nextAuthorityBinding(stored, authority.binding!);
+            activation = admitted.activation;
+            authorityRotated =
+              stored?.fingerprint !== authority.binding!.fingerprint ||
+              stored?.revoked === true;
+            if (authorityRotated) {
+              const rows = tx.objectStore('rows').openCursor();
+              rows.onsuccess = () => {
+                if (!check()) return;
+                const cursor = rows.result;
+                if (!cursor) return;
+                if ((cursor.value as EncryptedRow).kind === 'record')
+                  cursor.delete();
+                cursor.continue();
+              };
+              meta.delete('cursor');
+              for (const domain of Object.keys(domainModules))
+                meta.delete('feed:' + domain);
+              meta.put(false, 'sync_enabled');
+            }
+            const changed = meta.put(admitted, 'authority_binding');
+            changed.onsuccess = () => {
+              check();
+            };
+          } catch (error) {
+            failure = error;
+            tx.abort();
+          }
+        };
+      });
+      openingGuard();
+    }
     function associatedData(
-      row: Omit<WorkspaceRow, 'json'> & { envelopeVersion?: 2 },
+      row: Omit<WorkspaceRow, 'json'> & { envelopeVersion?: 2 | 3 },
     ): Uint8Array<ArrayBuffer> {
       const legacy = [
         scopeIdentity,
@@ -235,25 +303,41 @@ export async function openWorkspaceStore(
         row.deleted,
       ];
       if (row.envelopeVersion === undefined) {
-        if (row.feed !== undefined)
+        if (row.feed !== undefined || row.authorization !== undefined)
           throw new Error('Unauthenticated legacy feed metadata');
         return new TextEncoder().encode(JSON.stringify(legacy));
       }
-      if (row.envelopeVersion !== 2)
+      if (row.envelopeVersion !== 2 && row.envelopeVersion !== 3)
         throw new Error('Unsupported workspace encryption envelope');
+      if (row.envelopeVersion === 2 && row.authorization !== undefined)
+        throw new Error('Unauthenticated workspace authority metadata');
       if (row.feed) validateCursor(row.feed);
+      const authorization = storedWorkspaceAuthorization(row.authorization);
+      if (row.envelopeVersion === 3 && !authorization)
+        throw new Error('Missing workspace authority metadata');
       return new TextEncoder().encode(
         JSON.stringify([
           ...legacy,
-          2,
+          row.envelopeVersion,
           row.feed?.generation ?? null,
           row.feed?.revision ?? null,
+          ...(row.envelopeVersion === 3
+            ? [
+                authorization!.fingerprint,
+                authorization!.projection ?? null,
+                authorization!.branchId ?? null,
+                authorization!.projectId ?? null,
+              ]
+            : []),
         ]),
       );
     }
     async function seal(row: WorkspaceRow): Promise<EncryptedRow> {
       const { json, ...fields } = row;
-      const metadata = { ...fields, envelopeVersion: 2 as const };
+      const metadata = {
+        ...fields,
+        envelopeVersion: (row.authorization ? 3 : 2) as 2 | 3,
+      };
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const ciphertext = await crypto.subtle.encrypt(
         { name: 'AES-GCM', iv, additionalData: associatedData(metadata) },
@@ -349,13 +433,39 @@ export async function openWorkspaceStore(
             `business-os-v3-${options.access.kind}-${digest}`,
           )
         : null;
+    const isActivation = (value: unknown): value is string =>
+      typeof value === 'string' &&
+      /^(?:0|[1-9][0-9]{0,18})$/.test(value) &&
+      BigInt(value) <= 9223372036854775807n;
     if (channel)
       channel.onmessage = (event: MessageEvent<unknown>) => {
         if (
           event.data &&
           typeof event.data === 'object' &&
           'revoked' in event.data &&
-          event.data.revoked === true
+          event.data.revoked === true &&
+          (!authority.binding ||
+            ('fingerprint' in event.data &&
+              event.data.fingerprint === authority.binding.fingerprint &&
+              'activation' in event.data &&
+              isActivation(event.data.activation) &&
+              BigInt(event.data.activation) >= BigInt(activation!)))
+        ) {
+          void workspace?.close().catch(() => undefined);
+          return;
+        }
+        if (
+          authority.binding &&
+          event.data &&
+          typeof event.data === 'object' &&
+          'authorityFingerprint' in event.data &&
+          'activation' in event.data &&
+          isActivation(event.data.activation) &&
+          BigInt(event.data.activation) > BigInt(activation!) &&
+          (event.data.authorityFingerprint !== authority.binding.fingerprint ||
+            ('retiredThrough' in event.data &&
+              isActivation(event.data.retiredThrough) &&
+              BigInt(activation!) <= BigInt(event.data.retiredThrough)))
         ) {
           void workspace?.close().catch(() => undefined);
           return;
@@ -368,6 +478,29 @@ export async function openWorkspaceStore(
           }
         }
       };
+    async function assertBinding(): Promise<void> {
+      if (retired) throw new Error('Workspace scope is closed');
+      openingGuard();
+      if (authority.binding) {
+        const stored = validateAuthorityBinding(
+          await readRequest(db, 'meta', 'authority_binding'),
+        );
+        if (
+          stored?.fingerprint !== authority.binding.fingerprint ||
+          stored.revoked ||
+          BigInt(activation!) <= BigInt(stored.retiredThrough)
+        )
+          throw new WorkspaceAuthorityChangedError();
+      }
+      if (retired) throw new Error('Workspace scope is closed');
+      openingGuard();
+    }
+    async function readScoped<T>(operation: () => Promise<T>): Promise<T> {
+      await assertBinding();
+      const result = await operation();
+      await assertBinding();
+      return result;
+    }
     function readProjection(domain: Domain): Promise<RawProjection> {
       assertDomain(domain);
       return new Promise((resolve, reject) => {
@@ -393,71 +526,86 @@ export async function openWorkspaceStore(
     }
     const persistence: WorkspacePersistence = {
       async get(kind, module, id) {
-        const value = await readRequest<EncryptedRow>(
-          db,
-          'rows',
-          rowKey(kind, module, id),
-        );
-        return value ? unseal(value) : null;
+        return readScoped(async () => {
+          const value = await readRequest<EncryptedRow>(
+            db,
+            'rows',
+            rowKey(kind, module, id),
+          );
+          return value ? unseal(value) : null;
+        });
       },
       async list(kind, module, query) {
-        const values = await new Promise<EncryptedRow[]>((resolve, reject) => {
-          const tx = db.transaction('rows', 'readonly');
-          const hasStatus = query.status !== undefined;
-          const index = tx
-            .objectStore('rows')
-            .index(hasStatus ? 'status_page' : 'module_page');
-          const prefix = hasStatus
-            ? [kind, module, query.status!]
-            : [kind, module];
-          const request = index.openCursor(
-            IDBKeyRange.bound(
-              query.after === undefined ? prefix : [...prefix, query.after],
-              [...prefix, '\uffff'],
-              query.after !== undefined,
-            ),
+        return readScoped(async () => {
+          const values = await new Promise<EncryptedRow[]>(
+            (resolve, reject) => {
+              const tx = db.transaction('rows', 'readonly');
+              const hasStatus = query.status !== undefined;
+              const index = tx
+                .objectStore('rows')
+                .index(hasStatus ? 'status_page' : 'module_page');
+              const prefix = hasStatus
+                ? [kind, module, query.status!]
+                : [kind, module];
+              const request = index.openCursor(
+                IDBKeyRange.bound(
+                  query.after === undefined ? prefix : [...prefix, query.after],
+                  [...prefix, '\uffff'],
+                  query.after !== undefined,
+                ),
+              );
+              let skipped = 0;
+              const page: EncryptedRow[] = [];
+              request.onsuccess = () => {
+                const cursor = request.result;
+                if (!cursor || page.length >= query.limit) return;
+                const row = cursor.value as EncryptedRow;
+                if (!row.deleted && skipped++ >= query.offset) page.push(row);
+                cursor.continue();
+              };
+              tx.oncomplete = () => resolve(page);
+              tx.onabort = tx.onerror = () =>
+                reject(new Error('Workspace page read failed'));
+            },
           );
-          let skipped = 0;
-          const page: EncryptedRow[] = [];
-          request.onsuccess = () => {
-            const cursor = request.result;
-            if (!cursor || page.length >= query.limit) return;
-            const row = cursor.value as EncryptedRow;
-            if (!row.deleted && skipped++ >= query.offset) page.push(row);
-            cursor.continue();
-          };
-          tx.oncomplete = () => resolve(page);
-          tx.onabort = tx.onerror = () =>
-            reject(new Error('Workspace page read failed'));
+          return Promise.all(values.map(unseal));
         });
-        return Promise.all(values.map(unseal));
       },
-      getCursor: () => readRequest<string>(db, 'meta', 'cursor'),
+      getCursor: () =>
+        readScoped(() => readRequest<string>(db, 'meta', 'cursor')),
       getDomainCursor: async (domain) => {
         assertDomain(domain);
-        return storedCursor(
-          await readRequest<Cursor>(db, 'meta', 'feed:' + domain),
+        return readScoped(async () =>
+          storedCursor(await readRequest<Cursor>(db, 'meta', 'feed:' + domain)),
         );
       },
       async getProjection(domain) {
-        const raw = await readProjection(domain);
-        return {
-          cursor: raw.cursor,
-          rows: await Promise.all(raw.rows.map(unseal)),
-        };
+        return readScoped(async () => {
+          const raw = await readProjection(domain);
+          return {
+            cursor: raw.cursor,
+            rows: await Promise.all(raw.rows.map(unseal)),
+          };
+        });
       },
       async getSettings() {
-        return {
+        return readScoped(async () => ({
           syncEnabled:
             (await readRequest<boolean>(db, 'meta', 'sync_enabled')) === true,
-        };
+        }));
       },
       async commit(change, guard) {
+        await assertBinding();
         guard();
         const prepared = new Map<string, PreparedRow>();
         const legacyDomains = new Set<Domain>();
         for (const write of change.writes) {
           const row = write.row;
+          if (
+            authority.binding &&
+            row.authorization?.fingerprint !== authority.binding.fingerprint
+          )
+            throw new WorkspaceAuthorityChangedError();
           const identity = mapKey(row.kind, row.module, row.id);
           let entry = prepared.get(identity);
           if (!entry) {
@@ -483,6 +631,12 @@ export async function openWorkspaceStore(
         let beforeProjection: RawProjection | undefined;
         if (change.projection) {
           const update = change.projection;
+          if (
+            authority.binding &&
+            update.kind !== 'invalidate' &&
+            update.authorization?.fingerprint !== authority.binding.fingerprint
+          )
+            throw new WorkspaceAuthorityChangedError();
           beforeProjection = await readProjection(update.domain);
           const rows = await Promise.all(beforeProjection.rows.map(unseal));
           const planned = planProjection(
@@ -515,6 +669,7 @@ export async function openWorkspaceStore(
             next: entry.next ? await seal(entry.next) : null,
           })),
         );
+        await assertBinding();
         guard();
         await new Promise<void>((resolve, reject) => {
           const tx = db.transaction(['rows', 'meta'], 'readwrite');
@@ -553,7 +708,8 @@ export async function openWorkspaceStore(
             changes.length +
             legacyDomains.size +
             (change.cursor ? 1 : 0) +
-            (change.projection ? 2 : 0);
+            (change.projection ? 2 : 0) +
+            (authority.binding ? 1 : 0);
           const watched = (request: IDBRequest) => {
             request.onsuccess = () => {
               check();
@@ -591,6 +747,19 @@ export async function openWorkspaceStore(
           if (!remaining) {
             apply();
             return;
+          }
+          if (authority.binding) {
+            const request = meta.get('authority_binding');
+            request.onsuccess = () =>
+              checked(() => {
+                const stored = validateAuthorityBinding(request.result);
+                if (
+                  stored?.fingerprint !== authority.binding!.fingerprint ||
+                  stored.revoked ||
+                  BigInt(activation!) <= BigInt(stored.retiredThrough)
+                )
+                  throw new WorkspaceAuthorityChangedError();
+              });
           }
           for (const item of changes) {
             const request = rows.get(item.identity);
@@ -671,7 +840,12 @@ export async function openWorkspaceStore(
       },
       retire(revoked) {
         retired = true;
-        if (revoked) channel?.postMessage({ revoked: true });
+        if (revoked)
+          channel?.postMessage({
+            revoked: true,
+            fingerprint: authority.binding?.fingerprint,
+            activation,
+          });
         for (const tx of activeWrites) {
           try {
             tx.abort();
@@ -683,7 +857,11 @@ export async function openWorkspaceStore(
       async revoke(guardRetired) {
         guardRetired();
         if (!retired) throw new Error('Revocation cleanup requires retirement');
-        channel?.postMessage({ revoked: true });
+        channel?.postMessage({
+          revoked: true,
+          fingerprint: authority.binding?.fingerprint,
+          activation,
+        });
         await new Promise<void>((resolve, reject) => {
           const tx = db.transaction(['rows', 'meta'], 'readwrite');
           let failure: unknown;
@@ -700,24 +878,52 @@ export async function openWorkspaceStore(
           tx.oncomplete = () => resolve();
           tx.onabort = tx.onerror = () =>
             reject(failure ?? new Error('Revoked cache cleanup failed'));
-          const rows = tx.objectStore('rows');
-          const request = rows.openCursor();
-          request.onsuccess = () => {
-            if (!check()) return;
-            const cursor = request.result;
-            if (!cursor) return;
-            if ((cursor.value as EncryptedRow).kind === 'record')
-              cursor.delete();
-            cursor.continue();
+          const erase = () => {
+            const rows = tx.objectStore('rows');
+            const request = rows.openCursor();
+            request.onsuccess = () => {
+              if (!check()) return;
+              const cursor = request.result;
+              if (!cursor) return;
+              if ((cursor.value as EncryptedRow).kind === 'record')
+                cursor.delete();
+              cursor.continue();
+            };
+            const meta = tx.objectStore('meta');
+            meta.delete('cursor');
+            for (const domain of Object.keys(domainModules))
+              meta.delete('feed:' + domain);
+            const changed = meta.put(false, 'sync_enabled');
+            changed.onsuccess = () => {
+              check();
+            };
           };
-          const meta = tx.objectStore('meta');
-          meta.delete('cursor');
-          for (const domain of Object.keys(domainModules))
-            meta.delete('feed:' + domain);
-          const changed = meta.put(false, 'sync_enabled');
-          changed.onsuccess = () => {
-            check();
-          };
+          if (authority.binding) {
+            const request = tx.objectStore('meta').get('authority_binding');
+            request.onsuccess = () => {
+              if (!check()) return;
+              try {
+                const stored = validateAuthorityBinding(request.result);
+                if (
+                  stored?.fingerprint === authority.binding!.fingerprint &&
+                  stored.activation === activation
+                ) {
+                  tx.objectStore('meta').put(
+                    {
+                      ...stored,
+                      retiredThrough: stored.activation,
+                      revoked: true,
+                    },
+                    'authority_binding',
+                  );
+                  erase();
+                }
+              } catch (error) {
+                failure = error;
+                tx.abort();
+              }
+            };
+          } else erase();
         });
       },
       async close() {
@@ -729,6 +935,13 @@ export async function openWorkspaceStore(
     // Payloads and their scope metadata are authenticated. Index metadata is visible. Same-origin
     // JavaScript can use the non-extractable key; XSS, eviction and device policy remain release gates.
     const workspace = createWorkspaceStore(persistence, options);
+    if (authorityRotated)
+      channel?.postMessage({
+        authorityFingerprint: authority.binding!.fingerprint,
+        activation,
+        // A rotation retires every preceding activation, including the revoked predecessor.
+        retiredThrough: (BigInt(activation!) - 1n).toString(),
+      });
     return workspace;
   } catch (error) {
     db.close();

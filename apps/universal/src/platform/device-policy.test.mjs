@@ -172,23 +172,40 @@ test('invalid document tables and oversized data fail before a print dialog is r
   );
 });
 
-test('device access checks live permission and expiry rather than treating biometrics as login', () => {
-  let lease = {
+test('a verified lead-read authority cannot authorize device operations or exports and expiry remains final', () => {
+  const scope = {
+    userId: '00000000-0000-0000-0000-000000000001',
+    organizationId: '00000000-0000-0000-0000-000000000002',
+  };
+  const lease = {
     scope,
+    fingerprint: 'a'.repeat(64),
     issuedAt: 0,
     expiresAt: 2000,
-    permissions: ['workspace:read'],
+    capabilities: [
+      {
+        module: 'leads',
+        domain: 'lead',
+        projection: 'lead-root-v1',
+        scope: { kind: 'organization' },
+        actions: ['record:read', 'projection:replace'],
+      },
+    ],
   };
   let now = 1000;
   const device = createDeviceScope({
     scope,
-    access: { kind: 'verified', getLease: () => lease },
+    access: {
+      kind: 'verified',
+      fingerprint: lease.fingerprint,
+      getAuthority: () => lease,
+    },
     now: () => now,
   });
-  device.check();
-  assert.throws(() => device.check('workspace:draft'), /revoked/);
-  lease = { ...lease, permissions: ['workspace:read', 'workspace:draft'] };
-  device.check('workspace:draft');
+  assert.throws(() => device.check(), /No verified/);
+  assert.throws(() => device.check('workspace:draft'), /No verified/);
   now = 2000;
   assert.throws(() => device.check(), /expired/);
+  now = 1000;
+  assert.throws(() => device.check(), /closed/);
 });

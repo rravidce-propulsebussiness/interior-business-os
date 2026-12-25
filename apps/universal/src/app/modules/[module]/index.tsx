@@ -69,9 +69,13 @@ export default function Register() {
     <Screen
       scroll={false}
       title={definition.title}
-      subtitle="Read and prepare work from the database on this device."
+      subtitle={
+        store?.can('draft:write', id)
+          ? 'Read and prepare work from the database on this device.'
+          : 'View the authorized records saved on this device.'
+      }
       actions={
-        id === 'quotations' ? (
+        !store?.can('draft:write', id) ? undefined : id === 'quotations' ? (
           <Button
             title="Prepare quotation"
             onPress={() => router.push('/quotations')}
@@ -93,7 +97,11 @@ export default function Register() {
           setSearch(value.slice(0, 500));
           setOffset(0);
         }}
-        placeholder="Search saved records and drafts"
+        placeholder={
+          store?.can('draft:read', id)
+            ? 'Search saved records and drafts'
+            : 'Search authorized records'
+        }
       />
       {error && <Notice error>{error}</Notice>}
       <Card style={{ flex: 1, minHeight: 150 }}>
@@ -102,7 +110,11 @@ export default function Register() {
         ) : !rows.length ? (
           <Empty
             title="No local records"
-            detail="Records appear after authorized synchronization. Drafts stay here until they are submitted and confirmed."
+            detail={
+              store?.mode === 'verified'
+                ? 'No records matched this search in the latest authorized snapshot.'
+                : 'Records appear after authorized synchronization. Drafts stay here until they are submitted and confirmed.'
+            }
           />
         ) : (
           <FlatList

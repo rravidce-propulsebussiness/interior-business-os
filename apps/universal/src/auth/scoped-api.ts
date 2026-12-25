@@ -1,6 +1,7 @@
 import type { TenantAccessContext } from '@business-os/core';
 import type { AuthConfiguration } from './config';
 import { AuthClientError } from './errors';
+import { untilAborted, boundedJsonResponse } from './http-response';
 import type { SessionEpoch } from './session-epoch';
 import { validIdentity, type SessionScope } from './session-epoch';
 
@@ -64,7 +65,6 @@ export type UniversalFetch = (
 const maxResponseBytes = 2 * 1024 * 1024;
 const maxCursorLength = 1024;
 const opaqueCursor = /^[A-Za-z0-9_-]+$/;
-const encoder = new TextEncoder();
 
 function invalid(): never {
   throw new AuthClientError('INVALID_RESPONSE');
@@ -236,56 +236,6 @@ function readDirectory(
   };
 }
 
-async function boundedJson(response: Response): Promise<unknown> {
-  if (
-    !/^application\/json(?:\s*;|$)/i.test(
-      response.headers.get('content-type') ?? '',
-    )
-  )
-    return invalid();
-  const declared = response.headers.get('content-length');
-  if (
-    declared !== null &&
-    (!/^\d+$/.test(declared) || Number(declared) > maxResponseBytes)
-  )
-    return invalid();
-  let content = '';
-  // Browser streams can be bounded while reading. RN's fetch may expose only
-  // text(); that fallback still rejects oversized data before parsing/caching.
-  if (response.body?.getReader) {
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let size = 0;
-    try {
-      while (true) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        size += chunk.value.byteLength;
-        if (size > maxResponseBytes) {
-          await reader.cancel();
-          return invalid();
-        }
-        content += decoder.decode(chunk.value, { stream: true });
-      }
-      content += decoder.decode();
-    } finally {
-      reader.releaseLock();
-    }
-  } else {
-    content = await response.text();
-    if (encoder.encode(content).byteLength > maxResponseBytes) return invalid();
-  }
-  try {
-    return JSON.parse(content, (key, value: unknown) => {
-      if (key === '__proto__' || key === 'prototype' || key === 'constructor')
-        return invalid();
-      return value;
-    });
-  } catch {
-    return invalid();
-  }
-}
-
 /** Explicit GETs only: no command dispatch, automatic retry or mutation replay. */
 export class ScopedApiTransport {
   constructor(
@@ -363,25 +313,36 @@ export class ScopedApiTransport {
     });
     const timeout = setTimeout(() => controller.abort(), 20_000);
     try {
-      const token = await this.tokens.getAccessToken(scope);
+      const token = await untilAborted(
+        this.tokens.getAccessToken(scope),
+        controller.signal,
+      );
       if (!this.tokens.scope.isCurrent(scope))
         throw new AuthClientError('SESSION_CHANGED');
       if (controller.signal.aborted)
         throw new AuthClientError('NETWORK_UNAVAILABLE');
-      const response = await this.request(url.toString(), {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/json',
-        },
-        credentials: 'omit',
-        cache: 'no-store',
-        redirect: 'error',
-        referrerPolicy: 'no-referrer',
-        signal: controller.signal,
-      });
+      const response = await untilAborted(
+        this.request(url.toString(), {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/json',
+          },
+          credentials: 'omit',
+          cache: 'no-store',
+          redirect: 'error',
+          referrerPolicy: 'no-referrer',
+          signal: controller.signal,
+        }),
+        controller.signal,
+      );
       if (!this.tokens.scope.isCurrent(scope))
         throw new AuthClientError('SESSION_CHANGED');
+      if (
+        response.redirected ||
+        (response.url && response.url !== url.toString())
+      )
+        return invalid();
       if (!response.ok) {
         if (response.status === 401)
           throw new AuthClientError('AUTHENTICATION_FAILED');
@@ -390,7 +351,12 @@ export class ScopedApiTransport {
           throw new AuthClientError('VALIDATION_FAILED');
         throw new AuthClientError('NETWORK_UNAVAILABLE');
       }
-      const value = parse(await boundedJson(response));
+      const value = parse(
+        await boundedJsonResponse(response, {
+          maxBytes: maxResponseBytes,
+          signal: controller.signal,
+        }),
+      );
       if (!this.tokens.scope.isCurrent(scope))
         throw new AuthClientError('SESSION_CHANGED');
       if (controller.signal.aborted)
@@ -404,6 +370,7 @@ export class ScopedApiTransport {
     } finally {
       clearTimeout(timeout);
       unsubscribe();
+      controller.abort();
     }
   }
 }

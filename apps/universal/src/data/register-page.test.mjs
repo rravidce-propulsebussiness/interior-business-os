@@ -111,3 +111,21 @@ test('invalid offsets, limits and oversized search fail before reading', async (
   }
   assert.deepEqual(source.calls, []);
 });
+
+test('read-only authority pages confirmed records without reading or shadowing inaccessible drafts', async () => {
+  const source = fixture(
+    [row(1, 'private pending draft')],
+    [row(1, 'confirmed'), row(2, 'confirmed')],
+  );
+  source.listDrafts = async () => {
+    throw Error('Draft authority is unavailable');
+  };
+  source.getDraft = async () => {
+    throw Error('Draft authority is unavailable');
+  };
+  const page = await readRegisterPage(source, 'leads', {
+    includeDrafts: false,
+  });
+  assert.deepEqual(ids(page), ['1', '2']);
+  assert.ok(page.rows.every((entry) => entry.kind === 'record'));
+});

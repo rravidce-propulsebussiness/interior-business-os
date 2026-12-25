@@ -18,6 +18,8 @@ before(async () => {
       export function deferred() { let resolve; let reject; const promise = new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject}; }
       fixture.stores = Object.fromEntries(['A','B'].map(key => [key, {
         key,
+        mode: 'fixture',
+        can() { return true; },
         lists: [],
         navigation: deferred(),
         list(module,options) { const pending = deferred(); this.lists.push({module,options,...pending});return pending.promise; },

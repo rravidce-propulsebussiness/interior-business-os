@@ -1,5 +1,6 @@
-import { permits, sameScope } from '../data/outbox.ts';
+import { sameScope } from '../data/outbox.ts';
 import { assertWorkspaceOptions } from '../data/workspace-core.ts';
+import { createWorkspaceAuthorityBoundary } from '../data/workspace-authority.ts';
 import type {
   DeviceServiceOptions,
   DocumentSection,
@@ -27,18 +28,28 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function createDeviceScope(options: DeviceServiceOptions) {
   assertWorkspaceOptions(options);
   const scope = Object.freeze({ ...options.scope });
-  const access = options.access;
-  const now = options.now ?? Date.now;
+  const access = Object.freeze({ ...options.access });
+  const authority = createWorkspaceAuthorityBoundary({
+    ...options,
+    scope,
+    access,
+  });
   let closed = false;
   const check = (
-    permission: 'workspace:read' | 'workspace:draft' = 'workspace:read',
+    _permission: 'workspace:read' | 'workspace:draft' = 'workspace:read',
   ) => {
+    void _permission;
     if (closed) throw new Error('Device workspace scope is closed');
-    if (
-      access.kind === 'verified' &&
-      !permits(access.getLease(), scope, permission, now())
-    ) {
-      throw new Error('Device workspace access is missing, expired or revoked');
+    try {
+      authority.assertCurrent();
+    } catch (error) {
+      closed = true;
+      throw error;
+    }
+    if (access.kind === 'verified') {
+      throw new Error(
+        'No verified device, attachment or export capability has been admitted',
+      );
     }
   };
   return {

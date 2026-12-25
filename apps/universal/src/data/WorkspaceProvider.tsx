@@ -10,27 +10,28 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 import { useNetworkState } from 'expo-network';
+import { createLeadSnapshotTransport } from '../auth/client';
 import { createDeviceServices } from '../platform/device-services';
 import type { DeviceServices } from '../platform/device-types';
 import { openWorkspaceStore } from './workspace-store';
 import { demoScopes, seedDemoWorkspace } from './demo-workspace';
+import {
+  WorkspaceSession,
+  emptyWorkspaceSession,
+  type WorkspaceSessionSnapshot,
+} from './workspace-session';
 import type {
   ScopedWorkspaceStore,
   WorkspaceDraft,
   WorkspaceRecord,
 } from './workspace-types';
 
-type Context = {
-  store: ScopedWorkspaceStore | null;
-  error: string | null;
-  account: number;
-  switchAccount(): Promise<void>;
+type Context = WorkspaceSessionSnapshot & {
   online: boolean;
-  syncEnabled: boolean;
+  switchAccount(): Promise<void>;
+  openStagingWorkspace(): Promise<void>;
+  returnToTestWorkspace(): Promise<void>;
   setSyncEnabled(value: boolean): Promise<void>;
-  generation: number;
-  devices: DeviceServices | null;
-  switching: boolean;
   isCurrentScope(
     store: ScopedWorkspaceStore | null,
     devices?: DeviceServices | null,
@@ -39,155 +40,65 @@ type Context = {
 const WorkspaceContext = createContext<Context | null>(null);
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
-  const [store, setStore] = useState<ScopedWorkspaceStore | null>(null);
-  const [devices, setDevices] = useState<DeviceServices | null>(null);
-  const currentDevices = useRef<DeviceServices | null>(null);
-  const current = useRef<ScopedWorkspaceStore | null>(null);
-  const [account, setAccount] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [snapshot, setSnapshot] = useState(emptyWorkspaceSession);
+  const session = useRef<WorkspaceSession | null>(null);
   const network = useNetworkState();
   const online = network.isInternetReachable ?? network.isConnected ?? false;
-  const [syncEnabled, setSync] = useState(false);
-  const [generation, setGeneration] = useState(0);
-  const switching = useRef(false);
-  const [isSwitching, setSwitching] = useState(false);
+  useEffect(() => {
+    const owner = new WorkspaceSession({
+      fixtures: demoScopes,
+      open: openWorkspaceStore,
+      seed: seedDemoWorkspace,
+      devices: createDeviceServices,
+      loadAdmission: () => createLeadSnapshotTransport().load(),
+    });
+    session.current = owner;
+    const stop = owner.subscribe(() => setSnapshot(owner.getSnapshot()));
+    void owner.start().catch(() => undefined);
+    const foreground = AppState.addEventListener('change', (state) => {
+      if (state === 'active') owner.refreshView();
+    });
+    return () => {
+      stop();
+      foreground.remove();
+      if (session.current === owner) session.current = null;
+      void owner.dispose().catch(() => undefined);
+    };
+  }, []);
+  const requireSession = useCallback(() => {
+    if (!session.current) throw new Error('Workspace is not ready');
+    return session.current;
+  }, []);
+  const switchAccount = useCallback(
+    () => requireSession().switchAccount(),
+    [requireSession],
+  );
+  const openStagingWorkspace = useCallback(
+    () => requireSession().openStaging(),
+    [requireSession],
+  );
+  const returnToTestWorkspace = useCallback(
+    () => requireSession().returnToFixture(),
+    [requireSession],
+  );
+  const setSyncEnabled = useCallback(
+    (value: boolean) => requireSession().setSyncEnabled(value),
+    [requireSession],
+  );
   const isCurrentScope = useCallback(
-    (
-      candidate: ScopedWorkspaceStore | null,
-      candidateDevices?: DeviceServices | null,
-    ) =>
-      !switching.current &&
-      candidate !== null &&
-      current.current === candidate &&
-      (candidateDevices === undefined ||
-        currentDevices.current === candidateDevices),
+    (store: ScopedWorkspaceStore | null, devices?: DeviceServices | null) =>
+      session.current?.isCurrentScope(store, devices) ?? false,
     [],
   );
-  useEffect(() => {
-    let active = true;
-    let opened: ScopedWorkspaceStore | null = null;
-    let openedDevices: DeviceServices | null = null;
-    let unsubscribe = () => {};
-    void openWorkspaceStore({
-      scope: demoScopes[account]!,
-      access: { kind: 'fixture' },
-    })
-      .then(async (value) => {
-        opened = value;
-        if (!active) {
-          await value.close();
-          return;
-        }
-        await seedDemoWorkspace(value);
-        const settings = await value.getSettings();
-        if (!active) {
-          await value.close();
-          return;
-        }
-        unsubscribe = value.subscribe(() => {
-          if (!value.isActive()) {
-            if (current.current === value) {
-              current.current = null;
-              currentDevices.current = null;
-              setStore(null);
-              setDevices(null);
-              void openedDevices?.close().catch(() => undefined);
-            }
-          }
-          setGeneration((g) => g + 1);
-        });
-        openedDevices = createDeviceServices({
-          scope: value.scope,
-          access: { kind: 'fixture' },
-        });
-        currentDevices.current = openedDevices;
-        current.current = value;
-        setSync(settings.syncEnabled);
-        setStore(value);
-        setDevices(openedDevices);
-      })
-      .catch(() => {
-        if (active)
-          setError(
-            'Protected local storage could not be opened. Your saved data has not been replaced.',
-          );
-      });
-    return () => {
-      active = false;
-      unsubscribe();
-      if (current.current === opened) current.current = null;
-      if (currentDevices.current === openedDevices)
-        currentDevices.current = null;
-      void openedDevices?.close();
-      void opened?.close();
-    };
-  }, [account]);
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') setGeneration((g) => g + 1);
-    });
-    return () => subscription.remove();
-  }, []);
-  const switchAccount = useCallback(async () => {
-    if (switching.current) return;
-    switching.current = true;
-    setSwitching(true);
-    setError(null);
-    const old = current.current;
-    const oldDevices = currentDevices.current;
-    let retiring = false;
-    try {
-      await old?.flush();
-      retiring = true;
-      await oldDevices?.close();
-      await old?.close();
-      current.current = null;
-      currentDevices.current = null;
-      setStore(null);
-      setDevices(null);
-      setAccount((value) => (value + 1) % demoScopes.length);
-      setGeneration((g) => g + 1);
-    } catch {
-      if (!retiring) {
-        // Preserve the mounted form and its in-memory value when persistence fails.
-        setError(
-          'Some changes could not be saved. This workspace is still open; retry saving before switching.',
-        );
-      } else {
-        current.current = null;
-        currentDevices.current = null;
-        setStore(null);
-        setDevices(null);
-        void old?.close().catch(() => undefined);
-        setError(
-          'The saved workspace could not close safely. Please restart the application.',
-        );
-      }
-      throw new Error('Workspace switch did not complete');
-    } finally {
-      switching.current = false;
-      setSwitching(false);
-    }
-  }, []);
-  const setSyncEnabled = useCallback(async (value: boolean) => {
-    const owner = current.current;
-    if (!owner || switching.current) throw new Error('Workspace is not ready');
-    await owner.setSyncEnabled(value);
-    if (current.current === owner) setSync(value);
-  }, []);
   return (
     <WorkspaceContext.Provider
       value={{
-        store,
-        error,
-        account,
-        switchAccount,
+        ...snapshot,
         online,
-        syncEnabled,
+        switchAccount,
+        openStagingWorkspace,
+        returnToTestWorkspace,
         setSyncEnabled,
-        generation,
-        devices,
-        switching: isSwitching,
         isCurrentScope,
       }}
     >
@@ -216,16 +127,20 @@ export function useLocalRows(module: string, search = '', offset = 0) {
     let active = true;
     if (query.store) {
       void Promise.all([
-        query.store.list(query.module, {
-          search: query.search,
-          offset: query.offset,
-          limit: 25,
-        }),
-        query.store.listDrafts(query.module, {
-          search: query.search,
-          offset: query.offset,
-          limit: 25,
-        }),
+        query.store.can('record:read', query.module)
+          ? query.store.list(query.module, {
+              search: query.search,
+              offset: query.offset,
+              limit: 25,
+            })
+          : Promise.resolve([]),
+        query.store.can('draft:read', query.module)
+          ? query.store.listDrafts(query.module, {
+              search: query.search,
+              offset: query.offset,
+              limit: 25,
+            })
+          : Promise.resolve([]),
       ])
         .then(([records, drafts]) => {
           if (active) setSnapshot({ query, records, drafts, error: null });

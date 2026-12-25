@@ -1,16 +1,24 @@
 import type { Scope } from './outbox.ts';
 import { sameScope } from './outbox.ts';
 import type { ScopedWorkspaceStore } from './workspace-types.ts';
+import type { WorkspaceTarget } from './workspace-authority.ts';
 
 export type Domain =
   'lead' | 'quotation' | 'customer' | 'project' | 'invoice' | 'payment';
 export type Cursor = Readonly<{ generation: string; revision: string }>;
-export type RecordBody = Readonly<{ id: string; body: string }>;
+export type RecordBody = Readonly<{
+  id: string;
+  body: string;
+  target?: WorkspaceTarget;
+}>;
 // These names describe the caller's obligation. A TypeScript type is not proof of authorization.
 // A production adapter must verify the complete envelope, scope, membership and projection before use.
 export type VerifiedSnapshot = Readonly<{
   scope: Scope;
   domain: Domain;
+  // Required for verified access. A trusted adapter supplies these from the authenticated envelope.
+  authorityFingerprint?: string;
+  projection?: string;
   expected: Cursor | null;
   next: Cursor;
   records: readonly RecordBody[];
@@ -152,7 +160,7 @@ export function createRecordStore(
 ): ProjectionStore & { initialize(): Promise<void> } {
   return {
     initialize: async () => {
-      await workspace.getSettings();
+      if (!workspace.isActive()) throw new Error('Workspace scope is closed');
     },
     cursor: (domain) => workspace.cursor(domain),
     replaceSnapshot: (batch, guard) => workspace.replaceSnapshot(batch, guard),

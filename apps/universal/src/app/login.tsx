@@ -6,6 +6,8 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { useWorkspace } from '../data/WorkspaceProvider';
 import { authController, universalApi } from '../auth/client';
 import { googleAvailable } from '../auth/google-credentials';
 import { AuthClientError, safeAuthError } from '../auth/errors';
@@ -181,6 +183,8 @@ function CredentialsForm({
 }
 
 export default function SignIn() {
+  const { openStagingWorkspace, returnToTestWorkspace, kind, switching } =
+    useWorkspace();
   const auth = useSyncExternalStore(
     authController.subscribe,
     authController.getSnapshot,
@@ -253,7 +257,7 @@ export default function SignIn() {
       )
         setFeedback({
           epoch: scope.epoch,
-          message: `Access verified for ${organization.name}. The authorized local snapshot service must pass acceptance before this company opens in the business workspace.`,
+          message: `Access verified for ${organization.name}. Open staging leads to load the records available to this account.`,
         });
     } catch (error) {
       if (
@@ -291,10 +295,38 @@ export default function SignIn() {
       if (mounted.current && attempt === action.current) setPending(null);
     }
   }
+  async function openWorkspace(testWorkspace = false) {
+    const attempt = ++action.current;
+    const scope = authController.scope.capture();
+    setPending({ epoch: scope.epoch, attempt });
+    setFeedback(null);
+    try {
+      if (testWorkspace) await returnToTestWorkspace();
+      else await openStagingWorkspace();
+      if (
+        mounted.current &&
+        attempt === action.current &&
+        authController.scope.isCurrent(scope)
+      )
+        router.replace(testWorkspace ? '/' : '/modules/leads');
+    } catch (error) {
+      if (
+        mounted.current &&
+        attempt === action.current &&
+        authController.scope.isCurrent(scope)
+      )
+        setFeedback({
+          epoch: scope.epoch,
+          message: safeAuthError(error).message,
+        });
+    } finally {
+      if (mounted.current && attempt === action.current) setPending(null);
+    }
+  }
   const configuration = authController.configuration;
   const available = configuration.enabled;
   const authenticated = auth.status === 'authenticated';
-  const busy = pending?.epoch === epoch;
+  const busy = pending?.epoch === epoch || switching;
   const message =
     feedback?.epoch === epoch
       ? feedback.message
@@ -324,6 +356,16 @@ export default function SignIn() {
             busy={busy}
             onSelect={(organization) => void select(organization)}
           />
+          <Button
+            title={
+              kind === 'staging'
+                ? 'Refresh staging leads'
+                : 'Open staging leads'
+            }
+            busy={busy}
+            disabled={!auth.organizationId}
+            onPress={() => void openWorkspace()}
+          />
           <Button title="Sign out" secondary onPress={() => void signOut()} />
         </Card>
       ) : (
@@ -339,10 +381,18 @@ export default function SignIn() {
         />
       )}
       {!!message && <Notice>{message}</Notice>}
+      {kind === 'staging' && (
+        <Button
+          title="Return to test workspace"
+          secondary
+          busy={busy}
+          onPress={() => void openWorkspace(true)}
+        />
+      )}
       <Notice>
-        The synthetic A/B workspaces remain separate from signed-in companies.
-        This build does not copy production records or treat local drafts as
-        submitted business actions.
+        Staging leads are available for viewing after access is verified.
+        Returning from the background requires a fresh check. The synthetic A/B
+        workspaces keep their own saved drafts.
       </Notice>
     </Screen>
   );

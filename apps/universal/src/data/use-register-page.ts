@@ -30,7 +30,12 @@ export function useRegisterPage(
       void readRegisterPage<WorkspaceDraft, WorkspaceRecord>(
         owner,
         query.module,
-        { search: query.search, offset: query.offset, limit: 25 },
+        {
+          search: query.search,
+          offset: query.offset,
+          limit: 25,
+          includeDrafts: owner.can('draft:read', query.module),
+        },
         current,
       )
         .then((page) => {

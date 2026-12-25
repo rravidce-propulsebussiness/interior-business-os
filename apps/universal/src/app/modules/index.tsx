@@ -4,8 +4,10 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { workspaceModules } from '../../domain/workspace-modules';
 import { Field, Screen, ui } from '../../ui/components';
 import { colors } from '../../ui/tokens';
+import { useWorkspace } from '../../data/WorkspaceProvider';
 
 export default function Modules() {
+  const { store } = useWorkspace();
   const [search, setSearch] = useState('');
   const groups = [...new Set(workspaceModules.map((module) => module.group))];
   return (
@@ -22,6 +24,8 @@ export default function Modules() {
       {groups.map((group) => {
         const matches = workspaceModules.filter(
           (module) =>
+            (store?.can('record:read', module.id) ||
+              store?.can('draft:read', module.id)) &&
             module.group === group &&
             `${module.title} ${module.id}`
               .toLowerCase()
@@ -41,9 +45,10 @@ export default function Modules() {
                 >
                   <Text style={s.title}>{module.title}</Text>
                   <Text style={ui.muted}>
-                    {module.fields.length
+                    {module.fields.length &&
+                    store?.can('draft:write', module.id)
                       ? 'Local register and draft editor'
-                      : 'Local register'}
+                      : 'Read-only register'}
                   </Text>
                   <Text style={ui.link}>Open →</Text>
                 </Pressable>

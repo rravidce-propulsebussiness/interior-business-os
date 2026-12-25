@@ -1,5 +1,10 @@
 type Identified = Readonly<{ id: string }>;
-type Query = Readonly<{ search?: string; limit?: number; offset?: number }>;
+type Query = Readonly<{
+  search?: string;
+  limit?: number;
+  offset?: number;
+  includeDrafts?: boolean;
+}>;
 type Source<D extends Identified, R extends Identified> = {
   listDrafts(module: string, query: Query): Promise<D[]>;
   list(module: string, query: Query): Promise<R[]>;
@@ -49,7 +54,7 @@ export async function readRegisterPage<
     hasMore: rows.length > limit,
   });
   const batch = 50;
-  for (let position = 0; ; position += batch) {
+  for (let position = 0; query.includeDrafts !== false; position += batch) {
     check();
     const page = await source.listDrafts(module, {
       search: query.search,
@@ -74,7 +79,10 @@ export async function readRegisterPage<
       if (seen.has(row.id)) continue;
       // A changed draft may not match the search, but must still shadow its old record.
       check();
-      const draft = await source.getDraft(module, row.id);
+      const draft =
+        query.includeDrafts === false
+          ? null
+          : await source.getDraft(module, row.id);
       check();
       if (draft) continue;
       if (take({ kind: 'record', row })) return result();

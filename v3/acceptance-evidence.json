@@ -1,7 +1,7 @@
 {
   "version": 1,
   "checkpointDate": "2026-12-25",
-  "scope": "Local development integration checkpoint after preserving concurrent remote work through published commit 3793291942e7b3765258cedd39e6ee08a7f1a034, including subsequently verified fixed staging gate adapter changes. Passing evidence applies only to the stated run and scope.",
+  "scope": "Local development integration evidence after published 020dc344 and c7c9139 checkpoints, including subsequent focused notification-boundary work. Passing evidence applies only to each stated run and source scope.",
   "productionReleaseAccepted": false,
   "allModuleParityAccepted": false,
   "hostedStagingAccepted": false,
@@ -53,22 +53,23 @@
     {
       "id": "foundation-node",
       "status": "passed",
-      "testsPassed": 129,
+      "testsPassed": 166,
       "testsSkipped": 0,
-      "scope": "All data/platform Node tests after the SQLite outbox retirement transaction fix; excludes V3 build guard scripts.",
+      "scope": "All data/platform Node tests after module/fingerprint authority and eight root workspace-session tests; excludes V3 build guard scripts.",
       "command": "node --experimental-strip-types --test apps/universal/src/data/*.test.mjs apps/universal/src/platform/*.test.mjs",
       "reportedBy": "architecture_validation",
-      "seconds": 6.42571181
+      "pendingSourceTestCount": 167,
+      "limitation": "Recorded complete run passed166; root reports167 source cases after a ninth workspace-session regression and will update the final full-run result."
     },
     {
       "id": "browser-storage",
       "status": "passed",
-      "testsPassed": 10,
+      "testsPassed": 17,
       "runtime": "Real Chromium",
       "source": "apps/universal/src/platform/browser-storage.browser.mjs",
-      "scope": "Real Chromium encrypted storage, attachment, persistence and concurrency fixtures; no live tenant data.",
+      "scope": "Real Chromium encrypted storage, attachments, concurrency and module-authority fixtures at the current storage stage.",
       "reportedBy": "architecture_validation",
-      "limitation": "This browser run precedes the subsequent SQLite-only retirement fix; affected SQLite/worker paths passed separate Node and transport suites."
+      "limitation": "Fixture storage/lifecycle; later shared staging UI additions have separate acceptance runs."
     },
     {
       "id": "universal-browser-ui",
@@ -123,14 +124,15 @@
     },
     {
       "id": "root-eslint",
-      "status": "failed_then_focused_correction_passed",
-      "seconds": 165.57,
-      "exitCode": 1,
-      "errors": 1,
+      "status": "passed",
+      "seconds": 287.36,
+      "exitCode": 0,
+      "errors": 0,
       "warnings": 0,
-      "observed": "Full-root scan found only prefer-const at apps/universal/src/data/workspace-store.web.ts:170; owner notified. New gate backend paths separately pass focused lint.",
-      "correction": "The data owner changed the sole workspace-store.web.ts prefer-const finding and passed focused lint over the data directory and owned UI/browser paths with zero warnings.",
-      "limitation": "A whole-root successful rerun on the final integrated sources is not yet recorded."
+      "command": "node node_modules/eslint/bin/eslint.js . --max-warnings=0",
+      "evidenceFile": "root-eslint-final-result.json",
+      "scope": "Integrated source scan after SDK correction and native dependency pin updates; before the later lead snapshot and notification sources.",
+      "limitation": "New backend and client additions have focused checks; this whole-root pass predates them."
     },
     {
       "id": "root-format",
@@ -254,7 +256,7 @@
       "runtime": "Real Chromium",
       "source": "apps/universal/src/platform/scope-lifecycle.browser.mjs",
       "reportedBy": "architecture_validation",
-      "limitation": "This browser run precedes the subsequent SQLite-only retirement fix; affected SQLite/worker paths passed separate Node and transport suites."
+      "limitation": "Current storage stage; later shared staging UI additions require their own acceptance run."
     },
     {
       "id": "browser-react-lifecycle",
@@ -264,7 +266,8 @@
       "source": "apps/universal/src/platform/ui-lifecycle.browser.mjs",
       "reportedBy": "root",
       "seconds": 13.63,
-      "scope": "Real React scope/lifecycle cases, including bounded 25-row reference search/pagination and late-page scope rejection."
+      "scope": "Real React scope/lifecycle cases, including bounded 25-row reference search/pagination and late-page scope rejection.",
+      "limitation": "Current storage stage; later shared staging UI additions require their own acceptance run."
     },
     {
       "id": "development-preview-artifact-guards",
@@ -314,6 +317,94 @@
       "evidenceFile": "universal-domain-final.log",
       "reportedBy": "root",
       "scope": "Universal domain/auth Vitest configuration after native peer pins."
+    },
+    {
+      "id": "production-dependency-audit",
+      "status": "passed",
+      "dependencies": 695,
+      "advisories": 0,
+      "severities": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0
+      },
+      "reportedBy": "root",
+      "scope": "Production dependency audit after Expo native peer pins; a point-in-time advisory result."
+    },
+    {
+      "id": "android-notification-server-boundary",
+      "status": "passed",
+      "filesPassed": 3,
+      "testsPassed": 109,
+      "scope": "39 new staged registration tests, four retained cookie-route tests and 66 fixed project-gate tests after sharing the bounded JSON body reader.",
+      "evidenceFile": "notification-backend-focused.log",
+      "limitation": "Fixture provider and scoped registry model; no live device registration or provider delivery."
+    },
+    {
+      "id": "android-notification-client-boundary",
+      "status": "passed",
+      "filesPassed": 1,
+      "testsPassed": 32,
+      "scope": "Epoch ownership, strict response correlation, body bounds, unsupported tokens, unknown outcomes and real timeout settlement when adapters ignore abort.",
+      "evidenceFile": "notification-client-focused.log",
+      "limitation": "No UI/background invocation, token rotation or physical-device acceptance."
+    },
+    {
+      "id": "android-notification-strict-types-lint",
+      "status": "passed",
+      "scope": "Full universal app TypeScript, focused 23-root backend strict configuration and ESLint over the changed notification and shared-body-reader files.",
+      "evidenceFiles": [
+        "notification-universal-types.log",
+        "notification-backend-types.log",
+        "notification-eslint.log"
+      ]
+    },
+    {
+      "id": "calling-read-server-boundary",
+      "status": "passed",
+      "filesPassed": 3,
+      "testsPassed": 68,
+      "scope": "48 fixed staging calling-read tests plus20 retained cookie calling/incoming regressions. No provider dispatch or state mutation.",
+      "evidenceFile": "calling-backend-focused.log",
+      "limitation": "Mocked provider/public-client and scoped canonical-reader fixtures; not hosted or device acceptance."
+    },
+    {
+      "id": "calling-read-client-boundary",
+      "status": "passed",
+      "filesPassed": 1,
+      "testsPassed": 32,
+      "scope": "Exact account/line/call correlation, bounded observations, consumed ring lifetime, mandatory foreground lifecycle and paused-clock background/resume rejection.",
+      "evidenceFile": "calling-client-focused.log",
+      "limitation": "No call UI, background service, media session or control path is connected."
+    },
+    {
+      "id": "calling-read-strict-types-lint",
+      "status": "passed",
+      "scope": "Full universal app and core package TypeScript,31-root focused backend strict configuration and focused calling ESLint with zero warnings.",
+      "evidenceFiles": [
+        "calling-universal-types.log",
+        "calling-core-types.log",
+        "calling-backend-types.log",
+        "calling-eslint.log"
+      ]
+    },
+    {
+      "id": "lead-workspace-client-sqlite-integration",
+      "status": "passed",
+      "testsPassed": 8,
+      "combinedWithTransportTests": 37,
+      "reportedBy": "architecture_validation",
+      "scope": "Actual lead read transport to local SQLite admission/snapshot fixtures; no hosted or provider write."
+    },
+    {
+      "id": "lead-read-only-shared-ui",
+      "status": "awaiting_root_validation",
+      "scope": "The shared lead screen is connected to the staging read snapshot/module-authority boundary; final UI and integrated runs are pending.",
+      "productionAccepted": false,
+      "hostedStagingAccepted": false,
+      "reportedBy": "root"
     }
   ],
   "unverifiedCapabilities": [
@@ -327,9 +418,10 @@
     "External deployment reference ownership and deletion eligibility"
   ],
   "publishedCiCheckpoint": {
-    "commit": "3793291942e7b3765258cedd39e6ee08a7f1a034",
-    "tree": "50a8ee83a23af106bb304ba59ce79e7fa6926f48",
-    "productionDeployment": false
+    "commit": "020dc344b9253573a2480f2bf44146704821d5be",
+    "tree": "799957346430f47bb2cd09c04769c1df87854815",
+    "productionDeployment": false,
+    "scope": "Exact integrated checkpoint with verified tree; the later c7c9139 workflow correction is recorded separately below."
   },
   "databaseEvidenceArtifacts": [
     {
@@ -369,5 +461,47 @@
     "wireCorrelation": "The HTTP response echoes the unchanged serialized original.body supplied in this request.",
     "serializedJsonLexicalBytesStoredBySql": false,
     "limitation": "JSON member order, insignificant whitespace and escape spelling are not database-attested; equivalent encodings of the same decoded fields identify the same canonical request."
+  },
+  "ciAttempts": [
+    {
+      "commit": "020dc344b9253573a2480f2bf44146704821d5be",
+      "runId": 51782959119,
+      "status": "cancelled",
+      "jobsStarted": 0,
+      "businessBuildRunId": 51782959249,
+      "businessBuildConclusion": "success",
+      "nativeCompilation": false
+    },
+    {
+      "commit": "c7c9139ee09d8fd0e4883eae220c41c0f59195f2",
+      "runId": 51783432507,
+      "status": "cancelled",
+      "dataAuthJobId": 160087992057,
+      "dataAuthConclusion": "success",
+      "bundleJobId": 160088373354,
+      "bundleConclusion": "cancelled_during_web_export",
+      "nativeCompilation": false
+    },
+    {
+      "commit": "67946c760a4b3bdad092a4f90f04a9f26e02ad80",
+      "runId": 51783626310,
+      "status": "cancelled",
+      "dataAuthJobId": 160088684390,
+      "dataAuthConclusion": "success",
+      "bundleJobId": 160089011951,
+      "bundleConclusion": "success",
+      "androidJobId": 160089982030,
+      "androidConclusion": "cancelled_during_gradle_compilation",
+      "sdkInstallationAndMetadataVerification": "passed",
+      "iosJobId": 160089982033,
+      "iosConclusion": "cancelled_before_start",
+      "nativeCompilation": false,
+      "evidenceFile": "github-67946-ci-status.json"
+    }
+  ],
+  "ciConcurrency": {
+    "group": "v3-universal-${{ github.ref }}-${{ github.sha }}",
+    "cancelInProgress": true,
+    "scope": "Duplicate runs of the same ref and commit only; separate commits retain their native validation jobs. Validation has no deployment."
   }
 }

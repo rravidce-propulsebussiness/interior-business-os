@@ -1,4 +1,14 @@
-import { permits, sameScope } from './outbox.ts';
+import { sameScope } from './outbox.ts';
+import {
+  createWorkspaceAuthorityBoundary,
+  validateWorkspaceTarget,
+  WorkspaceAccessDeniedError,
+  WorkspaceAuthorityChangedError,
+} from './workspace-authority.ts';
+import type {
+  WorkspaceAuthorization,
+  WorkspaceTarget,
+} from './workspace-authority.ts';
 import { validateDraftWrite } from './draft-store.ts';
 import { assertDraftExpected } from './workspace-projection.ts';
 import {
@@ -38,23 +48,13 @@ export function assertWorkspaceOptions(options: WorkspaceOptions): void {
   if (
     options.access.kind !== 'fixture' &&
     (options.access.kind !== 'verified' ||
-      typeof options.access.getLease !== 'function')
+      typeof options.access.getAuthority !== 'function')
   ) {
     throw new Error(
       'Verified access policy or explicit fixture mode is required',
     );
   }
-  if (
-    options.access.kind === 'verified' &&
-    !permits(
-      options.access.getLease(),
-      options.scope,
-      'workspace:read',
-      (options.now ?? Date.now)(),
-    )
-  ) {
-    throw new Error('A current verified workspace access lease is required');
-  }
+  createWorkspaceAuthorityBoundary(options);
 }
 
 function assertIdentity(module: string, id?: string): void {
@@ -135,6 +135,11 @@ export function createWorkspaceStore(
   const scope = Object.freeze({ ...options.scope });
   const access = Object.freeze({ ...options.access });
   const now = options.now ?? Date.now;
+  const authority = createWorkspaceAuthorityBoundary({
+    ...options,
+    scope,
+    access,
+  });
   let retired = false;
   let tail: Promise<unknown> = Promise.resolve();
   let closing: Promise<void> | undefined;
@@ -152,13 +157,19 @@ export function createWorkspaceStore(
       }
     }
   }
-  function guard(permission: string): void {
+  function failAuthority(error: unknown): void {
+    if (error instanceof WorkspaceAuthorityChangedError) {
+      revokeRequested = true;
+      void close().catch(() => undefined);
+    }
+  }
+  function guard(): void {
     if (retired) throw new Error('Workspace scope is closed');
-    if (
-      access.kind === 'verified' &&
-      !permits(access.getLease(), scope, permission, now())
-    ) {
-      throw new Error('Workspace access is missing, expired or revoked');
+    try {
+      authority.assertCurrent();
+    } catch (error) {
+      failAuthority(error);
+      throw error;
     }
   }
   function timestamp(): number {
@@ -169,26 +180,30 @@ export function createWorkspaceStore(
   }
   const stopExternal = persistence.subscribeExternal?.(() => {
     try {
-      guard('workspace:read');
+      guard();
     } catch {
       return;
     }
     notify();
   });
   async function read<T>(operation: () => Promise<T>): Promise<T> {
-    guard('workspace:read');
-    const result = await operation();
-    guard('workspace:read');
-    return result;
+    try {
+      guard();
+      const result = await operation();
+      guard();
+      return result;
+    } catch (error) {
+      failAuthority(error);
+      throw error;
+    }
   }
   function write<T>(
-    permission: string,
     identity: string,
     operation: (check: () => void) => Promise<T>,
   ): Promise<T> {
     // Serialize per instance; backend transactions arbitrate other connections/tabs.
     const result = tail.then(async () => {
-      const check = () => guard(permission);
+      const check = () => guard();
       check();
       const value = await operation(check);
       check();
@@ -204,6 +219,7 @@ export function createWorkspaceStore(
       (error) => {
         pendingWrites.delete(result);
         failedWrites.set(identity, error);
+        failAuthority(error);
       },
     );
     tail = result.catch(() => undefined);
@@ -233,12 +249,89 @@ export function createWorkspaceStore(
       confirmation: 'local-draft',
     };
   }
+  function resource(row: WorkspaceRow) {
+    return {
+      id: row.id,
+      ...(row.authorization?.branchId
+        ? { branchId: row.authorization.branchId }
+        : {}),
+      ...(row.authorization?.projectId
+        ? { projectId: row.authorization.projectId }
+        : {}),
+      ...(row.kind === 'record' && row.authorization?.projection
+        ? { projection: row.authorization.projection }
+        : {}),
+    };
+  }
+  function mayReadRow(row: WorkspaceRow): boolean {
+    guard();
+    if (access.kind === 'fixture') return true;
+    if (row.kind === 'record') {
+      if (
+        row.authorization?.fingerprint !== authority.binding!.fingerprint ||
+        !row.authorization.projection
+      )
+        return false;
+      return authority.allows('record:read', row.module, resource(row));
+    }
+    return authority.allows(
+      row.authorization?.fingerprint === authority.binding!.fingerprint
+        ? 'draft:read'
+        : 'draft:recover',
+      row.module,
+      resource(row),
+    );
+  }
+  function assertReadRow(row: WorkspaceRow): void {
+    if (!mayReadRow(row)) throw new WorkspaceAccessDeniedError();
+  }
+  function assertModuleRead(kind: WorkspaceRow['kind'], module: string): void {
+    guard();
+    if (kind === 'record') authority.assert('record:read', module);
+    else if (
+      !authority.allows('draft:read', module) &&
+      !authority.allows('draft:recover', module)
+    )
+      throw new WorkspaceAccessDeniedError();
+  }
+  async function draftAuthorization(
+    module: string,
+    id: string,
+    before: WorkspaceRow | null,
+  ): Promise<WorkspaceAuthorization | undefined> {
+    if (access.kind === 'fixture') return undefined;
+    let origin = before?.authorization;
+    if (!before) {
+      const confirmed = await persistence.get('record', module, id);
+      guard();
+      if (
+        confirmed &&
+        !confirmed.deleted &&
+        confirmed.authorization?.fingerprint === authority.binding!.fingerprint
+      ) {
+        assertReadRow(confirmed);
+        origin = confirmed.authorization;
+      }
+    }
+    const target = {
+      ...(origin?.branchId ? { branchId: origin.branchId } : {}),
+      ...(origin?.projectId ? { projectId: origin.projectId } : {}),
+    };
+    if (
+      before &&
+      before.authorization?.fingerprint !== authority.binding!.fingerprint
+    )
+      authority.assert('draft:recover', module, { id, ...target });
+    authority.assert('draft:write', module, { id, ...target });
+    return { fingerprint: authority.binding!.fingerprint, ...target };
+  }
   async function listRows(
     kind: WorkspaceRow['kind'],
     module: string,
     query: WorkspaceQuery = {},
   ): Promise<WorkspaceRow[]> {
     assertIdentity(module);
+    assertModuleRead(kind, module);
     const limit = query.limit ?? 50;
     const offset = query.offset ?? 0;
     if (
@@ -252,7 +345,7 @@ export function createWorkspaceStore(
       throw new Error('Invalid local pagination');
     }
     const search = query.search?.trim().toLocaleLowerCase();
-    if (!search)
+    if (!search && access.kind === 'fixture')
       return persistence.list(kind, module, {
         limit,
         offset,
@@ -262,14 +355,16 @@ export function createWorkspaceStore(
     let scanned = 0;
     let matches = 0;
     while (result.length < limit) {
-      guard('workspace:read');
+      guard();
       const page = await persistence.list(kind, module, {
         limit: 200,
         offset: scanned,
         status: query.status,
       });
       for (const row of page) {
+        if (!mayReadRow(row)) continue;
         if (
+          search &&
           !row.json.toLocaleLowerCase().includes(search) &&
           !row.id.toLocaleLowerCase().includes(search)
         )
@@ -299,10 +394,17 @@ export function createWorkspaceStore(
       failedWrites.set(writeIdentity, error);
       throw error;
     }
-    return write('workspace:draft', writeIdentity, async (check) => {
+    try {
+      guard();
+      authority.assert('draft:write', module);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    return write(writeIdentity, async (check) => {
       const expectedRevision = expected();
       const before = await persistence.get('draft', module, id);
       check();
+      const authorization = await draftAuthorization(module, id, before);
       assertDraftExpected(before, expectedRevision);
       const revision = (before?.revision ?? 0) + 1;
       if (!Number.isSafeInteger(revision))
@@ -316,10 +418,21 @@ export function createWorkspaceStore(
         revision,
         updatedAt: timestamp(),
         deleted: 0,
+        ...(authorization ? { authorization } : {}),
+      };
+      const authorize = () => {
+        check();
+        authority.assert('draft:write', module, resource(row));
+        if (
+          before &&
+          access.kind === 'verified' &&
+          before.authorization?.fingerprint !== authority.binding!.fingerprint
+        )
+          authority.assert('draft:recover', module, resource(row));
       };
       await persistence.commit(
         { writes: [{ type: 'draft', row, expectedRevision }] },
-        check,
+        authorize,
       );
       check();
       committed?.(revision);
@@ -329,9 +442,21 @@ export function createWorkspaceStore(
   function prepareProjection(
     batch: VerifiedSnapshot | VerifiedDelta,
     kind: 'snapshot' | 'delta',
-  ): WorkspaceProjectionCommit {
+  ): Exclude<WorkspaceProjectionCommit, { kind: 'invalidate' }> {
+    guard();
     if (kind === 'delta') validateDelta(batch as VerifiedDelta, scope);
     else validateSnapshot(batch, scope);
+    const moduleKey = domainModules[batch.domain];
+    const action =
+      kind === 'snapshot' ? 'projection:replace' : 'projection:delta';
+    if (access.kind === 'verified') {
+      if (
+        batch.authorityFingerprint !== authority.binding!.fingerprint ||
+        !batch.projection
+      )
+        throw new WorkspaceAccessDeniedError();
+      authority.assertProjection(action, moduleKey, batch.projection);
+    }
     const next = Object.freeze({ ...batch.next });
     const updatedAt = timestamp();
     return {
@@ -340,9 +465,33 @@ export function createWorkspaceStore(
       expected: batch.expected ? { ...batch.expected } : null,
       next,
       updatedAt,
+      ...(access.kind === 'verified'
+        ? {
+            authorization: {
+              fingerprint: authority.binding!.fingerprint,
+              projection: batch.projection!,
+            },
+          }
+        : {}),
       deleteIds:
         kind === 'delta' ? [...(batch as VerifiedDelta).deleteIds] : [],
       rows: batch.records.map((item) => {
+        const target: WorkspaceTarget = { ...item.target };
+        validateWorkspaceTarget(target);
+        if (batch.domain === 'project') {
+          if (target.projectId !== undefined && target.projectId !== item.id)
+            throw new WorkspaceAccessDeniedError();
+        }
+        const resolvedTarget =
+          batch.domain === 'project'
+            ? { ...target, projectId: item.id }
+            : target;
+        if (access.kind === 'verified')
+          authority.assert(action, moduleKey, {
+            id: item.id,
+            projection: batch.projection!,
+            ...resolvedTarget,
+          });
         const data = JSON.parse(item.body) as WorkspaceData;
         const status =
           typeof data.status === 'string' &&
@@ -360,9 +509,64 @@ export function createWorkspaceStore(
           feed: next,
           updatedAt,
           deleted: 0,
+          ...(access.kind === 'verified'
+            ? {
+                authorization: {
+                  fingerprint: authority.binding!.fingerprint,
+                  projection: batch.projection!,
+                  ...resolvedTarget,
+                },
+              }
+            : {}),
         };
       }),
     };
+  }
+  async function commitProjection(
+    projection: Exclude<WorkspaceProjectionCommit, { kind: 'invalidate' }>,
+    action: 'projection:replace' | 'projection:delta',
+    check: () => void,
+    authorityGuard?: () => void,
+  ): Promise<void> {
+    const deletionTargets: (WorkspaceTarget & {
+      id: string;
+      projection?: string;
+    })[] = [];
+    if (projection.authorization) {
+      const before = await persistence.getProjection(projection.domain);
+      check();
+      const incoming = new Set(projection.rows.map((row) => row.id));
+      const removed =
+        projection.kind === 'snapshot'
+          ? before.rows
+              .filter((row) => !incoming.has(row.id))
+              .map((row) => row.id)
+          : projection.deleteIds;
+      for (const id of removed) {
+        const row = before.rows.find((item) => item.id === id);
+        deletionTargets.push(
+          row
+            ? resource(row)
+            : { id, projection: projection.authorization.projection },
+        );
+      }
+    }
+    await persistence.commit({ writes: [], projection }, () => {
+      check();
+      if (projection.authorization) {
+        const moduleKey = domainModules[projection.domain];
+        authority.assertProjection(
+          action,
+          moduleKey,
+          projection.authorization.projection!,
+        );
+        for (const row of projection.rows)
+          authority.assert(action, moduleKey, resource(row));
+        for (const target of deletionTargets)
+          authority.assert(action, moduleKey, target);
+      }
+      authorityGuard?.();
+    });
   }
   function retire(): void {
     if (retired) return;
@@ -389,13 +593,46 @@ export function createWorkspaceStore(
   return {
     scope,
     mode: access.kind,
+    can(action, module, target) {
+      try {
+        guard();
+        if (access.kind === 'fixture') return true;
+      } catch {
+        return false;
+      }
+      try {
+        assertIdentity(module, target?.id);
+        if (target)
+          validateWorkspaceTarget({
+            ...(target.branchId !== undefined
+              ? { branchId: target.branchId }
+              : {}),
+            ...(target.projectId !== undefined
+              ? { projectId: target.projectId }
+              : {}),
+          });
+      } catch {
+        return false;
+      }
+      try {
+        return authority.allows(
+          action,
+          module,
+          target ? { ...target, id: target.id ?? '' } : undefined,
+        );
+      } catch (error) {
+        failAuthority(error);
+        return false;
+      }
+    },
     list: (module, query) =>
       read(async () => (await listRows('record', module, query)).map(record)),
     get: (module, id) =>
       read(async () => {
         assertIdentity(module, id);
+        assertModuleRead('record', module);
         const row = await persistence.get('record', module, id);
-        return row && !row.deleted ? record(row) : null;
+        return row && !row.deleted && mayReadRow(row) ? record(row) : null;
       }),
     saveDraft(module, id, data, expectedRevision) {
       return saveDraft(
@@ -409,7 +646,8 @@ export function createWorkspaceStore(
     createDraftEditor(module, id, expectedRevision) {
       assertIdentity(module, id);
       validateDraftWrite(expectedRevision, '{}');
-      guard('workspace:draft');
+      guard();
+      authority.assert('draft:write', module);
       let base = expectedRevision;
       let closed = false;
       let pending: Promise<unknown> = Promise.resolve();
@@ -440,7 +678,8 @@ export function createWorkspaceStore(
         async discard() {
           closed = true;
           await pending;
-          guard('workspace:draft');
+          guard();
+          authority.assert('draft:write', module);
           failedWrites.delete(editorIdentity);
         },
         close() {
@@ -451,13 +690,16 @@ export function createWorkspaceStore(
     getDraft: (module, id) =>
       read(async () => {
         assertIdentity(module, id);
+        assertModuleRead('draft', module);
         const row = await persistence.get('draft', module, id);
-        return row && !row.deleted ? draft(row) : null;
+        return row && !row.deleted && mayReadRow(row) ? draft(row) : null;
       }),
     getDraftState: (module, id) =>
       read(async () => {
         assertIdentity(module, id);
+        assertModuleRead('draft', module);
         const row = await persistence.get('draft', module, id);
+        if (row && !mayReadRow(row)) return { draft: null, revision: null };
         return {
           draft: row && !row.deleted ? draft(row) : null,
           revision: row?.revision ?? null,
@@ -468,33 +710,47 @@ export function createWorkspaceStore(
     deleteDraft(module, id, expectedRevision) {
       assertIdentity(module, id);
       validateDraftWrite(expectedRevision, '{}');
-      return write(
-        'workspace:draft',
-        JSON.stringify(['draft', module, id]),
-        async (check) => {
-          const before = await persistence.get('draft', module, id);
-          check();
-          assertDraftExpected(before, expectedRevision);
-          const revision = (before?.revision ?? 0) + 1;
-          if (!Number.isSafeInteger(revision))
-            throw new Error('Draft revision limit reached');
-          const row: WorkspaceRow = {
-            kind: 'draft',
-            module,
-            id,
-            json: '{}',
-            status: 'deleted',
-            revision,
-            updatedAt: timestamp(),
-            deleted: 1,
-          };
-          // Retain a revisioned tombstone to prevent delete/recreate ABA overwrites by a stale editor.
-          await persistence.commit(
-            { writes: [{ type: 'draft', row, expectedRevision }] },
-            check,
-          );
-        },
-      );
+      try {
+        guard();
+        authority.assert('draft:write', module);
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      return write(JSON.stringify(['draft', module, id]), async (check) => {
+        const before = await persistence.get('draft', module, id);
+        check();
+        const authorization = await draftAuthorization(module, id, before);
+        assertDraftExpected(before, expectedRevision);
+        const revision = (before?.revision ?? 0) + 1;
+        if (!Number.isSafeInteger(revision))
+          throw new Error('Draft revision limit reached');
+        const row: WorkspaceRow = {
+          kind: 'draft',
+          module,
+          id,
+          json: '{}',
+          status: 'deleted',
+          revision,
+          updatedAt: timestamp(),
+          deleted: 1,
+          ...(authorization ? { authorization } : {}),
+        };
+        // Retain a revisioned tombstone to prevent delete/recreate ABA overwrites by a stale editor.
+        await persistence.commit(
+          { writes: [{ type: 'draft', row, expectedRevision }] },
+          () => {
+            check();
+            authority.assert('draft:write', module, resource(row));
+            if (
+              before &&
+              access.kind === 'verified' &&
+              before.authorization?.fingerprint !==
+                authority.binding!.fingerprint
+            )
+              authority.assert('draft:recover', module, resource(row));
+          },
+        );
+      });
     },
     applyChangeBatch(batch) {
       if (access.kind !== 'fixture')
@@ -540,38 +796,44 @@ export function createWorkspaceStore(
         };
       });
       const cursor = { expected: batch.expectedCursor, next: batch.nextCursor };
-      return write('workspace:sync', 'sync', (check) =>
+      return write('sync', (check) =>
         persistence.commit({ writes, cursor }, check),
       );
     },
-    getCursor: () => read(() => persistence.getCursor()),
+    getCursor: () =>
+      read(() => {
+        if (access.kind !== 'fixture') throw new WorkspaceAccessDeniedError();
+        return persistence.getCursor();
+      }),
     cursor: (domain) =>
       read(async () => {
         assertDomain(domain);
+        authority.assert('record:read', domainModules[domain]);
         const cursor = await persistence.getDomainCursor(domain);
         return cursor ? { ...cursor } : null;
       }),
     async replaceSnapshot(batch, authorityGuard) {
       const projection = prepareProjection(batch, 'snapshot');
-      await write('workspace:sync', 'feed:' + projection.domain, (check) =>
-        persistence.commit({ writes: [], projection }, () => {
-          check();
-          authorityGuard?.();
-        }),
+      await write('feed:' + projection.domain, (check) =>
+        commitProjection(
+          projection,
+          'projection:replace',
+          check,
+          authorityGuard,
+        ),
       );
     },
     async applyDelta(batch, authorityGuard) {
       const projection = prepareProjection(batch, 'delta');
-      await write('workspace:sync', 'feed:' + projection.domain, (check) =>
-        persistence.commit({ writes: [], projection }, () => {
-          check();
-          authorityGuard?.();
-        }),
+      await write('feed:' + projection.domain, (check) =>
+        commitProjection(projection, 'projection:delta', check, authorityGuard),
       );
     },
     async invalidate(domain, authorityGuard) {
+      guard();
       assertDomain(domain);
-      await write('workspace:sync', 'feed:' + domain, async (check) => {
+      authority.assert('projection:replace', domainModules[domain]);
+      await write('feed:' + domain, async (check) => {
         const cursor = await persistence.getDomainCursor(domain);
         await persistence.commit(
           {
@@ -580,6 +842,7 @@ export function createWorkspaceStore(
           },
           () => {
             check();
+            authority.assert('projection:replace', domainModules[domain]);
             authorityGuard?.();
           },
         );
@@ -588,23 +851,48 @@ export function createWorkspaceStore(
     page: (domain, after, limit = 50) =>
       read(async () => {
         validateProjectionPage(domain, after, limit);
-        const rows = await persistence.list('record', domainModules[domain], {
-          offset: 0,
-          limit,
-          after: after ?? '',
-        });
+        const moduleKey = domainModules[domain];
+        assertModuleRead('record', moduleKey);
+        const rows: WorkspaceRow[] = [];
+        let offset = 0;
+        while (rows.length < limit) {
+          const page = await persistence.list('record', moduleKey, {
+            offset,
+            limit: access.kind === 'fixture' ? limit : 200,
+            after: after ?? '',
+          });
+          for (const row of page) {
+            if (mayReadRow(row)) rows.push(row);
+            if (rows.length === limit) break;
+          }
+          offset += page.length;
+          if (access.kind === 'fixture' || page.length < 200) break;
+        }
         return rows.map((row) => ({ id: row.id, body: row.json }));
       }),
-    getSettings: () => read(() => persistence.getSettings()),
+    getSettings: () =>
+      read(() => {
+        authority.assert('settings:read', 'workspace', { id: 'settings' });
+        return persistence.getSettings();
+      }),
     setSyncEnabled(enabled) {
       if (typeof enabled !== 'boolean')
         return Promise.reject(new Error('Invalid sync setting'));
-      return write('workspace:settings', 'settings', (check) =>
-        persistence.commit({ writes: [], syncEnabled: enabled }, check),
+      try {
+        guard();
+        authority.assert('settings:write', 'workspace', { id: 'settings' });
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      return write('settings', (check) =>
+        persistence.commit({ writes: [], syncEnabled: enabled }, () => {
+          check();
+          authority.assert('settings:write', 'workspace', { id: 'settings' });
+        }),
       );
     },
     subscribe(listener) {
-      guard('workspace:read');
+      guard();
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
@@ -612,19 +900,19 @@ export function createWorkspaceStore(
     },
     isActive() {
       try {
-        guard('workspace:read');
+        guard();
         return true;
       } catch {
         return false;
       }
     },
     async flush() {
-      guard('workspace:read');
+      guard();
       // Capture before awaiting. Work queued after this call belongs to the next drain.
       const accepted = [...pendingWrites];
       const currentTail = tail;
       await Promise.all([currentTail, ...accepted]);
-      guard('workspace:read');
+      guard();
       if (failedWrites.size)
         throw new Error(
           'A previous local write failed; save or discard that draft before closing the workspace',

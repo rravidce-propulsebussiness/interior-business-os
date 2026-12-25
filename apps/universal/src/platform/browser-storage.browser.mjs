@@ -23,6 +23,10 @@ const files = new Map([
     new URL('../data/workspace-core.ts', import.meta.url),
   ],
   ['data/outbox.ts', new URL('../data/outbox.ts', import.meta.url)],
+  [
+    'data/workspace-authority.ts',
+    new URL('../data/workspace-authority.ts', import.meta.url),
+  ],
   ['data/record-store.ts', new URL('../data/record-store.ts', import.meta.url)],
   ['data/draft-store.ts', new URL('../data/draft-store.ts', import.meta.url)],
   [
@@ -103,6 +107,484 @@ async function pageFor(t) {
   await page.goto(origin);
   return page;
 }
+
+async function authorityPage(t) {
+  const page = await pageFor(t);
+  await page.evaluate(() => {
+    // Synthetic policy objects test local enforcement, not real server admission.
+    const id = (n) => '00000000-0000-0000-0000-' + String(n).padStart(12, '0');
+    const scope = { userId: id(1), organizationId: id(2) };
+    window.authorityFixture = {
+      id,
+      scope,
+      grant(letter, issuedAt, actions, target = { kind: 'organization' }) {
+        return {
+          scope,
+          fingerprint: letter.repeat(64),
+          issuedAt,
+          expiresAt: 10000,
+          capabilities: [
+            {
+              module: 'leads',
+              domain: 'lead',
+              projection: 'lead-root-v1',
+              scope: target,
+              actions,
+            },
+          ],
+        };
+      },
+      options(grant, now = () => 6000) {
+        return {
+          scope,
+          access: {
+            kind: 'verified',
+            fingerprint: grant.fingerprint,
+            getAuthority: () => grant,
+          },
+          now,
+        };
+      },
+      snapshot(grant, rows, expected = null, revision = '1') {
+        return {
+          scope,
+          domain: 'lead',
+          authorityFingerprint: grant.fingerprint,
+          projection: 'lead-root-v1',
+          expected,
+          next: { generation: id(99), revision },
+          records: rows.map(([n, name, branch]) => ({
+            id: id(n),
+            body: JSON.stringify({ name }),
+            target: { branchId: id(branch) },
+          })),
+        };
+      },
+    };
+  });
+  return page;
+}
+
+test('Chromium fingerprint rotation retires an older tab, isolates new confirmed cache and preserves hidden drafts', async (t) => {
+  const first = await authorityPage(t);
+  const second = await first.context().newPage();
+  await second.goto(origin);
+  const initial = await first.evaluate(async () => {
+    const { openWorkspaceStore } = await import('/data/workspace-store.web.ts');
+    const f = window.authorityFixture;
+    const grant = f.grant('a', 0, [
+      'record:read',
+      'projection:replace',
+      'draft:read',
+      'draft:write',
+    ]);
+    const store = await openWorkspaceStore(f.options(grant));
+    await store.replaceSnapshot(
+      f.snapshot(grant, [[11, 'Private old branch', 22]]),
+    );
+    await store.saveDraft('leads', f.id(11), { amount: '.', title: '' }, null);
+    window.oldAuthorityStore = store;
+    return {
+      scope: f.scope,
+      id: f.id(11),
+      branch1: f.id(21),
+      branch2: f.id(22),
+      generation: f.id(99),
+    };
+  });
+  const admitted = await second.evaluate(async (input) => {
+    const { openWorkspaceStore } = await import('/data/workspace-store.web.ts');
+    const grant = {
+      scope: input.scope,
+      fingerprint: 'b'.repeat(64),
+      issuedAt: 2000,
+      expiresAt: 10000,
+      capabilities: [
+        {
+          module: 'leads',
+          domain: 'lead',
+          projection: 'lead-root-v1',
+          scope: { kind: 'branch', branchId: input.branch1 },
+          actions: ['record:read', 'projection:replace', 'draft:read'],
+        },
+      ],
+    };
+    const store = await openWorkspaceStore({
+      scope: input.scope,
+      access: {
+        kind: 'verified',
+        fingerprint: grant.fingerprint,
+        getAuthority: () => grant,
+      },
+      now: () => 6000,
+    });
+    const before = {
+      rows: await store.list('leads'),
+      cursor: await store.cursor('lead'),
+      hidden: await store.getDraft('leads', input.id),
+    };
+    await store.replaceSnapshot({
+      scope: input.scope,
+      domain: 'lead',
+      authorityFingerprint: grant.fingerprint,
+      projection: 'lead-root-v1',
+      expected: null,
+      next: { generation: input.generation, revision: '1' },
+      records: [
+        {
+          id: input.id,
+          body: '{"name":"New allowed row"}',
+          target: { branchId: input.branch1 },
+        },
+      ],
+    });
+    window.newAuthorityStore = store;
+    return before;
+  }, initial);
+  assert.deepEqual(admitted, { rows: [], cursor: null, hidden: null });
+  const retired = await first.evaluate(async () => {
+    let blocked = false;
+    try {
+      await window.oldAuthorityStore.list('leads');
+    } catch {
+      blocked = true;
+    }
+    await window.oldAuthorityStore.close();
+    return blocked && !window.oldAuthorityStore.isActive();
+  });
+  assert.equal(retired, true);
+  const recovered = await second.evaluate(async (input) => {
+    const kept = (await window.newAuthorityStore.get('leads', input.id)).data
+      .name;
+    await window.newAuthorityStore.close();
+    const { openWorkspaceStore } = await import('/data/workspace-store.web.ts');
+    const grant = {
+      scope: input.scope,
+      fingerprint: 'c'.repeat(64),
+      issuedAt: 4000,
+      expiresAt: 10000,
+      capabilities: [
+        {
+          module: 'leads',
+          scope: { kind: 'branch', branchId: input.branch2 },
+          actions: ['draft:read', 'draft:recover'],
+        },
+      ],
+    };
+    const store = await openWorkspaceStore({
+      scope: input.scope,
+      access: {
+        kind: 'verified',
+        fingerprint: grant.fingerprint,
+        getAuthority: () => grant,
+      },
+      now: () => 6000,
+    });
+    const draft = await store.getDraft('leads', input.id);
+    await store.close();
+    return { kept, data: draft.data, revision: draft.revision };
+  }, initial);
+  assert.deepEqual(recovered, {
+    kept: 'New allowed row',
+    data: { amount: '.', title: '' },
+    revision: 1,
+  });
+});
+
+for (const issuedAt of [1000, 0]) {
+  test(`Chromium same-fingerprint renewal survives older cleanup and broadcasts with issuedAt ${issuedAt}`, async (t) => {
+    const first = await authorityPage(t);
+    const second = await first.context().newPage();
+    await second.goto(origin);
+    const input = await first.evaluate(async (issuedAt) => {
+      const { openWorkspaceStore } =
+        await import('/data/workspace-store.web.ts');
+      const f = window.authorityFixture;
+      const earlier = {
+        ...f.grant('a', 0, ['record:read', 'projection:replace']),
+        expiresAt: 5000,
+      };
+      const later = { ...earlier, issuedAt, expiresAt: 10000 };
+      let now = 3000;
+      const store = await openWorkspaceStore(f.options(earlier, () => now));
+      const initial = f.snapshot(earlier, [[11, 'Original', 21]]);
+      await store.replaceSnapshot(initial);
+      window.earlierStore = store;
+      window.expireEarlier = () => {
+        now = 5000;
+      };
+      return {
+        grant: later,
+        snapshot: f.snapshot(
+          later,
+          [[11, 'Renewed observation', 21]],
+          initial.next,
+          '2',
+        ),
+        id: f.id(11),
+      };
+    }, issuedAt);
+    await second.evaluate(async ({ grant, snapshot }) => {
+      const { openWorkspaceStore } =
+        await import('/data/workspace-store.web.ts');
+      const store = await openWorkspaceStore({
+        scope: grant.scope,
+        access: {
+          kind: 'verified',
+          fingerprint: grant.fingerprint,
+          getAuthority: () => grant,
+        },
+        now: () => 3000,
+      });
+      await store.replaceSnapshot(snapshot);
+      window.newerStore = store;
+      const [{ name }] = await indexedDB.databases();
+      const observer = new BroadcastChannel(name);
+      window.olderRetirementObserved = new Promise((resolve) => {
+        observer.onmessage = (event) => {
+          if (event.data.revoked === true && event.data.activation === '1') {
+            observer.close();
+            resolve();
+          }
+        };
+      });
+    }, input);
+    assert.equal(
+      await first.evaluate(async () => {
+        window.expireEarlier();
+        let rejected = false;
+        try {
+          await window.earlierStore.list('leads');
+        } catch {
+          rejected = true;
+        }
+        await window.earlierStore.close();
+        return rejected;
+      }),
+      true,
+    );
+    const retained = await second.evaluate(async ({ id }) => {
+      await window.olderRetirementObserved;
+      // Let all queued channel listeners run before checking the active newer handle.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const result = {
+        active: window.newerStore.isActive(),
+        name: (await window.newerStore.get('leads', id)).data.name,
+        revision: (await window.newerStore.cursor('lead')).revision,
+      };
+      await window.newerStore.close();
+      return result;
+    }, input);
+    assert.deepEqual(retained, {
+      active: true,
+      name: 'Renewed observation',
+      revision: '2',
+    });
+  });
+}
+
+test('Chromium persisted retirement history rejects old reopen proofs and pre-revocation handles without BroadcastChannel', async (t) => {
+  const page = await authorityPage(t);
+  const result = await page.evaluate(async () => {
+    globalThis.BroadcastChannel = undefined;
+    const { openWorkspaceStore } = await import('/data/workspace-store.web.ts');
+    const f = window.authorityFixture;
+    const earlier = f.grant('a', 0, ['record:read', 'projection:replace']);
+    const later = { ...earlier, issuedAt: 1000 };
+    const first = await openWorkspaceStore(f.options(earlier));
+    const second = await openWorkspaceStore(f.options(later));
+    await second.replaceSnapshot(
+      f.snapshot(later, [[11, 'Before revocation', 21]]),
+    );
+    await second.revoke();
+    const reopenDenied = [];
+    for (const issuedAt of [0, 500, 1000]) {
+      try {
+        const reopened = await openWorkspaceStore(
+          f.options({ ...later, issuedAt }),
+        );
+        await reopened.close();
+        reopenDenied.push(false);
+      } catch {
+        reopenDenied.push(true);
+      }
+    }
+    const fresh = { ...later, issuedAt: 2000 };
+    const third = await openWorkspaceStore(f.options(fresh));
+    const empty =
+      (await third.list('leads')).length === 0 &&
+      (await third.cursor('lead')) === null;
+    await third.replaceSnapshot(
+      f.snapshot(fresh, [[11, 'Fresh after revocation', 21]]),
+    );
+    let oldRejected = false;
+    try {
+      await first.get('leads', f.id(11));
+    } catch {
+      oldRejected = true;
+    }
+    await first.close();
+    const name = (await third.get('leads', f.id(11))).data.name;
+    await third.close();
+    return { reopenDenied, empty, oldRejected, name };
+  });
+  assert.deepEqual(result, {
+    reopenDenied: [true, true, true],
+    empty: true,
+    oldRejected: true,
+    name: 'Fresh after revocation',
+  });
+});
+
+test('Chromium authority expiry during an IndexedDB write aborts it and preserves the prior raw draft', async (t) => {
+  const page = await authorityPage(t);
+  const result = await page.evaluate(async () => {
+    const { openWorkspaceStore } = await import('/data/workspace-store.web.ts');
+    const f = window.authorityFixture;
+    const grant = f.grant('a', 0, ['draft:read', 'draft:write']);
+    let now = 1000;
+    const store = await openWorkspaceStore(f.options(grant, () => now));
+    await store.saveDraft('leads', f.id(11), { amount: '.', title: '' }, null);
+    const original = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      const request = original.call(this, value, key);
+      if (
+        this.name === 'rows' &&
+        value.kind === 'draft' &&
+        value.revision === 2
+      )
+        queueMicrotask(() => {
+          now = 10000;
+        });
+      return request;
+    };
+    let blocked = false;
+    try {
+      await store.saveDraft('leads', f.id(11), { amount: '999' }, 1);
+    } catch {
+      blocked = true;
+    } finally {
+      IDBObjectStore.prototype.put = original;
+    }
+    await store.close();
+    const recovered = await openWorkspaceStore(
+      f.options(f.grant('b', 2000, ['draft:read', 'draft:recover'])),
+    );
+    const draft = await recovered.getDraft('leads', f.id(11));
+    await recovered.close();
+    return {
+      blocked,
+      retired: !store.isActive(),
+      revision: draft.revision,
+      data: draft.data,
+    };
+  });
+  assert.deepEqual(result, {
+    blocked: true,
+    retired: true,
+    revision: 1,
+    data: { amount: '.', title: '' },
+  });
+});
+
+test('Chromium verifies authority target metadata as authenticated ciphertext metadata', async (t) => {
+  const page = await authorityPage(t);
+  const result = await page.evaluate(async () => {
+    const { openWorkspaceStore } = await import('/data/workspace-store.web.ts');
+    const f = window.authorityFixture;
+    const grant = f.grant('a', 0, ['record:read', 'projection:replace']);
+    const store = await openWorkspaceStore(f.options(grant));
+    await store.replaceSnapshot(
+      f.snapshot(grant, [[11, 'Authorized target', 21]]),
+    );
+    const [{ name }] = await indexedDB.databases();
+    const db = await new Promise((resolve) => {
+      const request = indexedDB.open(name);
+      request.onsuccess = () => resolve(request.result);
+    });
+    let envelopeVersion;
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('rows', 'readwrite');
+      const rows = tx.objectStore('rows');
+      const request = rows.get(['record', 'leads', f.id(11)]);
+      request.onsuccess = () => {
+        envelopeVersion = request.result.envelopeVersion;
+        rows.put({
+          ...request.result,
+          authorization: {
+            ...request.result.authorization,
+            branchId: f.id(22),
+          },
+        });
+      };
+      tx.oncomplete = resolve;
+      tx.onerror = reject;
+    });
+    db.close();
+    let rejected = false;
+    try {
+      await store.get('leads', f.id(11));
+    } catch (error) {
+      rejected = /integrity/.test(error.message);
+    }
+    await store.close();
+    return { envelopeVersion, rejected };
+  });
+  assert.deepEqual(result, { envelopeVersion: 3, rejected: true });
+});
+
+test('Chromium persisted authority CAS blocks a pending encrypted commit even without BroadcastChannel', async (t) => {
+  const page = await authorityPage(t);
+  const result = await page.evaluate(async () => {
+    const { openWorkspaceStore } = await import('/data/workspace-store.web.ts');
+    const f = window.authorityFixture;
+    const originalChannel = window.BroadcastChannel;
+    window.BroadcastChannel = undefined;
+    const a = f.grant('a', 0, ['record:read', 'projection:replace']);
+    const first = await openWorkspaceStore(f.options(a));
+    const seed = f.snapshot(a, [[11, 'Old', 21]]);
+    await first.replaceSnapshot(seed);
+    const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+    let entered;
+    let release;
+    const started = new Promise((resolve) => {
+      entered = resolve;
+    });
+    crypto.subtle.encrypt = (...args) =>
+      new Promise((resolve) => {
+        release = () => resolve(encrypt(...args));
+        entered();
+      });
+    const pending = first
+      .replaceSnapshot(f.snapshot(a, [[11, 'Late old', 21]], seed.next, '2'))
+      .then(
+        () => false,
+        () => true,
+      );
+    await started;
+    crypto.subtle.encrypt = encrypt;
+    const b = f.grant('b', 2000, ['record:read', 'projection:replace']);
+    const second = await openWorkspaceStore(f.options(b));
+    await second.replaceSnapshot(
+      f.snapshot(b, [[12, 'New authoritative', 22]]),
+    );
+    release();
+    const blocked = await pending;
+    await first.close();
+    const name = (await second.get('leads', f.id(12))).data.name;
+    const absent = await second.get('leads', f.id(11));
+    const cursor = await second.cursor('lead');
+    await second.close();
+    window.BroadcastChannel = originalChannel;
+    return { blocked, name, absent, revision: cursor.revision };
+  });
+  assert.deepEqual(result, {
+    blocked: true,
+    name: 'New authoritative',
+    absent: null,
+    revision: '1',
+  });
+});
 
 test('Chromium persists encrypted records, drafts, cursors and sync settings across reload', async (t) => {
   const page = await pageFor(t);
@@ -198,7 +680,10 @@ test('Chromium keeps fixture, account and organization scopes isolated', async (
   const page = await pageFor(t);
   const result = await page.evaluate(async () => {
     const { openWorkspaceStore } = await import('/data/workspace-store.web.ts');
-    const scope = { userId: 'user-a', organizationId: 'org-a' };
+    const scope = {
+      userId: '00000000-0000-0000-0000-000000000001',
+      organizationId: '00000000-0000-0000-0000-000000000002',
+    };
     const original = await openWorkspaceStore({
       scope,
       access: { kind: 'fixture' },
@@ -215,11 +700,19 @@ test('Chromium keeps fixture, account and organization scopes isolated', async (
         scope,
         access: {
           kind: 'verified',
-          getLease: () => ({
+          fingerprint: 'a'.repeat(64),
+          getAuthority: () => ({
             scope,
-            issuedAt: 0,
+            fingerprint: 'a'.repeat(64),
+            issuedAt: Date.now() - 1000,
             expiresAt: Date.now() + 100000,
-            permissions: ['workspace:read'],
+            capabilities: [
+              {
+                module: 'leads',
+                scope: { kind: 'organization' },
+                actions: ['draft:read'],
+              },
+            ],
           }),
         },
       },

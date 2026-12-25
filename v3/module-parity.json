@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sourceDigest": "9f71f488f56885d47ff2eda5a37a35a6f97100c4ab9f06e521e8b855f0dcc2f8",
+  "sourceDigest": "23bcc4e94205544d8b076722f5883fc54eddd14f960628bc5cc6a6108cc41664",
   "scope": "Every current Business app Next route file and explicit export in files with a use-server directive, plus registered mobile module/editor contracts. Dynamic UI event reachability, permissions and behavior require separate verification; no route or action is declared migrated by this inventory.",
   "sources": [
     {
@@ -25,7 +25,7 @@
     "editorKinds": 67,
     "simpleEditors": 13,
     "screens": 139,
-    "routeHandlers": 105,
+    "routeHandlers": 108,
     "exportedServerActions": 273
   },
   "moduleRoutes": {
@@ -812,6 +812,30 @@
       "actionParity": "pending"
     },
     {
+      "route": "/api/universal/calling/read",
+      "source": "apps/business-app/src/app/api/universal/calling/read/route.ts",
+      "kind": "handler",
+      "sha256": "bd0189bbbb93dd78a2092a87d1ecdbb8b4da3db824714abbf64abd9043e938f6",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
+      "route": "/api/universal/leads/snapshot",
+      "source": "apps/business-app/src/app/api/universal/leads/snapshot/route.ts",
+      "kind": "handler",
+      "sha256": "2b3b4c8644642e2963fbfd8281b0e57421669039953f1fe093b7bf659c86e169",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
+      "route": "/api/universal/notifications/android-registration",
+      "source": "apps/business-app/src/app/api/universal/notifications/android-registration/route.ts",
+      "kind": "handler",
+      "sha256": "3bb5f9bc6565f6582ae535482d7869c0f4d56aec3f20e460a60376791044ac9a",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
       "route": "/api/universal/project-gate/commit",
       "source": "apps/business-app/src/app/api/universal/project-gate/commit/route.ts",
       "kind": "handler",
@@ -911,7 +935,7 @@
       "route": "/api/whatsapp/calling/android-push",
       "source": "apps/business-app/src/app/api/whatsapp/calling/android-push/route.ts",
       "kind": "handler",
-      "sha256": "e4cdfa72da3f0ce41c52a8e75e601cc2a4a3336044c3c78789bd66933ad6b1ab",
+      "sha256": "4a18f1a489d9fe3bd34ef0523bb4f6198ddbd4172c151f7a84d7e331e01bd127",
       "migration": "unverified",
       "actionParity": "pending"
     },
@@ -919,7 +943,7 @@
       "route": "/api/whatsapp/calling/incoming",
       "source": "apps/business-app/src/app/api/whatsapp/calling/incoming/route.ts",
       "kind": "handler",
-      "sha256": "fd9ec452cdf1a10ab14a38af0a0f185db58fac8cf6c94f5570df4b77d9bdfb33",
+      "sha256": "1df1e6cfae93ca645c2bc2e5b51a955fe90d530935bd2acb8fb3ef21e41eeb07",
       "migration": "unverified",
       "actionParity": "pending"
     },
@@ -935,7 +959,7 @@
       "route": "/api/whatsapp/calling",
       "source": "apps/business-app/src/app/api/whatsapp/calling/route.ts",
       "kind": "handler",
-      "sha256": "f032fe8830aa44dc7a30b0c7f672bf4d30571325030ea88016d932eeb68024db",
+      "sha256": "b3c327e572cde88056e815aaa56439d9f1a004e63eb744a5b35e9dced3a23a51",
       "migration": "unverified",
       "actionParity": "pending"
     },

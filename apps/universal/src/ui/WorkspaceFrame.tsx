@@ -22,6 +22,8 @@ import type {
   WorkspaceDraftEditor,
 } from '../data/workspace-types';
 import { colors, desktopBreakpoint } from './tokens';
+import { Button, Notice } from './components';
+import { canOpenWorkspaceRoute } from './workspace-navigation';
 
 const destinations = [
   { href: '/', label: 'Dashboard', mark: 'D', group: 'WORKSPACE' },
@@ -48,7 +50,10 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const { width } = useWindowDimensions();
   const wide = width >= desktopBreakpoint;
   const pathname = usePathname();
-  const { online, account, store, error, isCurrentScope } = useWorkspace();
+  const { online, account, store, error, kind, isCurrentScope } =
+    useWorkspace();
+  const staging = kind === 'staging';
+  const available = canOpenWorkspaceRoute(store, pathname);
   const [navigationOwner, setNavigationOwner] =
     useState<ScopedWorkspaceStore | null>(null);
   const path = useRef(pathname);
@@ -66,7 +71,12 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   }, [pathname]);
   useEffect(() => {
     let active = true;
-    if (!store) return;
+    if (
+      !store ||
+      !store.can('draft:read', 'preferences') ||
+      !store.can('draft:write', 'preferences')
+    )
+      return;
     const launchPath = path.current;
     void store
       .getDraftState('preferences', 'last-navigation')
@@ -163,17 +173,26 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         <View style={s.headerRight}>
           <View style={[s.dot, !online && s.offlineDot]} />
           <Text style={s.status}>
-            {online ? 'Local workspace' : 'Offline · saved on device'}
+            {staging
+              ? store
+                ? 'Staging · view only'
+                : 'Staging access ended'
+              : online
+                ? 'Local workspace'
+                : 'Offline · saved on device'}
           </Text>
           <View style={s.avatar}>
-            <Text style={s.avatarText}>{account === 0 ? 'A' : 'B'}</Text>
+            <Text style={s.avatarText}>
+              {staging ? 'S' : account === 0 ? 'A' : 'B'}
+            </Text>
           </View>
         </View>
       </View>
       <View style={s.testNotice}>
         <Text style={s.testText}>
-          V3 development · Isolated test workspace {account === 0 ? 'A' : 'B'} ·
-          No production connection
+          {staging
+            ? 'V3 development · Authorized staging company · View only'
+            : `V3 development · Isolated test workspace ${account === 0 ? 'A' : 'B'} · No production connection`}
         </Text>
       </View>
       <View style={[s.body, wide && s.wide]}>
@@ -183,28 +202,34 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
           contentContainerStyle={[s.nav, !wide && s.mobileItems]}
           showsHorizontalScrollIndicator={false}
         >
-          {destinations.map(({ href, label, mark, group }) => (
-            <View key={href}>
-              {wide && !!group && <Text style={s.group}>{group}</Text>}
-              <Link href={href as Href} asChild>
-                <Pressable
-                  accessibilityRole="link"
-                  accessibilityState={{ selected: href === pathname }}
-                  style={StyleSheet.flatten([
-                    s.item,
-                    href === pathname && s.selected,
-                  ])}
-                >
-                  <Text style={[s.mark, href === pathname && s.selectedLabel]}>
-                    {mark}
-                  </Text>
-                  <Text style={[s.label, href === pathname && s.selectedLabel]}>
-                    {label}
-                  </Text>
-                </Pressable>
-              </Link>
-            </View>
-          ))}
+          {destinations
+            .filter(({ href }) => canOpenWorkspaceRoute(store, href))
+            .map(({ href, label, mark, group }) => (
+              <View key={href}>
+                {wide && !!group && <Text style={s.group}>{group}</Text>}
+                <Link href={href as Href} asChild>
+                  <Pressable
+                    accessibilityRole="link"
+                    accessibilityState={{ selected: href === pathname }}
+                    style={StyleSheet.flatten([
+                      s.item,
+                      href === pathname && s.selected,
+                    ])}
+                  >
+                    <Text
+                      style={[s.mark, href === pathname && s.selectedLabel]}
+                    >
+                      {mark}
+                    </Text>
+                    <Text
+                      style={[s.label, href === pathname && s.selectedLabel]}
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                </Link>
+              </View>
+            ))}
           {wide && (
             <View style={s.sidebarFooter}>
               <Text style={s.footerTitle}>Your work stays with you</Text>
@@ -222,7 +247,22 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
               </Text>
             </View>
           )}
-          {children}
+          {available ? (
+            children
+          ) : (
+            <View style={s.fatal}>
+              <Notice>
+                {staging
+                  ? 'This screen is not available with the current staging access.'
+                  : 'Opening protected local storage…'}
+              </Notice>
+              <Button
+                title="Account & sign-in"
+                secondary
+                onPress={() => router.push('/login')}
+              />
+            </View>
+          )}
         </View>
       </View>
     </SafeAreaView>

@@ -20,7 +20,10 @@ import {
 // Retirement before COMMIT dispatch rolls back; a commit already dispatched may
 // finish. The retired owner remains unreadable. Node tests are not native device proof.
 export type SqlDriver = Pick<WorkspaceSqlDriver, 'get' | 'transaction'>;
-export type OutboxOwner = Pick<ScopedWorkspaceStore, 'scope' | 'isActive'>;
+export type OutboxOwner = Pick<
+  ScopedWorkspaceStore,
+  'scope' | 'mode' | 'isActive'
+>;
 export type OutboxGuard = () => void;
 
 type Row = {
@@ -75,7 +78,13 @@ export function createSqliteOutbox(db: SqlDriver, owner: OutboxOwner) {
   function isActive(): boolean {
     if (!retired) {
       try {
-        retired = !sameScope(bound, owner.scope) || owner.isActive() !== true;
+        // The admitted server capability currently covers lead-root reads only.
+        // Preserve old commands without exposing them through a new read-only authority.
+        // A reviewed command/recovery capability is required before verified composition.
+        retired =
+          owner.mode !== 'fixture' ||
+          !sameScope(bound, owner.scope) ||
+          owner.isActive() !== true;
       } catch {
         retired = true;
       }

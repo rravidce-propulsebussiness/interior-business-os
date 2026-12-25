@@ -6,6 +6,18 @@ using the existing Supabase identity, current organization authorization and
 canonical PostgreSQL authority. It is deliberately unavailable in production
 while the universal release is unverified.
 
+A fixed Android/FCM registration endpoint now reuses the existing server-only
+device registry with stricter staging scope isolation. Its exact contract and
+remaining delivery gates are in [the notification adapter document](v3-universal-notifications.md).
+Registration grants no business data or calling access and is not invoked by
+live UI or background listeners.
+
+The next calling slice exposes only incoming metadata and recent events for one
+explicit provider call ID. It requires separately reviewed organization,
+connection, WABA and phone-ID enrollment and rechecks current authority after
+reading. See [the calling observation contract](v3-universal-calling.md). It has
+no provider dispatch, call controls, credential issuance or automatic polling.
+
 ## Required server configuration
 
 All of the following are required on an isolated development or staging server:

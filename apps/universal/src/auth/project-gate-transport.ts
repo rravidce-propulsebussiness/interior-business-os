@@ -18,6 +18,11 @@ import {
 import type { CanonicalTransport, DeliveryOutcome } from '../data/sync-worker';
 import type { AuthConfiguration } from './config';
 import { AuthClientError } from './errors';
+import {
+  untilAborted,
+  boundedJsonResponse,
+  parseUntrustedJson as json,
+} from './http-response';
 import type { ScopedTokenSource, UniversalFetch } from './scoped-api';
 import { validIdentity, type SessionScope } from './session-epoch';
 
@@ -47,14 +52,6 @@ function exactObject(
     return invalid();
   return value as Record<string, unknown>;
 }
-function json(text: string): unknown {
-  return JSON.parse(text, (key, value: unknown) => {
-    if (key === '__proto__' || key === 'prototype' || key === 'constructor')
-      return invalid();
-    return value;
-  });
-}
-
 /** Validate without rebuilding, trimming, normalizing, or replacing the retained original. */
 function prepare(entry: Entry): Prepared {
   // Hermes supplies both codecs in this locked RN/Expo runtime. A custom or
@@ -169,85 +166,6 @@ function readReceipt(value: unknown, prepared: Prepared): ExactReceipt | null {
     ...prepared.original,
     receipt: JSON.stringify(verified),
   });
-}
-
-/** A deadline or retired epoch resolves even if a platform adapter ignores abort. */
-function untilAborted<T>(task: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (complete: () => void) => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener('abort', aborted);
-      complete();
-    };
-    const aborted = () =>
-      finish(() => reject(new AuthClientError('SESSION_CHANGED')));
-    signal.addEventListener('abort', aborted, { once: true });
-    task.then(
-      (value) => finish(() => resolve(value)),
-      (error) => finish(() => reject(error)),
-    );
-    if (signal.aborted) aborted();
-  });
-}
-
-async function boundedJson(
-  response: Response,
-  prepared: Prepared,
-  signal: AbortSignal,
-): Promise<unknown> {
-  if (
-    !/^application\/json(?:\s*;|$)/i.test(
-      response.headers.get('content-type') ?? '',
-    )
-  )
-    return invalid();
-  const declared = response.headers.get('content-length');
-  if (
-    declared !== null &&
-    (!/^\d+$/.test(declared) ||
-      Number(declared) > PROJECT_GATE_RESPONSE_MAX_BYTES)
-  )
-    return invalid();
-  let text = '';
-  if (response.body?.getReader) {
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder('utf-8', { fatal: true });
-    const cancel = () => {
-      void reader.cancel().catch(() => {});
-    };
-    signal.addEventListener('abort', cancel, { once: true });
-    let size = 0;
-    try {
-      while (true) {
-        const chunk = await untilAborted(reader.read(), signal);
-        if (chunk.done) break;
-        size += chunk.value.byteLength;
-        if (size > PROJECT_GATE_RESPONSE_MAX_BYTES) {
-          cancel();
-          return invalid();
-        }
-        text += decoder.decode(chunk.value, { stream: true });
-      }
-      text += decoder.decode();
-    } finally {
-      signal.removeEventListener('abort', cancel);
-      try {
-        reader.releaseLock();
-      } catch {
-        /* an aborted platform read may still be settling */
-      }
-    }
-  } else {
-    text = await untilAborted(response.text(), signal);
-    if (
-      prepared.encoder.encode(text).byteLength > PROJECT_GATE_RESPONSE_MAX_BYTES
-    )
-      return invalid();
-  }
-  if (signal.aborted) return invalid();
-  return json(text);
 }
 
 /**
@@ -368,7 +286,10 @@ export class ProjectGateTransport implements CanonicalTransport {
       )
         return invalid();
       const receipt = readReceipt(
-        await boundedJson(response, prepared, controller.signal),
+        await boundedJsonResponse(response, {
+          maxBytes: PROJECT_GATE_RESPONSE_MAX_BYTES,
+          signal: controller.signal,
+        }),
         prepared,
       );
       this.requireOwner(prepared.original);

@@ -6,6 +6,38 @@ import { createWorkspaceStore } from './workspace-core.ts';
 import { createSqliteWorkspacePersistence } from './workspace-sqlite.ts';
 import { createSerializedWorkspaceDriver } from './workspace-connection.ts';
 
+// Deliberately synthetic unit-test authority. No production adapter imports this fixture.
+export function testWorkspaceAuthority(scope, overrides = {}) {
+  return {
+    scope: { ...scope },
+    fingerprint: 'a'.repeat(64),
+    issuedAt: 0,
+    expiresAt: 5000,
+    capabilities: [
+      {
+        module: 'leads',
+        domain: 'lead',
+        projection: 'lead-root-v1',
+        scope: { kind: 'organization' },
+        actions: [
+          'record:read',
+          'projection:replace',
+          'projection:delta',
+          'draft:read',
+          'draft:write',
+          'draft:recover',
+        ],
+      },
+      {
+        module: 'workspace',
+        scope: { kind: 'organization' },
+        actions: ['settings:read', 'settings:write'],
+      },
+    ],
+    ...overrides,
+  };
+}
+
 // Synthetic Node SQLite fixture. Native encryption is tested separately on a compiled device.
 export async function openTestWorkspace(file, options, hooks = {}) {
   const raw = new DatabaseSync(file);

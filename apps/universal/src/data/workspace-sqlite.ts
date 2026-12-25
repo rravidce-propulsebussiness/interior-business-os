@@ -10,6 +10,13 @@ import {
 } from './record-store.ts';
 import type { Cursor, Domain } from './record-store.ts';
 import { assertDraftCommit, planProjection } from './workspace-projection.ts';
+import {
+  createWorkspaceAuthorityBoundary,
+  nextAuthorityBinding,
+  storedWorkspaceAuthorization,
+  validateAuthorityBinding,
+  WorkspaceAuthorityChangedError,
+} from './workspace-authority.ts';
 import type {
   WorkspaceOptions,
   WorkspacePersistence,
@@ -42,16 +49,17 @@ type SqlRow = {
   json: string;
   feed_generation: string | null;
   feed_revision: string | null;
+  authorization_json: string | null;
 };
 const columns =
-  'kind, module, id, status, revision, updated_at, deleted, json, feed_generation, feed_revision';
+  'kind, module, id, status, revision, updated_at, deleted, json, feed_generation, feed_revision, authorization_json';
 const schema = `
 CREATE TABLE IF NOT EXISTS v3_workspace_rows (
   namespace TEXT NOT NULL, user_id TEXT NOT NULL, organization_id TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('record', 'draft')), module TEXT NOT NULL, id TEXT NOT NULL,
   status TEXT NOT NULL, revision INTEGER NOT NULL CHECK (revision >= 0),
   updated_at INTEGER NOT NULL CHECK (updated_at >= 0), deleted INTEGER NOT NULL CHECK (deleted IN (0, 1)),
-  json TEXT NOT NULL, feed_generation TEXT, feed_revision TEXT,
+  json TEXT NOT NULL, feed_generation TEXT, feed_revision TEXT, authorization_json TEXT,
   PRIMARY KEY (namespace, user_id, organization_id, kind, module, id)
 );
 CREATE INDEX IF NOT EXISTS v3_workspace_module_page ON v3_workspace_rows
@@ -65,6 +73,9 @@ CREATE TABLE IF NOT EXISTS v3_workspace_meta (
 );
 `;
 function decode(row: SqlRow): WorkspaceRow {
+  const authorization = storedWorkspaceAuthorization(
+    row.authorization_json ? JSON.parse(row.authorization_json) : null,
+  );
   const feed =
     row.feed_generation === null && row.feed_revision === null
       ? undefined
@@ -80,6 +91,7 @@ function decode(row: SqlRow): WorkspaceRow {
     deleted: row.deleted,
     json: row.json,
     ...(feed ? { feed } : {}),
+    ...(authorization ? { authorization } : {}),
   };
 }
 function decodeCursor(value: string | null): Cursor | null {
@@ -100,10 +112,12 @@ export async function createSqliteWorkspacePersistence(
     access: Object.freeze({ ...options.access }),
   };
   assertWorkspaceOptions(options);
+  const authority = createWorkspaceAuthorityBoundary(options);
+  let activation: string | null = null;
   let retired = false;
   const openGuard = () => {
     if (retired) throw new Error('Workspace scope is closed');
-    assertWorkspaceOptions(options);
+    authority.assertCurrent();
   };
   const scoped: SqlValue[] = [
     options.access.kind,
@@ -113,7 +127,7 @@ export async function createSqliteWorkspacePersistence(
   const predicate = 'namespace = ? AND user_id = ? AND organization_id = ?';
   await db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
   const version = await db.get<{ user_version: number }>('PRAGMA user_version');
-  if ((version?.user_version ?? 0) > 2)
+  if ((version?.user_version ?? 0) > 3)
     throw new Error('Workspace database requires a newer app');
   await db.transaction(async (tx) => {
     openGuard();
@@ -123,7 +137,11 @@ export async function createSqliteWorkspacePersistence(
         await tx.all<{ name: string }>('PRAGMA table_info(v3_workspace_rows)')
       ).map((row) => row.name),
     );
-    for (const column of ['feed_generation', 'feed_revision']) {
+    for (const column of [
+      'feed_generation',
+      'feed_revision',
+      'authorization_json',
+    ]) {
       openGuard();
       if (!existing.has(column))
         await tx.exec(
@@ -135,7 +153,22 @@ export async function createSqliteWorkspacePersistence(
       `UPDATE v3_workspace_rows SET revision = 1 WHERE ${predicate} AND kind = 'draft' AND revision = 0`,
       ...scoped,
     );
-    await tx.exec('PRAGMA user_version = 2;');
+    if (authority.binding) {
+      const stored = validateAuthorityBinding(
+        JSON.parse((await meta(tx, 'authority_binding')) ?? 'null'),
+      );
+      const admitted = nextAuthorityBinding(stored, authority.binding);
+      activation = admitted.activation;
+      if (
+        stored?.fingerprint !== authority.binding.fingerprint ||
+        stored?.revoked
+      ) {
+        await clearConfirmed(tx);
+        await setMeta(tx, 'sync_enabled', 'false');
+      }
+      await setMeta(tx, 'authority_binding', JSON.stringify(admitted));
+    }
+    await tx.exec('PRAGMA user_version = 3;');
     openGuard();
   }, openGuard);
 
@@ -181,6 +214,43 @@ export async function createSqliteWorkspacePersistence(
       value,
     );
   }
+  async function clearConfirmed(executor: WorkspaceSqlExecutor): Promise<void> {
+    await executor.run(
+      `DELETE FROM v3_workspace_rows WHERE ${predicate} AND kind = 'record'`,
+      ...scoped,
+    );
+    await executor.run(
+      `DELETE FROM v3_workspace_meta WHERE ${predicate} AND (key = 'cursor' OR key LIKE 'feed:%')`,
+      ...scoped,
+    );
+  }
+  async function assertBinding(
+    executor: Pick<WorkspaceSqlExecutor, 'get'>,
+  ): Promise<void> {
+    openGuard();
+    if (authority.binding) {
+      const value = await executor.get<{ value: string }>(
+        `SELECT value FROM v3_workspace_meta WHERE ${predicate} AND key = 'authority_binding'`,
+        ...scoped,
+      );
+      const stored = validateAuthorityBinding(
+        JSON.parse(value?.value ?? 'null'),
+      );
+      if (
+        stored?.fingerprint !== authority.binding.fingerprint ||
+        stored.revoked ||
+        BigInt(activation!) <= BigInt(stored.retiredThrough)
+      )
+        throw new WorkspaceAuthorityChangedError();
+    }
+    openGuard();
+  }
+  async function readScoped<T>(operation: () => Promise<T>): Promise<T> {
+    await assertBinding(db);
+    const result = await operation();
+    await assertBinding(db);
+    return result;
+  }
   async function projection(
     executor: WorkspaceSqlExecutor,
     domain: Domain,
@@ -200,11 +270,12 @@ export async function createSqliteWorkspacePersistence(
   ): Promise<void> {
     await executor.run(
       `INSERT INTO v3_workspace_rows
-      (namespace, user_id, organization_id, kind, module, id, status, revision, updated_at, deleted, json, feed_generation, feed_revision)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (namespace, user_id, organization_id, kind, module, id, status, revision, updated_at, deleted, json, feed_generation, feed_revision, authorization_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(namespace, user_id, organization_id, kind, module, id) DO UPDATE SET
         status = excluded.status, revision = excluded.revision, updated_at = excluded.updated_at,
-        deleted = excluded.deleted, json = excluded.json, feed_generation = excluded.feed_generation, feed_revision = excluded.feed_revision`,
+        deleted = excluded.deleted, json = excluded.json, feed_generation = excluded.feed_generation, feed_revision = excluded.feed_revision,
+        authorization_json = excluded.authorization_json`,
       ...scoped,
       row.kind,
       row.module,
@@ -216,41 +287,52 @@ export async function createSqliteWorkspacePersistence(
       row.json,
       row.feed?.generation ?? null,
       row.feed?.revision ?? null,
+      row.authorization ? JSON.stringify(row.authorization) : null,
     );
   }
   return {
-    get: (kind, module, id) => get(db, kind, module, id),
+    get: (kind, module, id) => readScoped(() => get(db, kind, module, id)),
     async list(kind, module, query) {
-      const filter =
-        (query.status === undefined ? '' : ' AND status = ?') +
-        (query.after === undefined ? '' : ' AND id > ?');
-      const params: SqlValue[] = [
-        ...(query.status === undefined ? [] : [query.status]),
-        ...(query.after === undefined ? [] : [query.after]),
-      ];
-      const rows = await db.all<SqlRow>(
-        `SELECT ${columns} FROM v3_workspace_rows WHERE ${predicate} AND kind = ? AND module = ? AND deleted = 0${filter} ORDER BY id LIMIT ? OFFSET ?`,
-        ...scoped,
-        kind,
-        module,
-        ...params,
-        query.limit,
-        query.offset,
-      );
-      return rows.map(decode);
+      return readScoped(async () => {
+        const filter =
+          (query.status === undefined ? '' : ' AND status = ?') +
+          (query.after === undefined ? '' : ' AND id > ?');
+        const params: SqlValue[] = [
+          ...(query.status === undefined ? [] : [query.status]),
+          ...(query.after === undefined ? [] : [query.after]),
+        ];
+        const rows = await db.all<SqlRow>(
+          `SELECT ${columns} FROM v3_workspace_rows WHERE ${predicate} AND kind = ? AND module = ? AND deleted = 0${filter} ORDER BY id LIMIT ? OFFSET ?`,
+          ...scoped,
+          kind,
+          module,
+          ...params,
+          query.limit,
+          query.offset,
+        );
+        return rows.map(decode);
+      });
     },
-    getCursor: () => meta(db, 'cursor'),
+    getCursor: () => readScoped(() => meta(db, 'cursor')),
     getDomainCursor: async (domain) => {
       assertDomain(domain);
-      return decodeCursor(await meta(db, 'feed:' + domain));
+      return readScoped(async () =>
+        decodeCursor(await meta(db, 'feed:' + domain)),
+      );
     },
     getProjection: (domain) =>
-      db.transaction((tx) => projection(tx, domain), openGuard),
+      db.transaction(async (tx) => {
+        await assertBinding(tx);
+        return projection(tx, domain);
+      }, openGuard),
     async getSettings() {
-      return { syncEnabled: (await meta(db, 'sync_enabled')) === 'true' };
+      return readScoped(async () => ({
+        syncEnabled: (await meta(db, 'sync_enabled')) === 'true',
+      }));
     },
     async commit(change, guard) {
       await db.transaction(async (tx) => {
+        await assertBinding(tx);
         guard();
         if (
           change.cursor &&
@@ -262,6 +344,11 @@ export async function createSqliteWorkspacePersistence(
         for (const write of change.writes) {
           guard();
           const row = write.row;
+          if (
+            authority.binding &&
+            row.authorization?.fingerprint !== authority.binding.fingerprint
+          )
+            throw new WorkspaceAuthorityChangedError();
           const before = await get(tx, row.kind, row.module, row.id);
           if (write.type === 'draft') assertDraftCommit(before, write);
           else {
@@ -281,6 +368,12 @@ export async function createSqliteWorkspacePersistence(
         }
         if (change.projection) {
           const update = change.projection;
+          if (
+            authority.binding &&
+            update.kind !== 'invalidate' &&
+            update.authorization?.fingerprint !== authority.binding.fingerprint
+          )
+            throw new WorkspaceAuthorityChangedError();
           const current = await projection(tx, update.domain);
           guard();
           const rows = planProjection(current, update);
@@ -321,14 +414,26 @@ export async function createSqliteWorkspacePersistence(
       if (!retired) throw new Error('Revocation cleanup requires retirement');
       await db.transaction(async (tx) => {
         guardRetired();
-        await tx.run(
-          `DELETE FROM v3_workspace_rows WHERE ${predicate} AND kind = 'record'`,
-          ...scoped,
-        );
-        await tx.run(
-          `DELETE FROM v3_workspace_meta WHERE ${predicate} AND (key = 'cursor' OR key LIKE 'feed:%')`,
-          ...scoped,
-        );
+        if (authority.binding) {
+          const stored = validateAuthorityBinding(
+            JSON.parse((await meta(tx, 'authority_binding')) ?? 'null'),
+          );
+          if (
+            stored?.fingerprint !== authority.binding.fingerprint ||
+            stored.activation !== activation
+          )
+            return;
+          await setMeta(
+            tx,
+            'authority_binding',
+            JSON.stringify({
+              ...stored,
+              retiredThrough: stored.activation,
+              revoked: true,
+            }),
+          );
+        }
+        await clearConfirmed(tx);
         await setMeta(tx, 'sync_enabled', 'false');
         guardRetired();
       }, guardRetired);

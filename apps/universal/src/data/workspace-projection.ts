@@ -57,7 +57,13 @@ export function planProjection(
       active.length !== incoming.size ||
       active.some((row) => {
         const next = incoming.get(row.id);
-        return !next || next.json !== row.json || next.status !== row.status;
+        return (
+          !next ||
+          next.json !== row.json ||
+          next.status !== row.status ||
+          JSON.stringify(next.authorization ?? null) !==
+            JSON.stringify(row.authorization ?? null)
+        );
       })
     )
       throw new Error('Conflicting snapshot for the same feed revision');
@@ -79,6 +85,14 @@ export function planProjection(
       updatedAt: change.updatedAt,
       deleted: 1,
       json: '{}',
+      ...(change.authorization
+        ? {
+            authorization: {
+              ...before.rows.find((row) => row.id === id)?.authorization,
+              ...change.authorization,
+            },
+          }
+        : {}),
     });
   return [...rows.values()];
 }

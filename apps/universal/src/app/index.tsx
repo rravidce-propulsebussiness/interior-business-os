@@ -5,6 +5,7 @@ import { useWorkspace } from '../data/WorkspaceProvider';
 import type { ScopedWorkspaceStore } from '../data/workspace-types';
 import { Card, Notice, Screen, ui } from '../ui/components';
 import { colors } from '../ui/tokens';
+import { canOpenWorkspaceRoute } from '../ui/workspace-navigation';
 
 const shortcuts = [
   {
@@ -34,7 +35,9 @@ const shortcuts = [
 ];
 const emptyStats = { leads: 0, projects: 0, customers: 0, drafts: 0 };
 export default function Dashboard() {
-  const { store, generation, online } = useWorkspace();
+  const { store, generation, online, admission, isCurrentScope } =
+    useWorkspace();
+  const staging = store?.mode === 'verified';
   const [loaded, setStats] = useState<{
     owner: ScopedWorkspaceStore;
     counts: typeof emptyStats;
@@ -46,13 +49,17 @@ export default function Dashboard() {
     void Promise.all(
       ['leads', 'projects', 'customers'].map((module) =>
         Promise.all([
-          store.list(module, { limit: 500 }),
-          store.listDrafts(module, { limit: 500 }),
+          store.can('record:read', module)
+            ? store.list(module, { limit: 500 })
+            : Promise.resolve([]),
+          store.can('draft:read', module)
+            ? store.listDrafts(module, { limit: 500 })
+            : Promise.resolve([]),
         ]),
       ),
     )
       .then((rows) => {
-        if (active)
+        if (active && isCurrentScope(store))
           setStats({
             owner: store,
             counts: {
@@ -67,7 +74,7 @@ export default function Dashboard() {
     return () => {
       active = false;
     };
-  }, [store, generation]);
+  }, [store, generation, isCurrentScope]);
   return (
     <Screen
       title="Your business, in focus"
@@ -75,50 +82,79 @@ export default function Dashboard() {
     >
       <View style={s.stats}>
         {[
-          { label: 'Leads on this device', value: stats.leads },
-          { label: 'Local projects', value: stats.projects },
-          { label: 'Customers', value: stats.customers },
-          { label: 'Directory drafts', value: stats.drafts },
-        ].map(({ label, value }) => (
-          <View key={label} style={s.stat}>
-            <Text style={s.statLabel}>{label}</Text>
-            <Text style={s.statValue}>{value}</Text>
-            <Text style={ui.muted}>Test workspace</Text>
-          </View>
-        ))}
+          {
+            label: 'Leads on this device',
+            value: staging
+              ? (admission?.recordCount ?? stats.leads)
+              : stats.leads,
+            available: store?.can('record:read', 'leads'),
+          },
+          {
+            label: 'Local projects',
+            value: stats.projects,
+            available: store?.can('record:read', 'projects'),
+          },
+          {
+            label: 'Customers',
+            value: stats.customers,
+            available: store?.can('record:read', 'customers'),
+          },
+          {
+            label: 'Directory drafts',
+            value: stats.drafts,
+            available: ['leads', 'projects', 'customers'].some((module) =>
+              store?.can('draft:read', module),
+            ),
+          },
+        ]
+          .filter((item) => item.available)
+          .map(({ label, value }) => (
+            <View key={label} style={s.stat}>
+              <Text style={s.statLabel}>{label}</Text>
+              <Text style={s.statValue}>{value}</Text>
+              <Text style={ui.muted}>
+                {staging ? 'Authorized staging snapshot' : 'Test workspace'}
+              </Text>
+            </View>
+          ))}
       </View>
       <Card title="Start with what matters">
         <View style={s.grid}>
-          {shortcuts.map((item) => (
-            <Pressable
-              accessibilityRole="link"
-              key={item.path}
-              onPress={() => router.push(item.path as Href)}
-              style={s.shortcut}
-            >
-              <Text style={s.number}>{item.mark}</Text>
-              <Text style={s.shortcutTitle}>{item.title}</Text>
-              <Text style={ui.muted}>{item.detail}</Text>
-              <Text style={ui.link}>Open workspace →</Text>
-            </Pressable>
-          ))}
+          {shortcuts
+            .filter((item) => canOpenWorkspaceRoute(store, item.path))
+            .map((item) => (
+              <Pressable
+                accessibilityRole="link"
+                key={item.path}
+                onPress={() => router.push(item.path as Href)}
+                style={s.shortcut}
+              >
+                <Text style={s.number}>{item.mark}</Text>
+                <Text style={s.shortcutTitle}>{item.title}</Text>
+                <Text style={ui.muted}>{item.detail}</Text>
+                <Text style={ui.link}>Open workspace →</Text>
+              </Pressable>
+            ))}
         </View>
       </Card>
       <Card title="Work wherever you are">
         <Text style={ui.body}>
-          {online
-            ? 'Records and drafts are read from protected local storage. Turning off your connection keeps the same workspace available.'
-            : 'You are offline. Continue working with records already on this device. Your draft edits are saved locally.'}
+          {staging
+            ? 'View the latest authorized lead records on this device. Return to Account & sign-in to refresh them.'
+            : online
+              ? 'Records and drafts are read from protected local storage. Turning off your connection keeps the same workspace available.'
+              : 'You are offline. Continue working with records already on this device. Your draft edits are saved locally.'}
         </Text>
         <Text style={ui.muted}>
-          A local draft is not an issued quotation, posted invoice, confirmed
-          payment or delivered message.
+          {staging
+            ? 'Access is checked again after the app returns from the background.'
+            : 'A local draft is not an issued quotation, posted invoice, confirmed payment or delivered message.'}
         </Text>
       </Card>
       <Notice>
-        This development workspace contains synthetic records. Authentication,
-        live synchronization and production release remain gated by acceptance
-        testing.
+        {staging
+          ? 'Staging access is read only. Production release acceptance is still in progress.'
+          : 'This development workspace contains synthetic records. Authentication, live synchronization and production release remain gated by acceptance testing.'}
       </Notice>
     </Screen>
   );

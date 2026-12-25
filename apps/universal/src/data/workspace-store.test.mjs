@@ -8,17 +8,12 @@ import { createWorkspaceStore } from './workspace-core.ts';
 import { createSqliteWorkspacePersistence } from './workspace-sqlite.ts';
 import { createSqliteOutbox } from './sqlite-outbox.ts';
 import { createSerializedWorkspaceDriver } from './workspace-connection.ts';
+import { testWorkspaceAuthority } from './workspace-test-fixture.mjs';
 
 const scope = {
   userId: '00000000-0000-0000-0000-000000000001',
   organizationId: '00000000-0000-0000-0000-000000000002',
 };
-const permissions = [
-  'workspace:read',
-  'workspace:draft',
-  'workspace:sync',
-  'workspace:settings',
-];
 const baseOptions = { scope, access: { kind: 'fixture' }, now: () => 1000 };
 const upsert = (
   id,
@@ -189,12 +184,16 @@ test('flush rejects a failed pending save and a revoked access lease', async (t)
     null,
   );
   await store.flush();
-  let lease = { scope, issuedAt: 0, expiresAt: 5000, permissions };
+  let lease = testWorkspaceAuthority(scope);
   const real = (
     await fixture(t)({
       scope,
       now: () => 1000,
-      access: { kind: 'verified', getLease: () => lease },
+      access: {
+        kind: 'verified',
+        fingerprint: lease.fingerprint,
+        getAuthority: () => lease,
+      },
     })
   ).store;
   lease = null;
@@ -247,7 +246,8 @@ test('account, organization and fixture namespaces remain isolated in one SQLite
       now: () => 1000,
       access: {
         kind: 'verified',
-        getLease: () => ({ scope, issuedAt: 0, expiresAt: 5000, permissions }),
+        fingerprint: 'a'.repeat(64),
+        getAuthority: () => testWorkspaceAuthority(scope),
       },
     })
   ).store;
@@ -388,46 +388,62 @@ test('draft save snapshots JSON before async work and rejects invalid non-JSON i
   assert.equal(await store.getDraft('finance', 'draft-1'), null);
 });
 
-test('verified lease expiry, revocation and individual write permissions are enforced', async (t) => {
+test('verified authority expiry is permanent and individual operations are explicit', async (t) => {
   let clock = 100;
-  let lease = {
-    scope,
-    issuedAt: 0,
+  let lease = testWorkspaceAuthority(scope, {
     expiresAt: 200,
-    permissions: ['workspace:read'],
-  };
+    capabilities: [
+      {
+        module: 'leads',
+        domain: 'lead',
+        projection: 'lead-root-v1',
+        scope: { kind: 'organization' },
+        actions: ['record:read'],
+      },
+    ],
+  });
   const open = fixture(t);
   const store = (
     await open({
       scope,
-      access: { kind: 'verified', getLease: () => lease },
+      access: {
+        kind: 'verified',
+        fingerprint: lease.fingerprint,
+        getAuthority: () => lease,
+      },
       now: () => clock,
     })
   ).store;
-  await assert.rejects(store.saveDraft('leads', 'draft-1', {}, null), /access/);
-  await assert.rejects(store.setSyncEnabled(true), /access/);
-  await assert.rejects(store.applyChangeBatch(batch([])), /access/);
+  await assert.rejects(
+    async () => store.saveDraft('leads', 'draft-1', {}, null),
+    /permit/,
+  );
+  await assert.rejects(async () => store.setSyncEnabled(true), /permit/);
+  await assert.rejects(store.applyChangeBatch(batch([])), /fixture-only/);
   const projection = {
     scope,
     domain: 'lead',
+    authorityFingerprint: lease.fingerprint,
+    projection: 'lead-root-v1',
     expected: null,
     next: { generation: '00000000-0000-0000-0000-000000000010', revision: '1' },
     records: [],
   };
-  await assert.rejects(store.replaceSnapshot(projection), /access/);
-  lease = { ...lease, permissions };
-  await store.replaceSnapshot(projection);
-  assert.equal((await store.cursor('lead')).revision, '1');
-  await store.saveDraft('leads', 'draft-1', { name: 'Local' }, null);
+  await assert.rejects(store.replaceSnapshot(projection), /permit/);
   clock = 200;
-  await assert.rejects(store.getDraft('leads', 'draft-1'), /expired/);
+  await assert.rejects(store.get('leads', 'draft-1'), /expired/);
   clock = 150;
+  await assert.rejects(store.list('leads'), /closed/);
   lease = null;
-  await assert.rejects(store.list('leads'), /revoked/);
+  await assert.rejects(store.list('leads'), /closed/);
   await assert.rejects(
     open({
       scope,
-      access: { kind: 'verified', getLease: () => lease },
+      access: {
+        kind: 'verified',
+        fingerprint: 'a'.repeat(64),
+        getAuthority: () => lease,
+      },
       now: () => clock,
     }),
   );
@@ -489,17 +505,16 @@ test('reactive listeners run only after a durable change and observer failures d
   assert.equal(events, 2);
 });
 
-test('caller mutation cannot change the captured verified access mode or bypass a revoked lease', async (t) => {
-  let lease = { scope, issuedAt: 0, expiresAt: 5000, permissions };
-  const access = { kind: 'verified', getLease: () => lease };
+test('caller mutation cannot change the captured verified access mode or bypass revoked authority', async (t) => {
+  let lease = testWorkspaceAuthority(scope);
+  const access = {
+    kind: 'verified',
+    fingerprint: lease.fingerprint,
+    getAuthority: () => lease,
+  };
   const { store } = await fixture(t)({ scope, access, now: () => 1000 });
   access.kind = 'fixture';
-  access.getLease = () => ({
-    scope,
-    issuedAt: 0,
-    expiresAt: 5000,
-    permissions,
-  });
+  access.getAuthority = () => testWorkspaceAuthority(scope);
   lease = null;
   assert.equal(store.mode, 'verified');
   await assert.rejects(store.list('leads'), /revoked/);
@@ -525,5 +540,5 @@ test('SQLite v1 migration preserves rows, raw draft data and cursor while introd
   assert.deepEqual(draft.draft.data, { amount: '.', quantity: '-', title: '' });
   assert.equal((await second.store.get('leads', 'legacy-record')).revision, 1);
   assert.equal(await second.store.getCursor(), 'cursor-1');
-  assert.equal(second.raw.prepare('PRAGMA user_version').get().user_version, 2);
+  assert.equal(second.raw.prepare('PRAGMA user_version').get().user_version, 3);
 });

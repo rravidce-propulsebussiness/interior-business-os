@@ -8,6 +8,11 @@ the acceptance work below.
 
 ## What is implemented
 
+The shared lead UI is now connected to the staging-only read snapshot and
+module-authority boundary. Its final UI and integrated validation are being run
+by the coordinating owner; this new UI stage has not been accepted for hosted
+staging or production. The current release acceptance flags remain false.
+
 - Expo SDK 58, the root frozen pnpm lockfile, shared UI, local company workspaces,
   forms and domain calculations are connected to the existing repository.
 - The existing quotation engine and extracted cutlist engine serve the universal
@@ -43,6 +48,27 @@ the client's serialized original for request correlation. JSON member order,
 insignificant whitespace and escape spelling are not retained by the existing
 SQL receipt, so lexical byte retention is not claimed.
 
+## Calling and notification boundaries
+
+A fixed staging Android/FCM registration adapter now uses the existing server
+registry and canonical WhatsApp/CRM eligibility checks. It cannot transfer a
+registered token between accounts or organizations. Its client is explicitly
+invoked, belongs to one authentication epoch and does not enable live UI,
+background listeners or automatic retries. See the
+[notification contract](../docs/v3-universal-notifications.md) and
+[retained native calling inventory](../docs/v3-native-calling-inventory.md).
+A separate [calling read boundary](../docs/v3-universal-calling.md) now exposes
+incoming metadata and one call's recent events for explicitly reviewed test
+provider lines. It rechecks current bearer/RLS/line authority, fences lifecycle
+interruptions and exposes no control or provider dispatch. Physical notification
+and calling behavior remains unverified.
+
+The latest native validation attempt passed SDK installation and integrity
+checks but was cancelled during Android compilation by a later branch push;
+iOS did not start. The validation concurrency group now includes the commit
+SHA so distinct commits can finish their native gates. Duplicate runs of the
+same ref and commit may still cancel each other. This changes no deployment gate.
+
 ## Verified evidence at the 25 December 2026 checkpoint
 
 The machine-readable record is [acceptance-evidence.json](acceptance-evidence.json).
@@ -59,8 +85,8 @@ not evidence for later changes.
 | Integrated backend gate regression | Twelve test files, 338 tests passed with zero skips; strict TypeScript and lint passed                                     | Includes 66 new gate HTTP cases and 138 existing gate cases; hosted delivery remains unverified              |
 | Isolated PostgreSQL baseline       | All 390 existing migrations and the unchanged verifier passed: 2,153 SQL PASS markers in 898.31 seconds                    | Fresh PostgreSQL 17.7 on loopback only; all 533 database-source fingerprints unchanged; no production access |
 | Canonical gate receipts            | Existing retained-original harness: 77 SQL PASS markers; existing concurrency harness: five PASS markers                   | Local PostgreSQL transactions; no hosted auth or mobile-device claim                                         |
-| Foundation Node tests              | 129 passed, zero skipped                                                                                                   | All data/platform Node tests; preview configuration/artifact guards separately pass nine checks              |
-| Browser storage and lifecycle      | 24 real Chromium tests passed                                                                                              | Ten storage, six scope lifecycle and eight React UI lifecycle tests; fixture data only                       |
+| Foundation Node tests              | 166 passed, zero skipped                                                                                                   | All data/platform Node tests; preview configuration/artifact guards separately pass nine checks              |
+| Browser storage and lifecycle      | 31 real Chromium tests passed                                                                                              | Seventeen storage, six scope lifecycle and eight React UI lifecycle tests; fixture data only                 |
 | Exported universal browser UI      | Eleven Playwright tests passed in 47.5 seconds                                                                             | Local exported app with fixture data; no hosted staging acceptance                                           |
 | Expo dependencies                  | `expo install --check` passed                                                                                              | Compatibility check, not native runtime acceptance                                                           |
 | Universal exports                  | Web, Android and iOS JavaScript exports completed                                                                          | JavaScript exports are not native APK/IPA compilation                                                        |
@@ -78,7 +104,7 @@ not establish all-module behavioral parity.
 
 [module-parity.json](module-parity.json) is the current generated inventory of the
 canonical Business application. At this checkpoint it discovers 139 screens,
-105 route handlers, 273 exported server actions, 73 module feeds, 67 editor
+108 route handlers, 273 exported server actions, 73 module feeds, 67 editor
 kinds and 13 simple editors. Every route and action keeps its unverified or
 pending status until a corresponding workflow has been exercised. Navigation
 entries, generic forms, registered feeds and passing fixtures do not constitute
@@ -91,7 +117,7 @@ and preservation decisions. The complete report and raw records are saved in
 the dedicated audit artifact. The classification contains 645 merged cleanup
 candidates, two patch-equivalent candidates, 48 open-PR branches, 61 other
 branches with unique work, seven required/recovery refs and two additional
-open-PR base refs. These classifications authorize no deletion. Remote changes
+open-PR base refs. These classifications do not establish fresh deletion eligibility. Remote changes
 after the recorded snapshot require another comparison before cleanup.
 
 The saved recovery bundle is

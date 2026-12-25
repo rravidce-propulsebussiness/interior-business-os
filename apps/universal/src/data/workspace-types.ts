@@ -1,16 +1,32 @@
-import type { Scope, VerifiedLease } from './outbox.ts';
+import type { Scope } from './outbox.ts';
 import type { Cursor, Domain, ProjectionStore } from './record-store.ts';
+import type {
+  WorkspaceAuthority,
+  WorkspaceAuthorization,
+  WorkspaceTarget,
+} from './workspace-authority.ts';
+export type {
+  WorkspaceAuthority,
+  WorkspaceCapability,
+  WorkspaceAction,
+  WorkspaceGrantScope,
+  WorkspaceTarget,
+} from './workspace-authority.ts';
 
 export type JsonValue =
   null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type WorkspaceData = { [key: string]: JsonValue };
 export type WorkspaceAccess =
   | Readonly<{ kind: 'fixture' }>
-  | Readonly<{ kind: 'verified'; getLease: () => VerifiedLease | null }>;
+  | Readonly<{
+      kind: 'verified';
+      fingerprint: string;
+      getAuthority: () => WorkspaceAuthority | null;
+    }>;
 
 export type WorkspaceOptions = Readonly<{
   scope: Scope;
-  // The caller must authenticate/verify this lease. This local gate is not a server authorizer.
+  // The caller must authenticate/verify server authority. This local gate is not a server authorizer.
   // Fixture access always selects a separate database namespace, even for identical IDs.
   access: WorkspaceAccess;
   now?: () => number;
@@ -75,6 +91,13 @@ export interface WorkspaceDraftEditor {
 export interface ScopedWorkspaceStore extends ProjectionStore {
   readonly scope: Scope;
   readonly mode: WorkspaceAccess['kind'];
+  // UI affordance only. Unknown actions deny verified access; omitted target is module preflight.
+  // Actual reads/writes independently recheck stored resource scope and current authority.
+  can(
+    action: string,
+    module: string,
+    target?: WorkspaceTarget & { id?: string; projection?: string },
+  ): boolean;
   list(module: string, options?: WorkspaceQuery): Promise<WorkspaceRecord[]>;
   get(module: string, id: string): Promise<WorkspaceRecord | null>;
   saveDraft(
@@ -120,6 +143,7 @@ export type WorkspaceRow = Readonly<{
   status: string;
   revision: number;
   feed?: Cursor;
+  authorization?: WorkspaceAuthorization;
   updatedAt: number;
   deleted: 0 | 1;
   json: string;
@@ -144,6 +168,7 @@ export type WorkspaceProjectionCommit =
       rows: readonly WorkspaceRow[];
       deleteIds: readonly string[];
       updatedAt: number;
+      authorization?: WorkspaceAuthorization;
     }>
   | Readonly<{ kind: 'invalidate'; domain: Domain; expected: Cursor | null }>;
 export type WorkspaceCommit = Readonly<{
