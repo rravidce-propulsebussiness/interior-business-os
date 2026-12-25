@@ -163,7 +163,7 @@ class NativeDashboardActivity : ComponentActivity() {
     }
 
     private fun permitted(value: Snapshot): Boolean =
-        value.route == route && ChatFiles.scope(this) == value.owner && QuotationRuntime.key(this) == value.key &&
+        PhoneSync.enabled(this) && value.route == route && ChatFiles.scope(this) == value.owner && QuotationRuntime.key(this) == value.key &&
             NativeDashboardPolicy.current(value.issued, value.expires, System.currentTimeMillis(), value.version)
 
     private fun clear(message: String) {
@@ -220,7 +220,15 @@ class NativeDashboardActivity : ComponentActivity() {
                 if (!active || ticket != epoch || isFinishing || isDestroyed) return@post
                 reading = false
                 if (result == null || !permitted(result)) {
-                    clear("Saved workspace unavailable. Open the existing workspace and sync.")
+                    clear("Directory unavailable. Check sync or use saved records.")
+                    button(box(body), "Open workspace records") {
+                        if (active && owner == ChatFiles.scope(this) && key == QuotationRuntime.key(this)) {
+                            startActivity(Intent(this, WorkspaceActivity::class.java)
+                                .putExtra("path",route.substringBefore('?'))
+                                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                            finish()
+                        }
+                    }
                     return@post
                 }
                 val redraw = snapshot?.version != result.version || snapshot?.key != result.key ||
@@ -230,6 +238,7 @@ class NativeDashboardActivity : ComponentActivity() {
                 if (redraw) when (module) {
                     "dashboard" -> render(result.props)
                     "leads" -> renderLeads(result.props)
+                    in NativeRegister.titles.keys -> renderRegister(module)
                     "projects" -> showDirectory()
                     "quotations" -> renderQuotations(result.props)
                     else -> if (module.startsWith(ProjectWorkspaces.PREFIX)) showProject(result.props)
@@ -326,7 +335,7 @@ class NativeDashboardActivity : ComponentActivity() {
             "leads" -> "Leads & CRM"
             "quotations" -> "Quotations"
             "projects" -> if (route == "/dashboard/customers") "Customers" else "Projects"
-            else -> if (NativeProjects.module(route) != null) "Project overview" else "Lead details"
+            else -> NativeRegister.titles[NativeDashboardPolicy.module(route)] ?: if (NativeProjects.module(route) != null) "Project overview" else "Lead details"
         }
         clear("Opening saved workspace…")
         scroll.scrollTo(0, 0)
@@ -375,6 +384,49 @@ class NativeDashboardActivity : ComponentActivity() {
                 if (query.isNotBlank()) builder.appendQueryParameter("q", query)
                 navigate(builder.build().toString())
             }.show()
+    }
+
+    private fun renderRegister(module:String, term:String="", offset:Int=0, selected:Int?=null, lineOffset:Int=0){
+        val state=snapshot?:return
+        if(!active || !permitted(state) || NativeDashboardPolicy.module(route)!=module)return
+        val page=(if(selected==null) NativeRegister.page(module,state.props,state.owner,term,offset)
+            else NativeRegister.lines(module,state.props,state.owner,selected,lineOffset))
+        if(page==null){
+            Toast.makeText(this,"No saved detail for this record",Toast.LENGTH_SHORT).show()
+            if(selected==null)clear("Sync this register and retry.")
+            return
+        }
+        body.removeAllViews()
+        val list=box(body)
+        heading(list,page.summary)
+        if(selected==null){
+            val input=EditText(this).apply {
+                hint="Find in saved records"
+                setSingleLine(true)
+                setText(term)
+            }
+            list.addView(input)
+            button(list,"Search"){renderRegister(module,input.text.toString().trim())}
+            if(term.isNotEmpty())button(list,"Clear"){renderRegister(module)}
+            if(module=="finance")button(list,"Expenses"){navigate("/dashboard/finance?tab=expenses")}
+            if(module=="expenses")button(list,"Invoices"){navigate("/dashboard/finance")}
+        }else button(list,"Back to list"){renderRegister(module,term,offset)}
+        if(page.rows.isEmpty())list.addView(label("No matching entries.",14f,muted))
+        for(record in page.rows){
+            val item=row(list,record.name,record.detail)
+            if(selected==null && (module=="cutlist" || module=="boq")){
+                item.isFocusable=true
+                item.setOnClickListener {renderRegister(module,term,offset,record.index)}
+            }
+        }
+        fun move(delta:Int){
+            if(selected==null)renderRegister(module,term,offset+delta)
+            else renderRegister(module,term,offset,selected,lineOffset+delta)
+        }
+        if((if(selected==null)offset else lineOffset)>0)button(list,"Previous"){move(-25)}
+        if(page.more)button(list,"Next"){move(25)}
+        button(list,"Records and draft editors"){openExisting(route.substringBefore('?'))}
+        scroll.scrollTo(0,0)
     }
 
     private fun renderQuotations(props: JSONObject) {

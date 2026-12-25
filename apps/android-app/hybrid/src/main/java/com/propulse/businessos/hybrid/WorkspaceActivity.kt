@@ -297,15 +297,8 @@ class WorkspaceActivity : ComponentActivity() {
                         ChatSync.start(applicationContext,result.getString("scope"),lines.getJSONObject(i).optString("connection"))
                     }
                     val unavailable=result.optJSONArray("unavailable")?:JSONArray()
-                    val records=result.getJSONObject("records")
-                    if(data.optString("scope")==result.optString("scope")){
-                        val previous=data.optJSONObject("records")
-                        for(i in 0 until unavailable.length()){
-                            val name=unavailable.optString(i)
-                            if(!records.has(name))previous?.optJSONArray(name)?.let{records.put(name,it)}
-                        }
-                        if(!result.optBoolean("draftsAvailable"))result.put("drafts",data.optJSONArray("drafts"))
-                    }
+                    // Transient errors must never renew a stale editor's data or access.
+                    if(!PhoneSync.enabled(this,result.getString("scope"))){reset();return@onSuccess}
                     data=result.put("session",session).put("time",System.currentTimeMillis())
                     val owner=result.getString("scope")
                     val prefs=getSharedPreferences("mobile_identity",MODE_PRIVATE)
@@ -315,7 +308,10 @@ class WorkspaceActivity : ComponentActivity() {
                     val history=EditorLineage.collect(owner,previous,menu,prefs.all.keys,
                         prefs.getStringSet(historyKey,emptySet()).orEmpty())
                     prefs.edit().putStringSet(historyKey,history).putString("menu",menu).apply()
-                    if(previous!=null && previous!=menu) OfflineGrant.invalidated?.invoke(null)
+                    if(previous!=null && previous!=menu) {
+                        dialog?.dismiss()
+                        OfflineGrant.invalidated?.invoke(null)
+                    }
                     LocalWork.io.execute { runCatching { EditorLineage.capture(applicationContext,owner,history) } }
                     show(section)
                     if(mine().any { !it.has("error") }) {
