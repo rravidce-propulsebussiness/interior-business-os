@@ -266,3 +266,45 @@ jobs:
             ${{ runner.temp }}/v3-ios-build.log
           if-no-files-found: warn
           retention-days: 7
+  android-emulator-offline:
+    name: Verify offline launch and draft recovery on Android emulator
+    needs: android-development-compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise offline acceptance harness guards
+        run: python3 -m unittest discover -s v3/scripts -p test_android_offline_smoke.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: v3-android-development-preview-${{ github.sha }}
+          path: .tools/v3-device/artifact
+      - name: Enable access to KVM for the ephemeral runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_SERIAL: emulator-5554
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 3072M
+          disable-animations: true
+          script: |
+            set -eu
+            evidence=$(find .tools/v3-device/artifact -name android-integrity.json -type f -print)
+            test -n "$evidence"
+            test "$(printf '%s\n' "$evidence" | wc -l)" -eq 1
+            python3 v3/scripts/android-offline-smoke.py --artifact "$(dirname "$evidence")" --source "$GITHUB_SHA" --output .tools/v3-device/evidence
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v3-android-offline-smoke-${{ github.sha }}
+          path: .tools/v3-device/evidence
+          if-no-files-found: error
+          retention-days: 7

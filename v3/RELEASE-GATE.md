@@ -86,6 +86,18 @@ compile jobs must complete on the integrated commit before a compiled artifact
 is claimed. SQLCipher, key loss, wrong-key handling, native Google auth, calling,
 notifications and background execution still need device acceptance.
 
+## Offline emulator acceptance
+
+The native preview build is followed by an isolated Android emulator job.
+It verifies artifact identity, source commit and SHA-256, requires a fresh
+emulator without either Business OS package, disables radios before the
+first launch, creates a synthetic lead draft, force-stops the app, and
+verifies the saved draft after restarting offline. It does not use a physical
+phone, production account, or production APK. The two harness guard tests
+passed locally; the actual emulator workflow has not yet run. Passing this
+smoke test does not establish every module's offline behavior, production
+sync, native calling, encryption key loss, or in-place upgrade parity.
+
 ## Initial production binary upgrade requirements
 
 1. Complete all reachable modules and action/permission parity, retaining the
