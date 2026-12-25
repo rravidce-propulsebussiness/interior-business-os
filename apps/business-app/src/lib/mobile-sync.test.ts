@@ -12,12 +12,20 @@ const db = vi.hoisted(() => ({
   insert: vi.fn(),
   update: vi.fn(),
   can: vi.fn(),
+  conditions: vi.fn(),
+}));
+vi.mock('../app/dashboard/quotations/[id]/conditions/route', () => ({
+  POST: db.conditions,
 }));
 vi.mock('@business-os/database/quotations', () => ({
   createQuotationRepository: () => ({ commit: db.commit }),
 }));
 vi.mock('@business-os/auth/server', () => ({
-  activeOrganization: async () => ({ organizationId: 'org', userId: 'user' }),
+  activeOrganization: async () => ({
+    organizationId: 'org',
+    userId: 'user',
+    entitlements: ['projects', 'quotation', 'crm'],
+  }),
   serverServices: async () => ({ client: db }),
 }));
 vi.mock('@business-os/auth', () => ({ canAccess: db.can }));
@@ -71,6 +79,70 @@ it('writes only changed permitted fields with a version guard', async () => {
     p_organization_id: 'org',
     p_input: { id, version: 3, notes: 'New' },
   });
+});
+it('delivers a long quotation section through the existing versioned conditions validator', async () => {
+  const conditions = {
+    kind: 'terms',
+    customerNotes: 'saved text '.repeat(900),
+    internalNotes: 'private text '.repeat(700),
+  };
+  db.conditions.mockResolvedValue(Response.json({ id }));
+  const payload = JSON.stringify({ version: 8, conditions });
+  expect(
+    (
+      await send({
+        kind: 'cmd_quote',
+        section: 'Quotations',
+        version: 0,
+        fields: { payload },
+      })
+    ).status,
+  ).toBe(200);
+  expect(db.conditions).toHaveBeenCalledOnce();
+  const [request, route] = db.conditions.mock.calls[0]!;
+  expect(request.headers.get('x-mobile-revision')).toBe('8');
+  expect(await request.json()).toEqual(conditions);
+  expect(await route.params).toEqual({ id });
+  expect(db.commit).not.toHaveBeenCalled();
+  expect(db.rpc).not.toHaveBeenCalled();
+  db.conditions.mockResolvedValue(Response.json({}, { status: 409 }));
+  expect(
+    (
+      await send({
+        kind: 'cmd_quote',
+        section: 'Quotations',
+        version: 0,
+        fields: { payload },
+      })
+    ).status,
+  ).toBe(409);
+});
+it('does not extend other field limits or accept arbitrary oversized quote fields', async () => {
+  expect(
+    (await send({ fields: { ...fields, notes: 'x'.repeat(10001) } })).status,
+  ).toBe(400);
+  expect(
+    (
+      await send({
+        kind: 'cmd_quote',
+        section: 'Quotations',
+        version: 0,
+        fields: { notes: 'x'.repeat(10001) },
+      })
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await send({
+        kind: 'cmd_quote',
+        section: 'Quotations',
+        version: 0,
+        fields: { payload: 'x'.repeat(300001) },
+      })
+    ).status,
+  ).toBe(400);
+  expect(db.conditions).not.toHaveBeenCalled();
+  expect(db.commit).not.toHaveBeenCalled();
 });
 it('rejects the wrong account, missing origin, forbidden module and extra fields', async () => {
   for (const patch of [

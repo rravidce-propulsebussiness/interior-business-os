@@ -62,7 +62,12 @@ export default async function WhatsAppPage({
     process.env.META_EMBEDDED_SIGNUP_CONFIG_ID &&
     process.env.META_GRAPH_API_VERSION,
   );
-  const connections = error ? [] : (data ?? []);
+  const connections = error
+    ? []
+    : (data ?? []).filter(
+        (connection) =>
+          services.access.manager || connection.id === services.access.line,
+      );
   const settingsPanel = services.access.manager ? (
     <div className="space-y-5">
       <WhatsAppSetup

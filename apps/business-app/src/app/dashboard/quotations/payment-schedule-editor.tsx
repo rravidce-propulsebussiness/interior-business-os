@@ -1,9 +1,10 @@
 'use client';
 
-import { queueOnPhone } from '../../../lib/mobile-form';
-
 import { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { paymentDraftForm } from './quotation-draft-forms';
+import { useQuotationDraft } from './use-quotation-draft';
+import { QuotationDraftControls } from './quotation-draft-controls';
 import {
   savedStagePaymentPlan,
   savedStagePaymentLinks,
@@ -54,6 +55,26 @@ function GenericPaymentSchedule({ total, currency, editable, initial }: Props) {
   const [message, setMessage] = useState('');
   const [pending, start] = useTransition();
   const router = useRouter();
+  const conditions = {
+    kind: 'payments',
+    stages: rows,
+    stageRequirements: {},
+    milestoneFlow: {},
+  };
+  const draft = useQuotationDraft({
+    id: initial.revision_id,
+    version: initial.version,
+    section: 'payments',
+    enabled: editable,
+    editable,
+    form: { mode: 'generic' as const, rows },
+    conditions,
+    decode: (value) => paymentDraftForm.parse(value),
+    restore: (value) => setRows(value.rows),
+  });
+  const canEdit =
+    editable && draft.ready && !draft.blocked && !(draft.local && pending);
+  const feedback = draft.blocked ? draft.message : message || draft.message;
   const amount = Number(total) || 0;
   const percentTotal = rows.reduce(
     (sum, row) => sum + (Number(row.percent) || 0),
@@ -76,20 +97,10 @@ function GenericPaymentSchedule({ total, currency, editable, initial }: Props) {
       maximumFractionDigits: 0,
     }).format(value);
   const save = () => {
-    if (!editable || pending || !valid) return;
+    if (!canEdit || pending || !valid) return;
     start(async () => {
       try {
-        const conditions = {
-          kind: 'payments',
-          stages: rows,
-          stageRequirements: {},
-          milestoneFlow: {},
-        };
-        const phone = queueOnPhone(
-          'quote',
-          { version: initial.version, conditions },
-          initial.revision_id,
-        );
+        const phone = draft.submit();
         if (phone) {
           setMessage(await phone);
           return;
@@ -142,7 +153,7 @@ function GenericPaymentSchedule({ total, currency, editable, initial }: Props) {
               <input
                 aria-label="Milestone name"
                 value={row.name}
-                disabled={!editable}
+                disabled={!canEdit}
                 onChange={(event) =>
                   setRows((all) =>
                     all.map((item, i) =>
@@ -162,7 +173,7 @@ function GenericPaymentSchedule({ total, currency, editable, initial }: Props) {
                 max="100"
                 step="0.01"
                 value={row.percent}
-                disabled={!editable}
+                disabled={!canEdit}
                 onChange={(event) =>
                   setRows((all) =>
                     all.map((item, i) =>
@@ -183,6 +194,7 @@ function GenericPaymentSchedule({ total, currency, editable, initial }: Props) {
                 className="qs-payment-remove"
                 type="button"
                 aria-label="Remove milestone"
+                disabled={!canEdit}
                 onClick={() =>
                   setRows((all) => all.filter((_, i) => i !== index))
                 }
@@ -197,6 +209,7 @@ function GenericPaymentSchedule({ total, currency, editable, initial }: Props) {
         <div className="qs-payment-actions">
           <button
             type="button"
+            disabled={!canEdit}
             onClick={() =>
               setRows((all) => [
                 ...all,
@@ -209,7 +222,7 @@ function GenericPaymentSchedule({ total, currency, editable, initial }: Props) {
           <button
             className="qs-payment-save"
             type="button"
-            disabled={pending || !valid}
+            disabled={pending || !valid || !canEdit}
             onClick={save}
           >
             {pending ? 'Saving…' : 'Save payment schedule'}
@@ -220,11 +233,12 @@ function GenericPaymentSchedule({ total, currency, editable, initial }: Props) {
         <strong>Total: {percentTotal.toFixed(2)}%</strong>
         <strong>Quoted amount: {money(amount)}</strong>
       </div>
-      {message && (
+      {feedback && (
         <p className="qs-payment-feedback" role="status">
-          {message}
+          {feedback}
         </p>
       )}
+      <QuotationDraftControls draft={draft} />
     </section>
   );
 }

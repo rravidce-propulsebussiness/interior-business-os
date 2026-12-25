@@ -8,7 +8,10 @@ const layout = file('./layout.tsx');
 const provider = file('./company-navigation-provider.tsx');
 const shell = file('./owner-shell.tsx');
 const studio = file('./quotations/studio-frame.tsx');
-const finance = file('./finance/page.tsx');
+const finance =
+  file('./finance/page.tsx') +
+  file('./finance/workspace-data.tsx') +
+  file('./finance/overview.tsx');
 const operations = file('./operations/page.tsx');
 const sharedShellStyles = file('./owner-shell-global.css');
 const routeSpecificStyles = file('./command-centre.css');

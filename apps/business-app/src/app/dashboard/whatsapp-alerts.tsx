@@ -161,6 +161,7 @@ export function WhatsAppAlerts() {
       });
     };
     window.addEventListener('android-enabled', ready);
+    window.addEventListener('android-call-setup-completed', reconnected);
     window.addEventListener('online', reconnected);
     window.addEventListener('business-network-changed', reconnected);
     window.addEventListener(
@@ -174,6 +175,7 @@ export function WhatsAppAlerts() {
       request.current += 1;
       window.clearTimeout(timer);
       window.removeEventListener('android-enabled', ready);
+      window.removeEventListener('android-call-setup-completed', reconnected);
       window.removeEventListener('online', reconnected);
       window.removeEventListener('business-network-changed', reconnected);
       window.removeEventListener(
@@ -325,19 +327,24 @@ export function WhatsAppAlerts() {
         </a>
       </div>
     );
-  // The phone explains permission setup at first use. Keep missing access
-  // discoverable without obscuring the dashboard or opening system settings.
-  const inlineWarning =
-    !inWhatsApp && setup.issue.toLowerCase().includes('full-screen calls');
-  if (!setup.issue) return null;
+  // A rejected registration needs attention even when the phone is offline.
+  // Never present a permission prompt, or log the user out on a transport error.
+  if (
+    hasAndroidBridge() &&
+    /^Sign in again in the Android app \(40[13]\)$/.test(setup.issue)
+  )
+    return (
+      <p role="status" className="rounded-lg bg-amber-50 p-3 text-amber-950">
+        {setup.issue} to reconnect notifications.
+      </p>
+    );
+  // Android owns the permission flow. Never show a permission banner over
+  // the native workspace; diagnostics remain in the explicit call settings.
+  if (hasAndroidBridge() || !setup.issue) return null;
   return (
     <div
       role="status"
-      className={
-        inlineWarning
-          ? 'mx-auto my-2 flex max-w-md flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950 [&_button]:underline'
-          : 'fixed inset-x-3 bottom-24 z-[9998] mx-auto flex max-w-md flex-wrap items-center gap-3 rounded-xl bg-stone-900 p-4 text-sm text-white shadow-xl'
-      }
+      className="fixed inset-x-3 bottom-24 z-[9998] mx-auto flex max-w-md flex-wrap items-center gap-3 rounded-xl bg-stone-900 p-4 text-sm text-white shadow-xl"
     >
       {setup.issue}
       {!setup.subscribed && !setup.registrationPending && (

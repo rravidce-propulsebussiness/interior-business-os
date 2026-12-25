@@ -3,10 +3,17 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
+import type { Json } from '@business-os/database';
 import { savedStagePaymentPlan } from '@business-os/core/quotation-payment-plan';
 
-type Result = { saved: boolean; message: string };
+type Result = { saved: boolean; message: string; eventId?: string };
 const id = z.uuid();
+const agreementActionSchema = z.enum([
+  'record_signed_pdf',
+  'owner_exception',
+  'revoke',
+]);
+const agreementInputSchema = z.record(z.string(), z.unknown());
 const messageFor = (error: unknown): Result => ({
   saved: false,
   message:
@@ -17,26 +24,45 @@ const messageFor = (error: unknown): Result => ({
 async function call(
   projectId: string,
   contractId: string,
-  action: string,
+  action: 'record_signed_pdf' | 'owner_exception' | 'revoke',
   input: {
     [key: string]: string;
   },
+  submissionId?: string,
 ): Promise<Result> {
   try {
     id.parse(projectId);
     id.parse(contractId);
+    const submission =
+      submissionId === undefined ? undefined : id.parse(submissionId);
     const services = await serverServices();
     await services.authorization.requireAuthenticatedUser();
     const org = await activeOrganization();
     if (!org) throw new Error('Choose an active company');
-    const { error } = await services.client.rpc('project_agreement_command', {
-      p_organization_id: org.organizationId,
-      p_project_id: projectId,
-      p_contract_id: contractId,
-      p_action: action,
-      p_input: input,
-    });
-    if (error) throw new Error(error.message);
+    const result = submission
+      ? await services.client.rpc('project_agreement_commit', {
+          p_org: org.organizationId,
+          p_project: projectId,
+          p_contract: contractId,
+          p_action: action,
+          p_input: input,
+          p_submission: submission,
+        })
+      : await services.client.rpc('project_agreement_command', {
+          p_organization_id: org.organizationId,
+          p_project_id: projectId,
+          p_contract_id: contractId,
+          p_action: action,
+          p_input: input,
+        });
+    if (result.error) throw new Error(result.error.message);
+    const eventId =
+      submission &&
+      result.data &&
+      typeof result.data === 'object' &&
+      typeof (result.data as { event_id?: unknown }).event_id === 'string'
+        ? (result.data as { event_id: string }).event_id
+        : undefined;
     for (const path of [
       '/dashboard/projects/' + projectId,
       '/dashboard/projects/' + projectId + '/documents',
@@ -47,6 +73,7 @@ async function call(
       revalidatePath(path);
     return {
       saved: true,
+      ...(eventId ? { eventId } : {}),
       message: 'Agreement record saved. The contract history is preserved.',
     };
   } catch (error) {
@@ -57,14 +84,21 @@ export async function recordSignedAgreement(
   projectId: string,
   contractId: string,
   form: FormData,
+  submissionId?: string,
 ): Promise<Result> {
   try {
     const mediaId = id.parse(form.get('media_id'));
     const note = z.string().trim().min(12).max(3000).parse(form.get('note'));
-    return await call(projectId, contractId, 'record_signed_pdf', {
-      media_id: mediaId,
-      note,
-    });
+    return await call(
+      projectId,
+      contractId,
+      'record_signed_pdf',
+      {
+        media_id: mediaId,
+        note,
+      },
+      submissionId,
+    );
   } catch (error) {
     return messageFor(error);
   }
@@ -73,12 +107,15 @@ export async function createAgreementException(
   projectId: string,
   contractId: string,
   form: FormData,
+  submissionId?: string,
 ): Promise<Result & { uploaded?: boolean; mediaId?: string }> {
   let uploaded = false;
   let mediaId: string | undefined;
   try {
     id.parse(projectId);
     id.parse(contractId);
+    const submission =
+      submissionId === undefined ? undefined : id.parse(submissionId);
     const reason = z
       .string()
       .trim()
@@ -169,14 +206,32 @@ export async function createAgreementException(
       reference += ` · Scanned agreement PDF media [${mediaId}]`;
     }
 
-    const { error } = await services.client.rpc('project_agreement_command', {
-      p_organization_id: active.organizationId,
-      p_project_id: projectId,
-      p_contract_id: contractId,
-      p_action: 'owner_exception',
-      p_input: { reason, reference },
-    });
-    if (error) throw new Error(error.message.slice(0, 220));
+    const exceptionResult = submission
+      ? await services.client.rpc('project_agreement_commit', {
+          p_org: active.organizationId,
+          p_project: projectId,
+          p_contract: contractId,
+          p_action: 'owner_exception',
+          p_input: { reason, reference },
+          p_submission: submission,
+        })
+      : await services.client.rpc('project_agreement_command', {
+          p_organization_id: active.organizationId,
+          p_project_id: projectId,
+          p_contract_id: contractId,
+          p_action: 'owner_exception',
+          p_input: { reason, reference },
+        });
+    if (exceptionResult.error)
+      throw new Error(exceptionResult.error.message.slice(0, 220));
+    const eventId =
+      submission &&
+      exceptionResult.data &&
+      typeof exceptionResult.data === 'object' &&
+      typeof (exceptionResult.data as { event_id?: unknown }).event_id ===
+        'string'
+        ? (exceptionResult.data as { event_id: string }).event_id
+        : undefined;
     for (const path of [
       '/dashboard/projects/' + projectId,
       '/dashboard/projects/' + projectId + '/documents',
@@ -189,6 +244,7 @@ export async function createAgreementException(
       saved: true,
       uploaded,
       ...(mediaId ? { mediaId } : {}),
+      ...(eventId ? { eventId } : {}),
       message:
         uploaded || mediaId
           ? 'Offline homeowner approval and scanned agreement PDF recorded.'
@@ -216,14 +272,21 @@ export async function revokeAgreementClearance(
   contractId: string,
   previousEventId: string,
   reason: string,
+  submissionId?: string,
 ): Promise<Result> {
   try {
     id.parse(previousEventId);
     const validReason = z.string().trim().min(10).max(3000).parse(reason);
-    return await call(projectId, contractId, 'revoke', {
-      previous_event_id: previousEventId,
-      reason: validReason,
-    });
+    return await call(
+      projectId,
+      contractId,
+      'revoke',
+      {
+        previous_event_id: previousEventId,
+        reason: validReason,
+      },
+      submissionId,
+    );
   } catch (error) {
     return messageFor(error);
   }
@@ -243,11 +306,14 @@ export async function saveSignedAgreement(
   projectId: string,
   contractId: string,
   form: FormData,
+  submissionId?: string,
 ): Promise<Result & { uploaded?: boolean }> {
   let uploaded = false;
   try {
     id.parse(projectId);
     id.parse(contractId);
+    const submission =
+      submissionId === undefined ? undefined : id.parse(submissionId);
     const note = z.string().trim().min(12).max(3000).parse(form.get('note'));
     const services = await serverServices();
     await services.authorization.requireAuthenticatedUser();
@@ -304,19 +370,35 @@ export async function saveSignedAgreement(
     } else {
       mediaId = id.parse(selected);
     }
-    const { error } = await services.client.rpc('project_agreement_command', {
-      p_organization_id: org,
-      p_project_id: projectId,
-      p_contract_id: contractId,
-      p_action: 'record_signed_pdf',
-      p_input: { media_id: mediaId, note },
-    });
-    if (error)
+    const signedResult = submission
+      ? await services.client.rpc('project_agreement_commit', {
+          p_org: org,
+          p_project: projectId,
+          p_contract: contractId,
+          p_action: 'record_signed_pdf',
+          p_input: { media_id: mediaId, note },
+          p_submission: submission,
+        })
+      : await services.client.rpc('project_agreement_command', {
+          p_organization_id: org,
+          p_project_id: projectId,
+          p_contract_id: contractId,
+          p_action: 'record_signed_pdf',
+          p_input: { media_id: mediaId, note },
+        });
+    if (signedResult.error)
       throw new Error(
-        error.code === '42501'
+        signedResult.error.code === '42501'
           ? 'Signed agreement confirmation requires authorized project and finance access.'
-          : error.message.slice(0, 220),
+          : signedResult.error.message.slice(0, 220),
       );
+    const eventId =
+      submission &&
+      signedResult.data &&
+      typeof signedResult.data === 'object' &&
+      typeof (signedResult.data as { event_id?: unknown }).event_id === 'string'
+        ? (signedResult.data as { event_id: string }).event_id
+        : undefined;
 
     // The signed contract revision is the authoritative source for the
     // advance percentage. Use the existing idempotent Finance RPC; the PDF
@@ -366,6 +448,7 @@ export async function saveSignedAgreement(
       revalidatePath(path);
     return {
       saved: true,
+      ...(eventId ? { eventId } : {}),
       message:
         'Signed agreement uploaded and recorded successfully. ' +
         advanceMessage,
@@ -433,6 +516,52 @@ export async function waiveProjectAdvance(
       saved: true,
       message:
         'Owner decision recorded. Site work can start; the advance stays pending in Finance.',
+    };
+  } catch (error) {
+    return messageFor(error);
+  }
+}
+
+/** Read-only exact receipt lookup for an earlier agreement decision. */
+export async function lookupProjectAgreementReceipt(
+  projectId: string,
+  contractId: string,
+  action: 'record_signed_pdf' | 'owner_exception' | 'revoke',
+  input: unknown,
+  submissionId: string,
+): Promise<Result> {
+  try {
+    id.parse(projectId);
+    id.parse(contractId);
+    const parsedAction = agreementActionSchema.parse(action);
+    const parsedInput = agreementInputSchema.parse(input);
+    const submission = id.parse(submissionId);
+    const services = await serverServices();
+    await services.authorization.requireAuthenticatedUser();
+    const org = await activeOrganization();
+    if (!org) throw new Error('Choose an active company');
+    const { data, error } = await services.client.rpc(
+      'project_agreement_receipt_read',
+      {
+        p_org: org.organizationId,
+        p_project: projectId,
+        p_contract: contractId,
+        p_action: parsedAction,
+        p_input: parsedInput as Json,
+        p_submission: submission,
+      },
+    );
+    if (error) throw new Error(error.message);
+    const body = data as { event_id?: unknown } | null;
+    if (!body || typeof body.event_id !== 'string')
+      return {
+        saved: false,
+        message: 'No confirmed agreement receipt found.',
+      };
+    return {
+      saved: true,
+      eventId: body.event_id,
+      message: 'Agreement receipt confirmed.',
     };
   } catch (error) {
     return messageFor(error);

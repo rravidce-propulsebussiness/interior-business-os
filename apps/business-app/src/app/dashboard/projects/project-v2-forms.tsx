@@ -28,6 +28,12 @@ import {
 import { prepareAgreementFromProjectQuote } from './project-agreement-actions';
 import { financeCommand } from '../finance/actions';
 import { submitProjectDrawing } from './project-design-actions';
+import { ProjectGateFields, ProjectGateForm } from './project-gate-form';
+import type { ProjectGateAccess } from './project-gate-types';
+import { ProjectProcurementEntry } from './project-procurement-entry';
+import { usesPhoneDraft } from '../phone-draft-mode';
+import { ProjectDailyReportEditor } from './project-daily-report-editor';
+import { ProjectDailyReportFields } from './project-daily-report-fields';
 
 type Result = { saved: boolean; message: string };
 const initial: Result = { saved: false, message: '' };
@@ -47,6 +53,12 @@ export function ProjectForm({
   const router = useRouter();
   const [state, action, pending] = useActionState(
     async (_prev: Result, form: FormData): Promise<Result> => {
+      if (!media && operation === 'report_add' && usesPhoneDraft())
+        return {
+          saved: false,
+          message:
+            'Open the retained daily report to review its original text before queueing.',
+        };
       if (!media && (operation === 'report_add' || operation === 'check_add')) {
         const values = Object.fromEntries(
           Array.from(form).filter(([name]) => !name.startsWith('$ACTION_')),
@@ -446,7 +458,6 @@ export function RemoveProjectRole({
     const r = await (phoneSite('remove_role', projectId, new FormData(), {
       id,
       version,
-      title: label,
     }) ?? deactivateConstructionRole(projectId, id, version));
     if (r.saved) router.refresh();
     return r;
@@ -798,6 +809,7 @@ export function SignedAgreementUploadForm({
   );
 }
 export function SiteReportForm({ id }: { id: string }) {
+  if (usesPhoneDraft()) return <ProjectDailyReportEditor projectId={id} />;
   const indiaToday = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata',
     year: 'numeric',
@@ -810,69 +822,7 @@ export function SiteReportForm({ id }: { id: string }) {
       operation="report_add"
       label="Save daily work update"
     >
-      <div className="pv2-two">
-        <label>
-          Work date
-          <input
-            type="date"
-            name="report_date"
-            required
-            max={indiaToday}
-            defaultValue={indiaToday}
-          />
-        </label>
-        <label>
-          Workers on site
-          <input
-            name="worker_count"
-            type="number"
-            min="0"
-            max="10000"
-            defaultValue="0"
-            required
-          />
-        </label>
-      </div>
-      <label>
-        Today&apos;s completed work
-        <textarea
-          name="completed_work"
-          rows={3}
-          required
-          minLength={5}
-          placeholder="Example: Column reinforcement, 12 columns completed"
-        />
-      </label>
-      <label>
-        Next work plan
-        <textarea
-          name="tomorrow_plan"
-          rows={3}
-          required
-          minLength={5}
-          placeholder="What should happen next? Example: Begin shuttering and vertical-alignment check"
-        />
-      </label>
-      <div className="pv2-two">
-        <label>
-          Workers needed tomorrow
-          <input name="tomorrow_workers" type="number" min="0" max="10000" />
-        </label>
-        <label>
-          Blockers / delays
-          <input name="blockers" maxLength={2000} placeholder="Optional" />
-        </label>
-      </div>
-      <div className="pv2-two">
-        <label>
-          Checks completed
-          <textarea name="checks_done" rows={2} />
-        </label>
-        <label>
-          Checks required
-          <textarea name="checks_required" rows={2} />
-        </label>
-      </div>
+      <ProjectDailyReportFields defaultDate={indiaToday} />
     </ProjectForm>
   );
 }
@@ -1131,7 +1081,7 @@ export function MaterialUpdateForm({
     vendorReference?: string;
   };
 }) {
-  if (material.status !== 'requested') return null;
+  if (usesPhoneDraft() || material.status !== 'requested') return null;
   return (
     <details className="pv2-subaction">
       <summary>Approve / reject</summary>
@@ -1159,7 +1109,21 @@ export function MaterialUpdateForm({
   );
 }
 /** Records the direct homeowner-to-supplier cash payment on the existing material request. */
-export function DirectSupplierCashPaymentForm({
+export function DirectSupplierCashPaymentForm(props: {
+  id: string;
+  materialId: string;
+}) {
+  return usesPhoneDraft() ? (
+    <ProjectProcurementEntry
+      operation="material_homeowner_cash"
+      projectId={props.id}
+      recordId={props.materialId}
+    />
+  ) : (
+    <WebsiteDirectSupplierCashPaymentForm {...props} />
+  );
+}
+function WebsiteDirectSupplierCashPaymentForm({
   id,
   materialId,
 }: {
@@ -1169,8 +1133,12 @@ export function DirectSupplierCashPaymentForm({
   const router = useRouter();
   const [state, submit, pending] = useActionState(
     async (_prev: Result, form: FormData) => {
-      const result = await (phoneSite('cash', id, form) ??
-        recordHomeownerDirectSupplierCashPayment(id, form));
+      if (usesPhoneDraft())
+        return {
+          saved: false,
+          message: 'Review the current retained supplier cash form.',
+        };
+      const result = await recordHomeownerDirectSupplierCashPayment(id, form);
       if (result.saved) router.refresh();
       return result;
     },
@@ -1326,34 +1294,30 @@ export function SiteMediaForm({
     </ProjectForm>
   );
 }
-export function GateForm({ id }: { id: string }) {
+export function GateForm({
+  id,
+  organizationId,
+  access,
+}: {
+  id: string;
+  organizationId: string;
+  access?: ProjectGateAccess | null | undefined;
+}) {
   return (
-    <ProjectForm projectId={id} operation="gate_add" label="Save site entry">
-      <label>
-        Entry type
-        <select name="kind">
-          {[
-            'labour',
-            'curing',
-            'material_delivery',
-            'security_round',
-            'visitor',
-          ].map((v) => (
-            <option key={v} value={v}>
-              {v.replaceAll('_', ' ')}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Description
-        <textarea name="description" minLength={3} required rows={2} />
-      </label>
-      <label>
-        Notes
-        <textarea name="notes" rows={2} />
-      </label>
-    </ProjectForm>
+    <ProjectGateForm
+      projectId={id}
+      organizationId={organizationId}
+      access={access}
+      hosted={
+        <ProjectForm
+          projectId={id}
+          operation="gate_add"
+          label="Save site entry"
+        >
+          <ProjectGateFields />
+        </ProjectForm>
+      }
+    />
   );
 }
 export function InitializeSite({ id }: { id: string }) {

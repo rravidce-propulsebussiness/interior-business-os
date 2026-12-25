@@ -1,4 +1,16 @@
+import { stringValue } from './project-format';
+export { stringValue, shortDate, pretty, formatMoney } from './project-format';
 import 'server-only';
+import { DomainError } from '@business-os/shared';
+import {
+  incompleteProjectWorkspace,
+  projectCompleteCount,
+  requireProjectRpcRead,
+  requireProjectTableRead,
+  requireProjectMappedRows,
+  completeProjectIndustries,
+  readProjectWorkspaceTasks,
+} from './project-workspace-completeness';
 import type { MaterialBudgetRow } from './project-material-budget';
 import { activeProjectRoles } from './project-roles';
 import { notFound } from 'next/navigation';
@@ -45,6 +57,7 @@ import {
   type StageFlowStep,
   type StageItemGuide,
 } from '@business-os/core/quotation-stage-requirements';
+import { canPrepareProjectAdvance } from './project-advance-recovery-policy';
 export type { ProjectEntry } from './project-v2-types';
 
 export type SiteRow = Record<string, unknown> & { id: string };
@@ -292,6 +305,8 @@ export type ClientRequestRow = {
   responded_at: string | null;
 };
 export type WorkspaceData = {
+  /** Canonical read denials, distinct from a confirmed empty collection. */
+  deniedPanels?: string[];
   project: ProjectEntry;
   org: string;
   company: string;
@@ -300,6 +315,7 @@ export type WorkspaceData = {
     manage: boolean;
     finance: boolean;
     contractManage: boolean;
+    prepareAdvance?: boolean;
     payments: boolean;
     purchases: boolean;
     purchaseManage: boolean;
@@ -338,6 +354,8 @@ export type WorkspaceData = {
     percent: number;
     stageCodes: string[];
     autoRequest?: boolean;
+    /** True only for stage links saved in the frozen quotation, not name inference. */
+    immutableBinding?: boolean;
   }[];
   linkableQuotations: LinkableQuotation[];
   quoteMilestoneTimeline?: QuotedTimelineMilestone[];
@@ -382,6 +400,7 @@ export type WorkspaceData = {
     canAuthorizeException: boolean;
     revisionId: string | null;
     clearanceType: string | null;
+    currentScope?: boolean;
     version: number | null;
   } | null;
   preflight: {
@@ -392,6 +411,7 @@ export type WorkspaceData = {
     signedReady: boolean;
   } | null;
   advance: {
+    contractId?: string | null;
     invoiceId: string | null;
     invoiceNumber: string | null;
     invoiceStatus: string | null;
@@ -528,36 +548,6 @@ function flowData(
     design: designFlow(design),
   };
 }
-export function stringValue(v: unknown): string {
-  return typeof v === 'string' || typeof v === 'number' ? String(v) : '';
-}
-export function formatMoney(value: number | null) {
-  return value === null
-    ? '—'
-    : new Intl.NumberFormat('en-IN', {
-        style: 'currency',
-        currency: 'INR',
-        maximumFractionDigits: 0,
-      }).format(value);
-}
-export function shortDate(value: unknown) {
-  const text = stringValue(value);
-  if (!text) return 'Not scheduled';
-  const time = new Date(text);
-  return Number.isNaN(time.getTime())
-    ? 'Not scheduled'
-    : new Intl.DateTimeFormat('en-IN', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-        timeZone: 'Asia/Kolkata',
-      }).format(time);
-}
-export function pretty(value: unknown) {
-  return stringValue(value)
-    .replaceAll('_', ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-}
 export function projectAddress(value: unknown) {
   if (typeof value !== 'object' || !value || Array.isArray(value))
     return 'Location not recorded';
@@ -689,26 +679,41 @@ async function projectMaterialBudget(
   org: string,
   projectId: string,
   canViewCost: boolean,
+  requireComplete = false,
 ): Promise<MaterialBudgetRow[] | null> {
   if (!canViewCost) return null;
   type Query = {
-    select: (columns: string) => Query;
+    select: (columns: string, options?: { count: 'exact' }) => Query;
     eq: (column: string, value: string) => Query;
     order: (column: string, options: { ascending: boolean }) => Query;
-    limit: (count: number) => Promise<{ data: unknown; error: unknown }>;
+    limit: (
+      count: number,
+    ) => Promise<{ data: unknown; error: unknown; count?: number | null }>;
   };
-  const { data, error } = await (
+  const { data, error, count } = await (
     client.from('construction_boq_documents') as Query
   )
-    .select('summary:document->costSummary')
+    .select(
+      'summary:document->costSummary',
+      requireComplete ? projectCompleteCount : undefined,
+    )
     .eq('organization_id', org)
     .eq('project_id', projectId)
     .order('updated_at', { ascending: false })
     .limit(1);
+  if (requireComplete)
+    requireProjectTableRead(
+      { data, error, count: count ?? null },
+      { window: 1 },
+    );
   if (error || !Array.isArray(data)) return null;
   const summary = obj(data[0]).summary;
-  if (!Array.isArray(summary)) return null;
-  return summary.flatMap((raw) => {
+  if (summary == null) return null;
+  if (!Array.isArray(summary)) {
+    if (requireComplete) throw Error(incompleteProjectWorkspace);
+    return null;
+  }
+  const mapped = summary.flatMap((raw) => {
     const row = obj(raw);
     const amount = Number(row.amount);
     return typeof row.head === 'string' && Number.isFinite(amount)
@@ -722,23 +727,47 @@ async function projectMaterialBudget(
         ]
       : [];
   });
+  if (requireComplete) requireProjectMappedRows(summary, mapped);
+  return mapped;
 }
 export async function projectWorkspace(
   id: string,
   autoSynced = false,
+  options: { readOnly?: boolean; requireComplete?: boolean } = {},
 ): Promise<WorkspaceData> {
+  const requireComplete = options.requireComplete === true;
+  if (requireComplete && !options.readOnly)
+    throw Error(incompleteProjectWorkspace);
+  const deniedPanels: string[] = [];
+  const read = (
+    name: string,
+    result: Parameters<typeof requireProjectRpcRead>[1],
+    selected = true,
+  ) => {
+    if (!requireComplete) return;
+    const denied = requireProjectRpcRead(name, result, selected);
+    if (denied) deniedPanels.push(denied);
+  };
   const s = await commercialServices('project.view', 'projects', true).catch(
-    () => null,
+    (error: unknown) => {
+      if (
+        requireComplete &&
+        (!(error instanceof DomainError) || error.code !== 'FORBIDDEN')
+      )
+        throw error;
+      return null;
+    },
   );
-  if (!s) return assignedProjectWorkspace(id);
+  if (!s) return assignedProjectWorkspace(id, options);
   const { data: project, error } = await s.client
     .from('projects')
-    .select('*')
+    .select('*', requireComplete ? projectCompleteCount : undefined)
     .eq('organization_id', s.org)
     .eq('id', id)
     .eq('is_sales_prospect', false)
     .eq('removed_from_workspace', false)
     .maybeSingle();
+  if (requireComplete && error) throw Error(incompleteProjectWorkspace);
   if (error || !project) notFound();
   const has = (permission: string, moduleKey?: string) =>
     canAccess(s.context, {
@@ -750,6 +779,7 @@ export async function projectWorkspace(
     manage: has('project.manage', 'projects'),
     finance: has('contract.view', 'billing'),
     contractManage: has('contract.manage', 'billing'),
+    prepareAdvance: canPrepareProjectAdvance(has),
     payments: has('payment.view'),
     purchases: has('purchase.view'),
     purchaseManage: has('purchase.manage'),
@@ -789,23 +819,21 @@ export async function projectWorkspace(
   ] = await Promise.all([
     s.repository.organization(s.org),
     s.authorization.requireAuthenticatedUser(),
-    s.repository.industries(),
+    requireComplete
+      ? completeProjectIndustries(s.client)
+      : s.repository.industries(),
     project.customer_id
       ? s.client
           .from('customers')
-          .select('id,display_name')
+          .select(
+            'id,display_name',
+            requireComplete ? projectCompleteCount : undefined,
+          )
           .eq('organization_id', s.org)
           .eq('id', project.customer_id)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
-    s.client
-      .from('project_tasks')
-      .select(
-        'id,project_id,title,status,planned_start,completion_percentage,weight',
-      )
-      .eq('organization_id', s.org)
-      .eq('project_id', id)
-      .limit(1200),
+    readProjectWorkspaceTasks(s.client, s.org, id, requireComplete),
     s.client.rpc('project_site_read', {
       p_organization_id: s.org,
       p_project_id: id,
@@ -842,7 +870,10 @@ export async function projectWorkspace(
     permissions.payments
       ? s.client
           .from('payments')
-          .select('id,payment_number,payment_date,amount,status')
+          .select(
+            'id,payment_number,payment_date,amount,status',
+            requireComplete ? projectCompleteCount : undefined,
+          )
           .eq('organization_id', s.org)
           .eq('project_id', id)
           .order('payment_date', { ascending: false })
@@ -851,7 +882,10 @@ export async function projectWorkspace(
     permissions.purchases
       ? s.client
           .from('purchase_orders')
-          .select('id,po_number,status,order_date')
+          .select(
+            'id,po_number,status,order_date',
+            requireComplete ? projectCompleteCount : undefined,
+          )
           .eq('organization_id', s.org)
           .eq('project_id', id)
           .order('order_date', { ascending: false })
@@ -862,6 +896,7 @@ export async function projectWorkspace(
           .from('contracts')
           .select(
             'id,contract_number,original_contract_value,status,revision_id,version',
+            requireComplete ? projectCompleteCount : undefined,
           )
           .eq('organization_id', s.org)
           .eq('project_id', id)
@@ -896,6 +931,45 @@ export async function projectWorkspace(
     ),
   ]);
   if (!org) notFound();
+  if (requireComplete) {
+    requireProjectTableRead(customer, {
+      single: true,
+      selected: Boolean(project.customer_id),
+    });
+    requireProjectTableRead(taskResult);
+    requireProjectTableRead(receipts, {
+      window: 250,
+      selected: permissions.payments,
+    });
+    requireProjectTableRead(orders, {
+      window: 200,
+      selected: permissions.purchases,
+    });
+    requireProjectTableRead(contract, {
+      window: 1,
+      selected: permissions.finance,
+    });
+  }
+  read('project_site_read', siteResult);
+  read('construction_project_read', stageResult);
+  read('construction_stage_record_read', stageLinkResult);
+  read('project_stage_guidance_read', stageGuidanceResult);
+  read('project_stage_checklist_read', stageProgressResult);
+  read('construction_stage_qc_item_read', qcItemResult);
+  read('construction_quality_read', qualityResult);
+  read('construction_stage_execution_read', stageExecutionResult);
+  read('project_material_access_read', materialAccessResult);
+  read(
+    'project_agreement_read',
+    agreementResult,
+    permissions.manage && permissions.finance,
+  );
+  read('project_preflight_read', preflightResult);
+  read('project_advance_read', advanceResult, permissions.finance);
+  read('project_stage_item_schedule_read', scheduleResult);
+  read('project_curing_read', curingResult);
+  read('project_boq_items_read', boqResult);
+  read('project_design_flow_read', designResult);
   // A project with an agreement always gets its stages from the frozen quote.
   // If they were never imported (older projects, a failed first attempt), do it
   // now, once, through the same idempotent canonical handoff as agreement
@@ -911,6 +985,7 @@ export async function projectWorkspace(
     permissions.finance && !contract.error ? contract.data?.[0] : null;
   if (
     !autoSynced &&
+    !options.readOnly &&
     existingStages === 0 &&
     permissions.manage &&
     latestContract &&
@@ -919,7 +994,7 @@ export async function projectWorkspace(
     const synced = await syncQuotedConstructionTimeline(
       latestContract.id,
     ).catch(() => null);
-    if (synced?.created) return projectWorkspace(id, true);
+    if (synced?.created) return projectWorkspace(id, true, options);
   }
   const rawSite = siteResult.error ? null : obj(siteResult.data);
   const rawStages = stageResult.error ? {} : obj(stageResult.data);
@@ -954,7 +1029,9 @@ export async function projectWorkspace(
   const progress =
     workCompletionByProject(
       [id],
-      taskResult.error || tasks.length >= 1200 ? null : tasks,
+      taskResult.error || (!requireComplete && tasks.length >= 1200)
+        ? null
+        : tasks,
     ).get(id) ?? null;
   const industriesById = new Map(industries.map((x) => [x.id, x.name]));
   const stageList: Array<Stage> = Array.isArray(rawStages.stages)
@@ -1037,7 +1114,10 @@ export async function projectWorkspace(
                 }),
               ),
           )
-          .catch(() => [])
+          .catch((error: unknown) => {
+            if (requireComplete) throw error;
+            return [];
+          })
       : [];
   const trans =
     permissions.payments && !receipts.error && receipts.data
@@ -1096,6 +1176,7 @@ export async function projectWorkspace(
             : null,
         received: Number(advanceRaw.received) || 0,
         scheduleActive: advanceRaw.schedule_active === true,
+        contractId: stringValue(advanceRaw.contract_id) || null,
       };
   // An issued quote remains attached to its original sales-prospect project.
   // The converted Won lead supplies the secure, non-destructive association.
@@ -1104,6 +1185,7 @@ export async function projectWorkspace(
         .from('quotations')
         .select(
           'id,quotation_number,current_revision_id,status,created_at,project_id,customer_id',
+          requireComplete ? projectCompleteCount : undefined,
         )
         .eq('organization_id', s.org)
         .eq('project_id', id)
@@ -1111,21 +1193,28 @@ export async function projectWorkspace(
         .order('created_at', { ascending: false })
         .limit(25)
     : null;
+  if (requireComplete)
+    requireProjectTableRead(directQuotes, {
+      window: 25,
+      selected: permissions.quotation,
+    });
   let leadQuoteIds: string[] = [];
   let convertedLeadId: string | null = null;
   if (permissions.quotation && has('lead.view')) {
     const leadRows = await s.client
       .from('leads')
-      .select('id')
+      .select('id', requireComplete ? projectCompleteCount : undefined)
       .eq('organization_id', s.org)
       .eq('converted_project_id', id)
       .limit(4);
+    if (requireComplete) requireProjectTableRead(leadRows, { window: 4 });
     if (!leadRows.error && leadRows.data?.length === 1) {
       convertedLeadId = leadRows.data[0]!.id;
       const linked = await s.client.rpc('lead_quotation_list', {
         p_organization_id: s.org,
         p_lead_id: leadRows.data[0]!.id,
       });
+      read('lead_quotation_list', linked);
       if (!linked.error && Array.isArray(linked.data)) {
         leadQuoteIds = [
           ...new Set(
@@ -1149,13 +1238,17 @@ export async function projectWorkspace(
   ) {
     const candidates = await s.client
       .from('quotations')
-      .select('id,quotation_number,status,created_at,project_id,customer_id')
+      .select(
+        'id,quotation_number,status,created_at,project_id,customer_id',
+        requireComplete ? projectCompleteCount : undefined,
+      )
       .eq('organization_id', s.org)
       .eq('customer_id', project.customer_id)
       .in('status', ['draft', 'issued'])
       .neq('project_id', id)
       .order('created_at', { ascending: false })
       .limit(50);
+    if (requireComplete) requireProjectTableRead(candidates, { window: 50 });
     const candidateRows = candidates.error ? [] : (candidates.data ?? []);
     const sourceIds = [
       ...new Set(candidateRows.map((row) => row.project_id).filter(Boolean)),
@@ -1165,10 +1258,13 @@ export async function projectWorkspace(
           .from('projects')
           .select(
             'id,name,customer_id,industry_id,status,is_sales_prospect,removed_from_workspace',
+            requireComplete ? projectCompleteCount : undefined,
           )
           .eq('organization_id', s.org)
           .in('id', sourceIds)
       : { data: [], error: null };
+    if (requireComplete)
+      requireProjectTableRead(sources, { selected: sourceIds.length > 0 });
     const sourcesById = new Map(
       (sources.error ? [] : (sources.data ?? []))
         .filter(
@@ -1201,6 +1297,7 @@ export async function projectWorkspace(
         .from('quotations')
         .select(
           'id,quotation_number,current_revision_id,status,created_at,project_id,customer_id',
+          requireComplete ? projectCompleteCount : undefined,
         )
         .eq('organization_id', s.org)
         .eq('customer_id', project.customer_id)
@@ -1208,6 +1305,11 @@ export async function projectWorkspace(
         .neq('status', 'cancelled')
         .limit(100)
     : null;
+  if (requireComplete)
+    requireProjectTableRead(historical, {
+      window: 100,
+      selected: leadQuoteIds.length > 0,
+    });
   type QuoteRoot = {
     id: string;
     quotation_number: string | null;
@@ -1237,10 +1339,14 @@ export async function projectWorkspace(
   const quoteRevisions = revisionIds.length
     ? await s.client
         .from('quotation_revisions')
-        .select('id,status')
+        .select('id,status', requireComplete ? projectCompleteCount : undefined)
         .eq('organization_id', s.org)
         .in('id', revisionIds)
     : null;
+  if (requireComplete)
+    requireProjectTableRead(quoteRevisions, {
+      selected: revisionIds.length > 0,
+    });
   const revisionsById = new Map(
     (quoteRevisions?.error ? [] : (quoteRevisions?.data ?? [])).map((r) => [
       r.id,
@@ -1257,6 +1363,11 @@ export async function projectWorkspace(
           p_customer_ids: [project.customer_id],
         })
       : null;
+  read(
+    'quotation_final_choices',
+    choice,
+    permissions.quotation && quoteRoots.length > 0,
+  );
   const choiceObject = choice && !choice.error ? obj(choice.data) : {};
   const finalQuoteId =
     typeof choiceObject[project.customer_id] === 'string'
@@ -1288,11 +1399,19 @@ export async function projectWorkspace(
     contractQuoteSource && contractedRevision
       ? await s.client
           .from('quotation_revisions')
-          .select('id,quotation_id,status')
+          .select(
+            'id,quotation_id,status',
+            requireComplete ? projectCompleteCount : undefined,
+          )
           .eq('organization_id', s.org)
           .eq('id', contractedRevision)
           .maybeSingle()
       : null;
+  if (requireComplete)
+    requireProjectTableRead(signedRevision, {
+      single: true,
+      selected: Boolean(contractQuoteSource && contractedRevision),
+    });
   const signedQuoteId = !signedRevision?.error
     ? signedRevision?.data?.quotation_id
     : null;
@@ -1345,11 +1464,16 @@ export async function projectWorkspace(
   const quoteResult = paymentRevision
     ? await s.client
         .from('quotation_revisions')
-        .select('terms')
+        .select('terms', requireComplete ? projectCompleteCount : undefined)
         .eq('organization_id', s.org)
         .eq('id', paymentRevision)
         .maybeSingle()
     : null;
+  if (requireComplete)
+    requireProjectTableRead(quoteResult, {
+      single: true,
+      selected: Boolean(paymentRevision),
+    });
   const savedTerms =
     quoteResult && !quoteResult.error ? quoteResult.data?.terms : null;
   const proposal =
@@ -1359,6 +1483,7 @@ export async function projectWorkspace(
   const requestResult = permissions.manage
     ? await s.client.rpc('project_client_request_list', { p_project_id: id })
     : null;
+  read('project_client_request_list', requestResult, permissions.manage);
   const requests: ClientRequestRow[] | null =
     requestResult && Array.isArray(requestResult.data) && !requestResult.error
       ? requestResult.data.map((raw: unknown) => {
@@ -1380,12 +1505,20 @@ export async function projectWorkspace(
     contractId && has('payment_request.view')
       ? await s.client
           .from('payment_requests')
-          .select('id,request_number,amount,status,issued_at')
+          .select(
+            'id,request_number,amount,status,issued_at',
+            requireComplete ? projectCompleteCount : undefined,
+          )
           .eq('organization_id', s.org)
           .eq('contract_id', contractId)
           .order('issued_at', { ascending: false })
           .limit(120)
       : null;
+  if (requireComplete)
+    requireProjectTableRead(reqs, {
+      window: 120,
+      selected: Boolean(contractId && has('payment_request.view')),
+    });
   const stageRequests =
     reqs && !reqs.error
       ? (reqs.data?.map((r) => ({
@@ -1453,6 +1586,7 @@ export async function projectWorkspace(
     name: row.name,
     percent: row.percent,
     stageCodes: bindings?.[index] ?? inferredLinks?.[index] ?? [],
+    immutableBinding: Boolean(bindings?.[index]?.length),
     // Explicit quote links are requested on certification of all their stages;
     // inferred groups only when one stage's certification covers the group.
     autoRequest: bindings
@@ -1477,6 +1611,7 @@ export async function projectWorkspace(
     permissions.finance && !contract.error ? contract.data?.[0] : null;
   if (
     !autoSynced &&
+    !options.readOnly &&
     inferredLinks &&
     contractForLinks?.status === 'active' &&
     permissions.manage &&
@@ -1484,7 +1619,10 @@ export async function projectWorkspace(
   ) {
     const items = await s.client
       .from('payment_schedule_items')
-      .select('id,label,sort_order,schedule_id')
+      .select(
+        'id,label,sort_order,schedule_id',
+        requireComplete ? projectCompleteCount : undefined,
+      )
       .eq('organization_id', s.org)
       .eq('contract_id', contractForLinks.id)
       .order('sort_order');
@@ -1516,7 +1654,7 @@ export async function projectWorkspace(
         if (!r.error) linked += 1;
       }
     }
-    if (linked) return projectWorkspace(id, true);
+    if (linked) return projectWorkspace(id, true, options);
   }
   // Until the agreement creates real stages, show the plan the quote implies.
   let quotePlan: QuotePlan | null = null;
@@ -1531,11 +1669,15 @@ export async function projectWorkspace(
   ) {
     const lines = await s.client
       .from('quotation_items')
-      .select('id,snapshot,description,optional')
+      .select(
+        'id,snapshot,description,optional',
+        requireComplete ? projectCompleteCount : undefined,
+      )
       .eq('organization_id', s.org)
       .eq('revision_id', paymentRevision)
       .order('id')
       .limit(250);
+    if (requireComplete) requireProjectTableRead(lines, { window: 250 });
     if (!lines.error && lines.data?.length) {
       try {
         const plan = projectTimelineFromQuote(
@@ -1599,12 +1741,14 @@ export async function projectWorkspace(
               .map((p) => ({ name: p.name, percent: p.percent })),
           };
         }
-      } catch {
+      } catch (error) {
+        if (requireComplete) throw error;
         quotePlan = null;
       }
     }
   }
   return {
+    ...(requireComplete ? { deniedPanels } : {}),
     org: s.org,
     company: org.name,
     email: user.email ?? '',
@@ -1678,6 +1822,7 @@ export async function projectWorkspace(
       s.org,
       id,
       has('estimate.view_cost'),
+      requireComplete,
     ),
     tasks: tasks.map((t) => ({
       id: t.id,
@@ -1699,6 +1844,7 @@ export async function projectWorkspace(
             advanceWaived: agreement.advance_waived === true,
             canAuthorizeException: agreement.can_authorize_exception === true,
             clearanceType: stringValue(agreement.clearance_type) || null,
+            currentScope: agreement.current_scope === true,
             revisionId:
               contract.data?.find((c) => c.id === agreement.contract_id)
                 ?.revision_id ?? null,
@@ -1754,7 +1900,20 @@ function prettyRole(role: string) {
     ? role.replaceAll('_', ' ').replace(/\\b\\w/g, (c) => c.toUpperCase())
     : 'Assigned site';
 }
-async function assignedProjectWorkspace(id: string): Promise<WorkspaceData> {
+async function assignedProjectWorkspace(
+  id: string,
+  options: { requireComplete?: boolean } = {},
+): Promise<WorkspaceData> {
+  const requireComplete = options.requireComplete === true;
+  const deniedPanels: string[] = [];
+  const checkRead = (
+    name: string,
+    result: Parameters<typeof requireProjectRpcRead>[1],
+  ) => {
+    if (!requireComplete) return;
+    const denied = requireProjectRpcRead(name, result);
+    if (denied) deniedPanels.push(denied);
+  };
   const { client, repository, authorization, user } = await pageServices();
   const context = await activeOrganization();
   if (!context || !context.entitlements.includes('projects')) notFound();
@@ -1764,6 +1923,7 @@ async function assignedProjectWorkspace(id: string): Promise<WorkspaceData> {
     p_organization_id: context.organizationId,
     p_project_id: id,
   });
+  checkRead('project_site_read', read);
   if (read.error || !read.data) notFound();
   const raw = obj(read.data),
     p = obj(raw.project);
@@ -1789,14 +1949,12 @@ async function assignedProjectWorkspace(id: string): Promise<WorkspaceData> {
       p_organization_id: context.organizationId,
       p_project_id: id,
     }),
-    client
-      .from('project_tasks')
-      .select(
-        'id,project_id,title,status,planned_start,completion_percentage,weight',
-      )
-      .eq('organization_id', context.organizationId)
-      .eq('project_id', id)
-      .limit(1200),
+    readProjectWorkspaceTasks(
+      client,
+      context.organizationId,
+      id,
+      requireComplete,
+    ),
     client.rpc(
       'project_stage_checklist_read' as never,
       { p_org: context.organizationId, p_project: id } as never,
@@ -1843,6 +2001,21 @@ async function assignedProjectWorkspace(id: string): Promise<WorkspaceData> {
     ),
   ]);
   if (!org) notFound();
+  if (requireComplete) {
+    requireProjectTableRead(tasksResult);
+  }
+  checkRead('construction_project_read', stagesResult);
+  checkRead('construction_stage_record_read', stageLinkResult);
+  checkRead('project_stage_guidance_read', stageGuidanceResult);
+  checkRead('project_stage_checklist_read', stageProgressResult);
+  checkRead('construction_stage_qc_item_read', qcItemResult);
+  checkRead('construction_quality_read', qualityResult);
+  checkRead('construction_stage_execution_read', stageExecutionResult);
+  checkRead('project_material_access_read', materialAccessResult);
+  checkRead('project_stage_item_schedule_read', scheduleResult);
+  checkRead('project_curing_read', curingResult);
+  checkRead('project_boq_items_read', boqResult);
+  checkRead('project_design_flow_read', designResult);
   const stagesRaw = obj(stagesResult.error ? null : stagesResult.data);
   const stages: Stage[] = Array.isArray(stagesRaw.stages)
     ? stagesRaw.stages.map((x) => {
@@ -1903,7 +2076,10 @@ async function assignedProjectWorkspace(id: string): Promise<WorkspaceData> {
               }),
             ),
         )
-        .catch(() => [])
+        .catch((error: unknown) => {
+          if (requireComplete) throw error;
+          return [];
+        })
     : [];
   const site = {
     stage: stringValue(raw.stage) || 'not_started',
@@ -1930,6 +2106,7 @@ async function assignedProjectWorkspace(id: string): Promise<WorkspaceData> {
       : [],
   };
   return {
+    ...(requireComplete ? { deniedPanels } : {}),
     org: context.organizationId,
     company: org.name,
     email: user.email ?? '',
@@ -1937,6 +2114,7 @@ async function assignedProjectWorkspace(id: string): Promise<WorkspaceData> {
       manage: site.canManage,
       finance: false,
       contractManage: false,
+      prepareAdvance: false,
       payments: false,
       purchases: canPurchase,
       purchaseManage: canPurchase,
@@ -1958,7 +2136,7 @@ async function assignedProjectWorkspace(id: string): Promise<WorkspaceData> {
       progress:
         workCompletionByProject(
           [id],
-          tasks && tasks.length < 1200 ? tasks : null,
+          tasks && (requireComplete || tasks.length < 1200) ? tasks : null,
         ).get(id) ?? null,
     },
     site,

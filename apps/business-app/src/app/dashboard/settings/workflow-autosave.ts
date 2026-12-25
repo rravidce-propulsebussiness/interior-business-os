@@ -15,6 +15,7 @@ export function createWorkflowAutosave<T>({
   onStatus,
   onCommitted,
   delayMs = 700,
+  localPreparation = false,
 }: {
   initial: Record<string, T>;
   validate: (rows: T) => string | null;
@@ -25,19 +26,45 @@ export function createWorkflowAutosave<T>({
   onStatus: (industry: string, status: AutosaveStatus) => void;
   onCommitted: (industry: string, rows: T) => void;
   delayMs?: number;
+  /** Persist unfinished local edits without debounce or cloud validation. */
+  localPreparation?: boolean;
 }) {
   const drafts = new Map<string, T>(Object.entries(initial));
   const confirmed = new Map<string, T>(Object.entries(initial));
   const versions = new Map<string, number>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const inflight = new Set<string>();
+  const unconfirmed = new Map<string, number>();
+  const deferred = new Map<string, { status: AutosaveStatus; rows?: T }>();
   let disposed = false;
 
   const changed = (industry: string) =>
     drafts.has(industry) &&
-    (!confirmed.has(industry) ||
+    (unconfirmed.has(industry) ||
+      !confirmed.has(industry) ||
       JSON.stringify(drafts.get(industry)) !==
         JSON.stringify(confirmed.get(industry)));
+
+  // Hidden React Activity screens clean up effects without discarding the
+  // controller. Record acknowledgments even then; defer only UI callbacks.
+  const report = (industry: string, status: AutosaveStatus, rows?: T) => {
+    if (disposed) {
+      deferred.set(
+        industry,
+        rows === undefined ? { status } : { status, rows },
+      );
+      return;
+    }
+    if (rows !== undefined) onCommitted(industry, rows);
+    onStatus(industry, status);
+  };
+
+  const retainedStatus = (rows: T): AutosaveStatus => {
+    const issue = validate(rows);
+    return issue
+      ? { phase: 'error', message: 'Saved on phone. ' + issue }
+      : { phase: 'saved', message: 'Saved on phone' };
+  };
 
   const cancel = (industry: string) => {
     const timer = timers.get(industry);
@@ -62,62 +89,83 @@ export function createWorkflowAutosave<T>({
     drafts.set(industry, rows);
     versions.set(industry, (versions.get(industry) ?? 0) + 1);
     cancel(industry);
-    if (!changed(industry)) {
-      onStatus(industry, { phase: 'saved' });
+    if (!changed(industry) && !inflight.has(industry)) {
+      onStatus(
+        industry,
+        localPreparation ? retainedStatus(rows) : { phase: 'saved' },
+      );
       return;
     }
     onStatus(industry, { phase: 'pending' });
-    schedule(industry, delay);
+    if (!inflight.has(industry)) {
+      if (localPreparation) void flush(industry);
+      else schedule(industry, delay);
+    }
   };
 
   const flush = async (industry: string): Promise<void> => {
     cancel(industry);
-    if (disposed || inflight.has(industry) || !changed(industry)) return;
+    if (
+      (disposed && !localPreparation) ||
+      inflight.has(industry) ||
+      !changed(industry)
+    )
+      return;
     const rows = drafts.get(industry);
     if (rows === undefined) return;
     const issue = validate(rows);
-    if (issue) {
+    if (issue && !localPreparation) {
       onStatus(industry, { phase: 'error', message: issue });
       return;
     }
     const revision = versions.get(industry) ?? 0;
     inflight.add(industry);
-    onStatus(industry, { phase: 'saving' });
+    report(industry, { phase: 'saving' });
+    const failed = (message: string) => {
+      unconfirmed.set(industry, revision);
+      report(
+        industry,
+        versions.get(industry) === revision
+          ? { phase: 'error', message }
+          : { phase: 'pending' },
+      );
+    };
     try {
       const result = await persist(industry, rows);
-      if (disposed) return;
       if (result.ok) {
         const saved = result.rows ?? rows;
+        unconfirmed.delete(industry);
         confirmed.set(industry, saved);
-        if (versions.get(industry) === revision) {
+        if (versions.get(industry) === revision || !changed(industry)) {
           drafts.set(industry, saved);
-          onCommitted(industry, saved);
-          onStatus(industry, {
-            phase: 'saved',
-            ...(result.message === 'Saved on phone'
-              ? { message: result.message }
-              : {}),
-          });
+          report(
+            industry,
+            localPreparation
+              ? retainedStatus(saved)
+              : {
+                  phase: 'saved',
+                  ...(result.message === 'Saved on phone'
+                    ? { message: result.message }
+                    : {}),
+                },
+            saved,
+          );
         } else {
-          onStatus(industry, { phase: 'pending' });
+          report(industry, { phase: 'pending' });
         }
       } else {
-        onStatus(industry, {
-          phase: 'error',
-          message: result.message ?? 'Could not save workflow changes.',
-        });
+        failed(result.message ?? 'Could not save workflow changes.');
       }
     } catch {
-      if (!disposed)
-        onStatus(industry, {
-          phase: 'error',
-          message: 'Connection problem. Retry saving your changes.',
-        });
+      failed('Connection problem. Retry saving your changes.');
     } finally {
       inflight.delete(industry);
       // Never send concurrent writes to the same industry.
-      if (!disposed && versions.get(industry) !== revision && changed(industry))
-        schedule(industry, 0);
+      const newer = versions.get(industry) !== revision;
+      if (newer && changed(industry)) {
+        if (localPreparation) void flush(industry);
+        else if (!disposed) schedule(industry, 0);
+      }
     }
   };
 
@@ -130,9 +178,19 @@ export function createWorkflowAutosave<T>({
   // usable again after that effect cleanup without losing queued edits.
   const activate = () => {
     disposed = false;
-    for (const industry of drafts.keys())
-      if (changed(industry) && !inflight.has(industry))
-        schedule(industry, delayMs);
+    for (const industry of drafts.keys()) {
+      const settled = deferred.get(industry);
+      deferred.delete(industry);
+      if (settled) report(industry, settled.status, settled.rows);
+      if (
+        changed(industry) &&
+        !inflight.has(industry) &&
+        unconfirmed.get(industry) !== versions.get(industry)
+      ) {
+        if (localPreparation) void flush(industry);
+        else schedule(industry, delayMs);
+      }
+    }
   };
 
   return {
@@ -140,12 +198,16 @@ export function createWorkflowAutosave<T>({
     change,
     flush,
     restore: (industry: string, rows: T) => {
-      if (versions.has(industry) || inflight.has(industry) || validate(rows))
+      if (
+        versions.has(industry) ||
+        inflight.has(industry) ||
+        (!localPreparation && validate(rows))
+      )
         return;
       confirmed.set(industry, rows);
       drafts.set(industry, rows);
       onCommitted(industry, rows);
-      onStatus(industry, { phase: 'saved', message: 'Saved on phone' });
+      onStatus(industry, retainedStatus(rows));
     },
     getDraft: (industry: string) => drafts.get(industry),
     hasPending: () =>

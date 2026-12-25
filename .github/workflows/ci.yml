@@ -7,7 +7,9 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Run 51580854207 reached recovery after 43 minutes. Keep all database,
+    # browser and recovery assertions in this required job.
+    timeout-minutes: 65
     services:
       postgres:
         image: postgres:17
@@ -39,12 +41,27 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/business_os_test
           ALLOW_TEST_DATABASE_RESET: 'yes'
+      - name: Verify concurrent attendance and site register submissions
+        run: node packages/database/scripts/test-project-site-gate-receipts.mjs --concurrency
+        env:
+          TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/business_os_test
       - run: pnpm --filter ./apps/business-app build
       - run: pnpm typecheck && pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm check
+        id: full_check
         env:
           TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/business_os_test
+      - name: Report exact formatting corrections after a failed check
+        if: failure() && steps.full_check.outcome == 'failure'
+        shell: bash
+        run: |
+          mapfile -t files < <(pnpm exec prettier --list-different .)
+          if (( ${#files[@]} )); then
+            pnpm exec prettier --write -- "${files[@]}"
+            git diff --no-ext-diff -- "${files[@]}"
+            git restore --worktree -- "${files[@]}"
+          fi
       - run: pnpm security:audit
       - run: pnpm test:recovery
 

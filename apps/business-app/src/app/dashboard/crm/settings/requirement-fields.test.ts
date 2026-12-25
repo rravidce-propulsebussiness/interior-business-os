@@ -34,13 +34,17 @@ describe('Removed lead field settings preserve existing Leads functionality', ()
     expect(importForm).toContain("get('requirement')");
   });
   it('uses same fields in original Add Lead form and validates on the server', () => {
-    expect(lead).toContain('quickRequirementFields(requirementFields,service)');
-    expect(lead).toContain('extraRequirements:Object.fromEntries');
+    expect(lead).toMatch(
+      /quickRequirementFields\(requirementFields,\s*service\)/,
+    );
+    expect(lead).toMatch(/extraRequirements:\s*Object\.fromEntries/);
     expect(action).toContain('s.crm.search(');
-    expect(action).toContain("'crm_requirement_fields',{active:true}");
-    expect(action).toContain('if(field.required)return');
+    expect(action).toMatch(
+      /'crm_requirement_fields',\s*\{\s*active:\s*true\s*\}/,
+    );
+    expect(action).toMatch(/if\s*\(field.required\)\s*return/);
     expect(action).toContain('field.options.includes(answer)');
-    expect(action).toContain('Object.assign(requirements,validExtra)');
+    expect(action).toMatch(/Object\.assign\(requirements,\s*validExtra\)/);
   });
   it('never repeats questions the original Add Lead form already contains', () => {
     const base = {
@@ -89,10 +93,20 @@ describe('Removed lead field settings preserve existing Leads functionality', ()
     ];
     expect(
       quickRequirementFields(fields, 'construction').map((item) => item.key),
-    ).toEqual(['site_road_width', 'common_note']);
+    ).toEqual(['common_note', 'site_road_width']);
     expect(
       quickRequirementFields(fields, 'interior').map((item) => item.key),
-    ).toEqual(['interior_material_choice', 'common_note']);
+    ).toEqual(['common_note', 'interior_material_choice']);
+    // A configured order takes precedence over the alphabetical tie-breaker.
+    expect(
+      quickRequirementFields(
+        fields.map((field) => ({
+          ...field,
+          sortOrder: field.key === 'common_note' ? 10 : 0,
+        })),
+        'construction',
+      ).map((item) => item.key),
+    ).toEqual(['site_road_width', 'common_note']);
   });
   it('keeps stable names and dropdown data intact for existing fields', () => {
     const mapped = mapRequirementField({

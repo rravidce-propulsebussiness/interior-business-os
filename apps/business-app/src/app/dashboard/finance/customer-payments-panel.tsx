@@ -1,3 +1,5 @@
+import { receiptFields } from './receipt-fields';
+import { ReceiptView, financeUrl } from './receipt-view';
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import Link from 'next/link';
@@ -33,13 +35,6 @@ function todayInIndia() {
   const v = (key: string) => parts.find((p) => p.type === key)?.value ?? '';
   return v('year') + '-' + v('month') + '-' + v('day');
 }
-function financeUrl(contractId: string) {
-  return (
-    '/dashboard/finance?tab=payments' +
-    (contractId ? '&contract_id=' + encodeURIComponent(contractId) : '')
-  );
-}
-
 /**
  * The ONLY owner-facing client-payment workspace. The project remains a
  * read-only mirror of verified Finance receipts; quotation percentages never
@@ -147,209 +142,108 @@ export async function CustomerPaymentsPanel({
   const activeContract =
     selected && contracts.some((c) => value(c, 'id') === selected);
   const contractNumber = contracts.find((c) => value(c, 'id') === selected);
-  const received = payments
-    .filter((row) => row.status === 'recorded')
-    .reduce((sum, row) => sum + (Number(value(row, 'amount')) || 0), 0);
   const url = financeUrl(selected);
   return (
     <div className="fw-payment-workspace">
-      <section className="fw-panel">
-        <div className="fw-panel-head">
-          <div>
-            <h2>Customer payments & receipts</h2>
-            <p>
-              One Finance ledger for every project. The project shows these
-              exact receipts without a second entry.
-            </p>
-          </div>
-        </div>
-        <form
-          action="/dashboard/finance"
-          method="get"
-          className="fw-payment-filter"
-        >
-          <input type="hidden" name="tab" value="payments" />
-          <label>
-            Contract
-            <select
-              name="contract_id"
-              defaultValue={selected}
-              aria-label="Choose contract"
-            >
-              <option value="">All contracts</option>
-              {contracts.map((row) => (
-                <option key={value(row, 'id')} value={value(row, 'id')}>
-                  {value(row, 'contract_number') || 'Contract'}
-                  {value(row, 'customer_name')
-                    ? ' · ' + value(row, 'customer_name')
-                    : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="submit">View payments</button>
-        </form>
-        {loadError && (
-          <p role="alert" className="fw-muted">
-            {loadError}
-          </p>
-        )}
-        {!loadError && (
-          <div className="fw-payment-summary">
-            <span>
-              <small>
-                {selected
-                  ? 'Received for this contract'
-                  : 'Received on this page'}
-              </small>
-              <strong>{cash(String(received))}</strong>
-            </span>
-            <span>
-              <small>Recorded transactions</small>
-              <strong>
-                {payments.filter((p) => p.status === 'recorded').length}
-              </strong>
-            </span>
-          </div>
-        )}
-      </section>
-      {selected && s.allowed('payment_request.view') && (
-        <section className="fw-panel">
-          <div className="fw-panel-head">
-            <div>
-              <h2>Certified stage payment requests</h2>
-              <p>
-                Generated automatically from the signed quotation when linked
-                project stages receive independent QC certification. A payment
-                request is not a GST tax invoice or a receipt.
-              </p>
-            </div>
-          </div>
-          {stageRequests.length ? (
-            <div className="fw-payment-history">
-              {stageRequests.map((row) => (
-                <div className="fw-payment-history-row" key={value(row, 'id')}>
-                  <div>
-                    <strong>{value(row, 'request_number')}</strong>
-                    <small>Payment requested · {value(row, 'status')}</small>
-                  </div>
-                  <strong>{cash(value(row, 'amount'))}</strong>
-                  <Link
-                    href={
-                      '/dashboard/finance/requests/' + value(row, 'id') + '/pdf'
-                    }
-                    className="fw-payment-more"
-                  >
-                    Download PDF
-                  </Link>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="fw-muted">No stage payment request issued yet.</p>
-          )}
-        </section>
-      )}
-      {canRecord &&
-        (owner ||
-          s.context.roles.some(
-            (role) => role.name.toLowerCase() === 'accountant',
-          )) && (
+      <ReceiptView
+        {...{ contracts, payments, selected, safePage, total, loadError }}
+      >
+        {selected && s.allowed('payment_request.view') && (
           <section className="fw-panel">
             <div className="fw-panel-head">
               <div>
-                <h2>Customer payment screenshots · Bank verification</h2>
+                <h2>Certified stage payment requests</h2>
                 <p>
-                  Approve only after confirming the actual bank credit. Approval
-                  records a payment and generates its receipt once. Screenshots
-                  alone are not receipts.
+                  Generated automatically from the signed quotation when linked
+                  project stages receive independent QC certification. A payment
+                  request is not a GST tax invoice or a receipt.
                 </p>
               </div>
             </div>
-            {proofs.filter((p) => p.status === 'pending').length ? (
-              proofs
-                .filter((p) => p.status === 'pending')
-                .map((proof) => (
-                  <PaymentProofReview
-                    key={proof.id}
-                    proof={proof}
-                    owner={owner}
-                    methods={methods.map((m) => ({
-                      id: value(m, 'id'),
-                      name: value(m, 'name'),
-                    }))}
-                  />
-                ))
+            {stageRequests.length ? (
+              <div className="fw-payment-history">
+                {stageRequests.map((row) => (
+                  <div
+                    className="fw-payment-history-row"
+                    key={value(row, 'id')}
+                  >
+                    <div>
+                      <strong>{value(row, 'request_number')}</strong>
+                      <small>Payment requested · {value(row, 'status')}</small>
+                    </div>
+                    <strong>{cash(value(row, 'amount'))}</strong>
+                    <Link
+                      href={
+                        '/dashboard/finance/requests/' +
+                        value(row, 'id') +
+                        '/pdf'
+                      }
+                      className="fw-payment-more"
+                    >
+                      Download PDF
+                    </Link>
+                  </div>
+                ))}
+              </div>
             ) : (
-              <p className="fw-muted">
-                No payment screenshots awaiting verification.
-              </p>
-            )}
-            {proofs.some((p) => p.status !== 'pending') && (
-              <details className="fw-payment-inline">
-                <summary>
-                  Reviewed screenshots (
-                  {proofs.filter((p) => p.status !== 'pending').length})
-                </summary>
-                {proofs
-                  .filter((p) => p.status !== 'pending')
-                  .map((p) => (
-                    <p key={p.id} className="fw-muted">
-                      {p.requestNumber} · {cash(String(p.amount))}
-                      {' · ' + p.status} · {p.reference}
-                    </p>
-                  ))}
-              </details>
+              <p className="fw-muted">No stage payment request issued yet.</p>
             )}
           </section>
         )}
-      <section className="fw-panel">
-        <div className="fw-panel-head">
-          <div>
-            <h2>Receipt history</h2>
-            <p>
-              Only actual recorded amounts count. Quotation milestones and
-              proforma invoices are not receipts.
-            </p>
-          </div>
-        </div>
-        {!loadError && payments.length > 0 ? (
-          <div className="fw-payment-history">
-            {payments.map((row) => (
-              <div className="fw-payment-history-row" key={value(row, 'id')}>
+        {canRecord &&
+          (owner ||
+            s.context.roles.some(
+              (role) => role.name.toLowerCase() === 'accountant',
+            )) && (
+            <section className="fw-panel">
+              <div className="fw-panel-head">
                 <div>
-                  <strong>{value(row, 'payment_number') || 'Payment'}</strong>
-                  <small>
-                    {value(row, 'payment_date') || 'Date unavailable'} ·{' '}
-                    {value(row, 'status')}
-                  </small>
+                  <h2>Customer payment screenshots · Bank verification</h2>
+                  <p>
+                    Approve only after confirming the actual bank credit.
+                    Approval records a payment and generates its receipt once.
+                    Screenshots alone are not receipts.
+                  </p>
                 </div>
-                <strong>{cash(value(row, 'amount'))}</strong>
               </div>
-            ))}
-          </div>
-        ) : (
-          <p className="fw-muted">
-            {loadError || 'No customer payments recorded yet.'}
-          </p>
-        )}
-        {!loadError && total > safePage * 25 && (
-          <Link
-            className="fw-payment-more"
-            href={url + '&payment_page=' + (safePage + 1)}
-          >
-            Next payments →
-          </Link>
-        )}
-        {!loadError && safePage > 1 && (
-          <Link
-            className="fw-payment-more"
-            href={url + '&payment_page=' + (safePage - 1)}
-          >
-            ← Previous payments
-          </Link>
-        )}
-      </section>
+              {proofs.filter((p) => p.status === 'pending').length ? (
+                proofs
+                  .filter((p) => p.status === 'pending')
+                  .map((proof) => (
+                    <PaymentProofReview
+                      key={proof.id}
+                      proof={proof}
+                      owner={owner}
+                      methods={methods.map((m) => ({
+                        id: value(m, 'id'),
+                        name: value(m, 'name'),
+                      }))}
+                    />
+                  ))
+              ) : (
+                <p className="fw-muted">
+                  No payment screenshots awaiting verification.
+                </p>
+              )}
+              {proofs.some((p) => p.status !== 'pending') && (
+                <details className="fw-payment-inline">
+                  <summary>
+                    Reviewed screenshots (
+                    {proofs.filter((p) => p.status !== 'pending').length})
+                  </summary>
+                  {proofs
+                    .filter((p) => p.status !== 'pending')
+                    .map((p) => (
+                      <p key={p.id} className="fw-muted">
+                        {p.requestNumber} · {cash(String(p.amount))}
+                        {' · ' + p.status} · {p.reference}
+                      </p>
+                    ))}
+                </details>
+              )}
+            </section>
+          )}
+      </ReceiptView>
       {canRecord && (
         <section className="fw-panel">
           <div className="fw-panel-head">
@@ -449,37 +343,12 @@ export async function CustomerPaymentsPanel({
                         allocations: [],
                       },
                     }}
-                    fields={[
-                      {
-                        key: 'payment_date',
-                        label: 'Date received',
-                        type: 'date',
-                        required: true,
-                      },
-                      {
-                        key: 'amount',
-                        label: 'Amount actually received (₹)',
-                        required: true,
-                      },
-                      {
-                        key: 'method_id',
-                        label: 'Received through',
-                        required: true,
-                        options: methods.map((method) => ({
-                          value: value(method, 'id'),
-                          label: value(method, 'name'),
-                        })),
-                      },
-                      {
-                        key: 'external_reference',
-                        label: 'Bank / UPI / cheque reference',
-                      },
-                      {
-                        key: 'notes',
-                        label: 'Payment notes',
-                        type: 'textarea',
-                      },
-                    ]}
+                    fields={receiptFields(
+                      methods.map((method) => ({
+                        id: value(method, 'id'),
+                        name: value(method, 'name'),
+                      })),
+                    )}
                     {...(invoices.length
                       ? {
                           itemFields: [

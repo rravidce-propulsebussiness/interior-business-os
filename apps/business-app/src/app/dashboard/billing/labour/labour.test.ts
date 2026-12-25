@@ -14,7 +14,10 @@ const migration = read(
 const page = read(new URL('./page.tsx', import.meta.url));
 const actions = read(new URL('./actions.ts', import.meta.url));
 const route = read(new URL('./export/route.ts', import.meta.url));
-const finance = read(new URL('../../finance/page.tsx', import.meta.url));
+const finance =
+  read(new URL('../../finance/page.tsx', import.meta.url)) +
+  read(new URL('../../finance/workspace-data.tsx', import.meta.url)) +
+  read(new URL('../../finance/overview.tsx', import.meta.url));
 
 const row: LabourDisbursement = {
   id: '00000000-0000-4000-8000-000000000001',

@@ -60,6 +60,11 @@ import kotlin.coroutines.resume
  * origin from an intent, bypass TLS errors or grant arbitrary WebView permissions.
  */
 class MainActivity : ComponentActivity() {
+    @Volatile private var moduleLease: String? = null
+    @Volatile private var studioLease: String? = null
+    @Volatile private var studioLead:LeadQuotation.Source?=null
+    @Volatile private var editorDocumentEpoch=0L
+    private val moduleReplies=ModuleReplyGate()
     private lateinit var web: WebView
     private lateinit var progress: ProgressBar
     private lateinit var errorPanel: LinearLayout
@@ -70,12 +75,32 @@ class MainActivity : ComponentActivity() {
     private val launchPage = java.util.concurrent.atomic.AtomicReference<String?>()
     private var fileResult: ValueCallback<Array<Uri>>? = null
     private var microphoneRequest: PermissionRequest? = null
-    private var pendingDownload: String? = null
+    private var pendingDownload: WorkspaceDownload? = null
     private var notificationPermissionReply: ((Boolean) -> Unit)? = null
     private var notificationSettingsPage: String? = null
     private var callPermissionReply: ((Boolean) -> Unit)? = null
     private var providerStarting = false
     private val nativeGoogleScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val cutlistExport=CutlistExport(this,nativeGoogleScope) {
+        if(!::web.isInitialized || isDestroyed || isFinishing) null
+        else web.url?.let { url ->
+            val uri=Uri.parse(url)
+            val lease=moduleLease
+            if(trusted(uri) && ModuleRuntime.module(uri,true) in setOf("cutlist","gst","reports") &&
+                lease!=null && lease==QuotationRuntime.key(this)) CutlistExport.Page(uri,lease,editorDocumentEpoch)
+            else null
+        }
+    }
+    private val billingFiles=BillingFiles(this,nativeGoogleScope) {
+        if(!::web.isInitialized || isDestroyed || isFinishing)null
+        else web.url?.let { url ->
+            val uri=Uri.parse(url)
+            val lease=moduleLease
+            if(trusted(uri) && BillingWorkspaces.module(uri)!=null && lease!=null && lease==QuotationRuntime.key(this))
+                CutlistExport.Page(uri,lease,editorDocumentEpoch)
+            else null
+        }
+    }
     private var nativeGoogleJob: Job? = null
     private var nativeGoogleClearJob: Job? = null
     private val nativeGoogleNavigation = NativeGoogleSignInPolicy.SessionNavigation()
@@ -98,7 +123,10 @@ class MainActivity : ComponentActivity() {
                     // An explicit new attempt replaces it with a new verifier.
                 }
                 AuthTabIntent.RESULT_VERIFICATION_FAILED,
-                AuthTabIntent.RESULT_VERIFICATION_TIMED_OUT -> providerSignInHelp(browserRetry = true)
+                AuthTabIntent.RESULT_VERIFICATION_TIMED_OUT -> {
+                    val linksMissing = Build.VERSION.SDK_INT >= 31 && !canReceiveAppLinks()
+                    providerSignInHelp(links = linksMissing, browserRetry = !linksMissing)
+                }
                 else -> providerSignInHelp()
             }
         }
@@ -132,6 +160,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ChatFiles.sweepPreviews(applicationContext)
         origin = Uri.parse(getString(R.string.business_os_origin))
         web = WebView(this)
         web.setBackgroundColor(Color.rgb(250, 250, 249))
@@ -236,7 +265,56 @@ class MainActivity : ComponentActivity() {
                             val printer=getSystemService(android.print.PrintManager::class.java)
                             printer.print("Business OS",web.createPrintDocumentAdapter("Business OS"),null)
                         }
-                        else -> message.data?.takeIf { it.startsWith("{") }?.let { draftPrint.show(it,ChatFiles.scope(this)) }
+                        else -> message.data?.let { raw ->
+                            if(raw.startsWith("billing-print:"))printSavedBill(page,raw.removePrefix("billing-print:"))
+                            else if(raw.startsWith("billing-file:"))billingFiles.request(raw.removePrefix("billing-file:"))
+                            else if(raw.startsWith("{"))draftPrint.show(raw,ChatFiles.scope(this))
+                        }
+                    }
+                }
+            }
+            if(ModuleRuntime.enabled(this)) WebViewCompat.addWebMessageListener(web,"BusinessCutlist",setOf(origin.toString())) { _,message,source,main,_ ->
+                if(main && trusted(source))cutlistExport.request(message.data.orEmpty())
+            }
+            if(ModuleRuntime.enabled(this)) WebViewCompat.addWebMessageListener(web,"BusinessReportExport",setOf(origin.toString())) { _,message,source,main,_ ->
+                if(main && trusted(source))cutlistExport.report(message.data.orEmpty())
+            }
+            if(ModuleRuntime.enabled(this)) WebViewCompat.addWebMessageListener(web,"BusinessGstExport",setOf(origin.toString())) { _,message,source,main,_ ->
+                if(main && trusted(source))cutlistExport.gst(message.data.orEmpty())
+            }
+            if (ModuleRuntime.enabled(this)) WebViewCompat.addWebMessageListener(web,"BusinessModules",setOf(origin.toString())) { _,message,source,main,reply ->
+                val current=Uri.parse(web.url.orEmpty())
+                val lease=moduleLease
+                if (main && trusted(source) && trusted(current) && dashboard(current) && lease!=null && lease==QuotationRuntime.key(applicationContext)) {
+                    val raw=message.data.orEmpty()
+                    if(raw.length>8192)return@addWebMessageListener
+                    val query=if(raw.startsWith("{"))runCatching { JSONObject(raw) }.getOrNull() else null
+                    val target=Uri.parse(query?.optString("url") ?: raw)
+                    val ticket=if(query?.optBoolean("remember")==true)null else moduleReplies.begin(editorDocumentEpoch)
+                    val app=applicationContext
+                    LocalWork.io.execute {
+                        if(query!=null && query.optBoolean("remember")){
+                            if(trusted(target) && dashboard(target))runCatching { ModuleRuntime.remember(app,target,lease,query) }
+                            return@execute
+                        }
+                        // A newer tap may have superseded this queued SQLite read.
+                        // Preserve remember writes, but do not delay the current route
+                        // by decrypting or projecting an obsolete module.
+                        if(ticket==null || !moduleReplies.current(ticket,editorDocumentEpoch) || lease!=moduleLease)return@execute
+                        val result=runCatching {
+                            if (trusted(target) && dashboard(target)) ModuleRuntime.read(app,target,lease,query?.optString("version").orEmpty()) else null
+                        }.getOrNull()
+                        val answer=JSONObject().put("url",target.toString()).put("options",result)
+                            .apply {
+                                query?.optString("requestId")?.takeIf { it.matches(Regex("[0-9]{1,16}")) }
+                                    ?.let { put("requestId",it) }
+                            }.toString()
+                        runOnUiThread {
+                            if (!isDestroyed && !isFinishing && ticket!=null &&
+                                moduleReplies.current(ticket,editorDocumentEpoch) &&
+                                lease==moduleLease && lease==QuotationRuntime.key(app) && web.url==current.toString())
+                                runCatching { reply.postMessage(answer) }
+                        }
                     }
                 }
             }
@@ -246,10 +324,17 @@ class MainActivity : ComponentActivity() {
                     val app=applicationContext
                     val scope=ChatFiles.scope(app)
                     val raw=message.data.orEmpty()
+                    val identity=app.getSharedPreferences("mobile_identity",MODE_PRIVATE)
+                    val document=EditorReplies.Document(editorDocumentEpoch,scope,identity.getString("menu",null),moduleLease,studioLease)
                     LocalWork.io.execute {
-                        val answer=EditorStore.handle(app,scope,raw)
+                        val answer=EditorStore.handle(app,scope,raw,current)
+                        val generation=JSONObject(answer).optString("generation").takeIf {it.isNotEmpty()}
                         runOnUiThread {
-                            if(!isDestroyed && ChatFiles.scope(app)==scope && web.url==current.toString())
+                            if(isDestroyed)return@runOnUiThread
+                            val address=web.url.orEmpty();val page=Uri.parse(address)
+                            val after=EditorReplies.Document(editorDocumentEpoch,ChatFiles.scope(app),identity.getString("menu",null),moduleLease,studioLease)
+                            if(EditorReplies.allowed(document,after,current.toString(),address,
+                                QuotationRuntime.key(app),trusted(page) && dashboard(page),generation))
                                 runCatching { reply.postMessage(answer) }
                         }
                     }
@@ -285,7 +370,7 @@ class MainActivity : ComponentActivity() {
         }
         val script=assets.open("offline.js").bufferedReader().use { it.readText() }
         val early=WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
-        if(early)WebViewCompat.addDocumentStartJavaScript(web,script,setOf(origin.toString()))
+        if(early)WebViewCompat.addDocumentStartJavaScript(web,"if(location.pathname!='/dashboard/device-quotation'){"+script+"\n}",setOf(origin.toString()))
         web.setOnLongClickListener {
             val page=Uri.parse(web.url.orEmpty())
             if (!trusted(page) || web.hitTestResult.type != WebView.HitTestResult.UNKNOWN_TYPE) {
@@ -293,11 +378,14 @@ class MainActivity : ComponentActivity() {
             } else if (dashboard(page)) {
                 val items = mutableListOf("Saved records and pending changes", "Sync settings")
                 if (updates.supported) items.add(updates.label)
+                val studio = items.size
+                if (QuotationRuntime.key(this) != null) items.add("Create quotation on device")
                 AlertDialog.Builder(this).setItems(items.toTypedArray()) { _, which ->
                     when (which) {
                         0 -> startActivity(Intent(this, WorkspaceActivity::class.java).putExtra("path", page.path))
                         1 -> syncSettings()
-                        2 -> updates.check(true)
+                        studio -> web.loadUrl(origin.toString()+QuotationRuntime.PATH)
+                        else -> updates.check(true)
                     }
                 }.show()
                 true
@@ -308,6 +396,22 @@ class MainActivity : ComponentActivity() {
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view:WebView,request:WebResourceRequest):android.webkit.WebResourceResponse? {
+                if (request.isForMainFrame) { moduleLease=null; studioLease=null; studioLead=null }
+                if (trusted(request.url) && request.method == "GET") {
+                    val app=applicationContext
+                    if (ModuleRuntime.enabled(app)) {
+                        val lease=QuotationRuntime.key(app)
+                        runCatching { ModuleRuntime.serve(app,request.url,request.isForMainFrame) }.getOrNull()?.let {
+                            if (request.isForMainFrame) moduleLease=lease
+                            return it
+                        }
+                    }
+                    val studioKey=if(request.isForMainFrame && request.url.path==QuotationRuntime.PATH)QuotationRuntime.key(app) else null
+                    QuotationRuntime.serve(applicationContext,request.url,request.isForMainFrame) { studioLead=it }?.let {
+                        if(request.isForMainFrame)studioLease=studioKey
+                        return it
+                    }
+                }
                 if (request.isForMainFrame && launchPage.getAndSet(null) == request.url.toString() &&
                     request.method == "GET" && !request.isRedirect && !request.hasGesture()) {
                     SavedWebsite.launch(applicationContext,request.url)?.let { return it }
@@ -342,6 +446,7 @@ class MainActivity : ComponentActivity() {
                 return true
             }
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                editorDocumentEpoch++
                 refreshAfterResume=null
                 failedUrl=null
                 retryGet=false
@@ -358,7 +463,7 @@ class MainActivity : ComponentActivity() {
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
                 rememberPage(url)
                 val page=Uri.parse(url)
-                if(trusted(page)&&dashboard(page))SavedWebsite.visit(applicationContext,page,agent)
+                if(trusted(page)&&dashboard(page)&&moduleLease==null&&page.path!=QuotationRuntime.PATH)SavedWebsite.visit(applicationContext,page,agent)
             }
             override fun onPageFinished(view: WebView, url: String) {
                 rememberPage(url)
@@ -366,7 +471,13 @@ class MainActivity : ComponentActivity() {
                 CookieManager.getInstance().flush()
                 val page=Uri.parse(url)
                 if(trusted(page)&&dashboard(page)){
+                    DocumentSync.visible = moduleLease==null && page.path != QuotationRuntime.PATH
+                    if (page.path == QuotationRuntime.PATH) return
                     if(!early)web.evaluateJavascript(script,null)
+                    if(moduleLease!=null) {
+                        syncVisiblePage(false)
+                        return
+                    }
                     if(errorPanel.visibility!=View.VISIBLE){
                         web.evaluateJavascript("window.__businessNetwork?.("+SavedWebsite.connected(this@MainActivity)+")",null)
                         syncVisiblePage(false)
@@ -444,7 +555,8 @@ class MainActivity : ComponentActivity() {
             } else {
                 val name = URLUtil.guessFileName(url, disposition, mime)
                     .replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120).ifBlank { "download" }
-                pendingDownload = url
+                if(pendingDownload!=null)return@setDownloadListener
+                pendingDownload = WorkspaceDownload.capture(applicationContext,url)
                 val picker = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = mime?.takeIf { it.contains("/") } ?: "application/octet-stream"
@@ -470,8 +582,10 @@ class MainActivity : ComponentActivity() {
                 BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) else null
             val module = WorkspaceActivity.nextPage.getAndSet(null)
             val lastSection = DashboardResume.section(this)
+            val lastUri = Uri.parse(origin.toString() + lastSection)
+            val locallyServed = ModuleRuntime.enabled(this) && ModuleRuntime.module(lastUri, true) != null
             val section = module ?: if (!SavedWebsite.connected(this) && lastSection!="/dashboard" &&
-                !SavedWebsite.hasPage(this,Uri.parse(origin.toString()+lastSection))) "/dashboard" else lastSection
+                !locallyServed && !SavedWebsite.hasPage(this,lastUri)) "/dashboard" else lastSection
             val target = origin.toString() + (chat ?: notification ?: section)
             if (chat == null && notification == null && module == null && intent.action == Intent.ACTION_MAIN)
                 launchPage.set(target)
@@ -844,7 +958,7 @@ class MainActivity : ComponentActivity() {
         if(!trusted(page)||!dashboard(page)||!updates.supported)return
         web.evaluateJavascript("window.__businessUpdate?.("+
             JSONObject.quote(updates.currentVersion)+","+
-            JSONObject.quote(updates.latestVersion.orEmpty())+","+updates.inProgress+")",null)
+            JSONObject.quote(updates.latestVersion.orEmpty())+","+updates.inProgress+","+JSONObject.quote(updates.stage)+")",null)
     }
     private fun publishSyncState(){
         val page=Uri.parse(web.url.orEmpty())
@@ -865,7 +979,7 @@ class MainActivity : ComponentActivity() {
             identifying=true
             val app=applicationContext
             Edits.network.execute {
-                runCatching { NativeCallApi(app,"").workspace() }
+                runCatching { NativeCallApi(app,"").identify() }
                 runOnUiThread {
                     identifying=false
                     if(!isDestroyed && !isFinishing){
@@ -880,7 +994,7 @@ class MainActivity : ComponentActivity() {
         publishSyncState()
         if(explicit || !PhoneSync.chosen(this,scope))syncSettings()
         else if(PhoneSync.enabled(this)){
-            AlertRegistrationJob.scheduleIfPending(this)
+            AndroidAlertRegistration.ensureRegistered(this)
             networkState(SavedWebsite.connected(this))
             offerFirstRunCallSetup()
         }
@@ -989,6 +1103,7 @@ class MainActivity : ComponentActivity() {
                     AlertRegistrationJob.scheduleIfPending(this)
                     if(SavedWebsite.connected(this)){
                         SavedWebsite.visit(applicationContext,Uri.parse(web.url.orEmpty()),web.settings.userAgentString,true)
+                        AndroidAlertRegistration.ensureRegistered(this)
                         if (!book.isChecked || PhoneBook.granted(this)) offerFirstRunCallSetup()
                     }else Toast.makeText(this,"Sync will start when connected.",Toast.LENGTH_LONG).show()
                 }else{
@@ -1021,6 +1136,17 @@ class MainActivity : ComponentActivity() {
         val page=Uri.parse(web.url.orEmpty())
         if(!trusted(page)||!dashboard(page))return
         if (!settingsOpen && SavedWebsite.connected(this)) updates.check(false)
+        if (moduleLease!=null || page.path == QuotationRuntime.PATH) {
+            // The hosted dashboard refresh retains the session binding. The
+            // actual open record determines native data priority independently.
+            HybridSync.refresh(applicationContext, Uri.parse(origin.toString()+"/dashboard"), web.settings.userAgentString, reconnect,priority=page) {
+                runOnUiThread {
+                    if(foreground && !isDestroyed && !isFinishing && web.url==page.toString())
+                        web.evaluateJavascript("window.dispatchEvent(new Event('phone-editor-updated'));",null)
+                }
+            }
+            return
+        }
         val recover=failedUrl?.takeIf { retryGet && errorPanel.visibility==View.VISIBLE && it==web.url }
         val address=web.url
         val epoch=visibilityEpoch
@@ -1075,10 +1201,100 @@ class MainActivity : ComponentActivity() {
             runOnUiThread { networkState(SavedWebsite.connected(this@MainActivity)) }
         }
     }
+    private val grantListener:(String?)->Unit={ denied ->
+        runOnUiThread {
+            if(foreground && !isDestroyed && ::web.isInitialized){
+                val page=Uri.parse(web.url.orEmpty())
+                val current=if(studioLease!=null)QuotationRuntime.PATH else ModuleRuntime.module(page,true)
+                if(moduleLease!=null && trusted(page) && dashboard(page) && current?.let(OperationStockBalances::id)!=null && OperationStockWorkspaces.invalidated(current,denied)) {
+                    verifyResumedGrant()
+                    return@runOnUiThread
+                }
+                if((moduleLease!=null || studioLease!=null) && trusted(page) && dashboard(page) &&
+                    (denied==null || denied==current || OperationWorkOrderWorkspaces.invalidated(current,denied) || OperationRequestWorkspaces.invalidated(current,denied) || OperationSnagWorkspaces.invalidated(current,denied) || OperationStockWorkspaces.invalidated(current,denied) || OperationInspectionWorkspaces.invalidated(current,denied) || OperationStructureWorkspaces.invalidated(current,denied) || OperationPlanWorkspaces.invalidated(current,denied) || OperationHandoverWorkspaces.invalidated(current,denied) ||
+                        studioLease!=null && studioLead?.let { denied=="leads" || denied==LeadWorkspaces.PREFIX+it.id }==true || denied=="finance" && current?.startsWith(BillingWorkspaces.PREFIX)==true || denied=="projects" && current?.startsWith(ProjectWorkspaces.PREFIX)==true ||
+                        denied=="leads" && current?.startsWith(LeadWorkspaces.PREFIX)==true ||
+                        denied=="quotations" && current?.startsWith(QuotationWorkspaces.PREFIX)==true ||
+                        current!=null && OperationWorkspaces.forModule(current)?.entity==denied)){
+                    web.evaluateJavascript("window.dispatchEvent(new Event('business-access-revoked'))",null)
+                }
+            }
+        }
+    }
+
+    private fun verifyResumedGrant(){
+        val lease=moduleLease ?: studioLease ?: return
+        val address=web.url ?: return
+        val page=Uri.parse(address)
+        if(!trusted(page) || !dashboard(page))return
+        val studio=studioLease!=null
+        val name=if(studio)QuotationRuntime.PATH else ModuleRuntime.module(page,true) ?: return
+        val ticket=moduleReplies.snapshot(editorDocumentEpoch)
+        val visibleEpoch=visibilityEpoch
+        val app=applicationContext
+        LocalWork.io.execute {
+            var resumedVersion:String?=null
+            val allowed=runCatching {
+                val owner=ChatFiles.scope(app)
+                if(lease!=QuotationRuntime.key(app))return@runCatching false
+                ProjectWorkspaces.id(name)?.let {
+                    if(!ProjectWorkspaces.member(app,lease,owner,it))return@runCatching false
+                }
+                LeadWorkspaces.id(name)?.let {
+                    if(!LeadWorkspaces.member(app,lease,owner,it))return@runCatching false
+                }
+                val data=when {
+                    studio -> LocalWork.read(app,lease).also { saved ->
+                        studioLead?.let { mounted ->
+                            val latest=LeadQuotation.attach(app,lease,owner,saved.getJSONObject("options"),mounted.id)
+                            if(latest==null || latest.version!=mounted.version || latest.expires<mounted.expires)
+                                return@runCatching false
+                        }
+                    }
+                    BillingWorkspaces.id(name)!=null || name==OperationAdminSources.RECOVERY || OperationAdminSources.module(name)!=null || OperationSnagWorkspaces.revalidate(name) || OperationStockWorkspaces.revalidate(name) || OperationWorkOrderWorkspaces.revalidate(name) || OperationRequestWorkspaces.revalidate(name) || OperationInspectionWorkspaces.revalidate(name) || OperationStructureWorkspaces.revalidate(name) || OperationPlanWorkspaces.revalidate(name) || OperationHandoverWorkspaces.revalidate(name) -> {
+                        val document=ModuleRuntime.read(app,page,lease)?:return@runCatching false
+                        resumedVersion=document.getString("version")
+                        return@runCatching true
+                    }
+                    name=="whatsapp" -> return@runCatching ModuleRuntime.read(app,page,lease)!=null
+                    else -> LocalWork.header(app,"$lease:module:$name")
+                }
+                val valid=data.optString("mobileScope")==owner && (studio || data.optString("module")==name) &&
+                    data.optString("version").matches(Regex("[0-9a-f]{64}")) &&
+                    (ProjectWorkspaces.id(name)==null || ProjectWorkspaces.permits(data,page,owner)) &&
+                    (LeadWorkspaces.id(name)==null || LeadWorkspaces.permits(data,page,owner)) &&
+                    (QuotationWorkspaces.id(name)==null || QuotationWorkspaces.permits(data,page,owner) &&
+                        QuotationWorkspaces.member(app,lease,owner,requireNotNull(QuotationWorkspaces.id(name)),data.getJSONObject("quotationAccess").getString("quotationId"))) &&
+                    (OperationWorkspaces.id(name)==null || OperationWorkspaces.permits(data,page,owner) &&
+                        OperationWorkspaces.member(app,lease,owner,requireNotNull(OperationWorkspaces.id(name)),data.getJSONObject("operationAccess"))) &&
+                    data.optLong("leaseMs",OfflineGrant.DAY)<=OfflineGrant.duration(if(studio)"quotations" else name,Long.MAX_VALUE) &&
+                    OfflineGrant.valid(data.optLong("verified"),data.optLong("leaseMs",OfflineGrant.DAY),System.currentTimeMillis()) &&
+                    lease==QuotationRuntime.key(app)
+                if(valid)resumedVersion=data.getString("version")
+                valid
+            }.getOrDefault(false)
+            runOnUiThread {
+                if(!isDestroyed && !isFinishing && foreground && visibleEpoch==visibilityEpoch &&
+                    moduleReplies.current(ticket,editorDocumentEpoch) &&
+                    web.url==address && (moduleLease ?: studioLease)==lease && lease==QuotationRuntime.key(app)) {
+                    if(!allowed) grantListener(name)
+                    else if(!studio && resumedVersion!=null) {
+                        // Permission updates may have arrived while onStop had
+                        // no listener. Reconcile the mounted view through the
+                        // scoped bridge, retaining forms when its version agrees.
+                        val detail=JSONObject().put("version",resumedVersion).toString()
+                        web.evaluateJavascript("window.dispatchEvent(new CustomEvent('business-workspace-resume',{detail:$detail}))",null)
+                    }
+                }
+            }
+        }
+    }
+
     override fun onStart(){
         super.onStart()
         foreground=true
         ReplyPump.notifyChat=phoneDataListener
+        OfflineGrant.invalidated=grantListener
         validated=false
         connectivity.registerDefaultNetworkCallback(onConnected)
         networkState(SavedWebsite.connected(this), resuming=visibilityEpoch>0)
@@ -1087,6 +1303,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop(){
         visibilityEpoch++
         foreground=false
+        if(OfflineGrant.invalidated===grantListener)OfflineGrant.invalidated=null
         if (ReplyPump.notifyChat===phoneDataListener) ReplyPump.notifyChat=null
         web.removeCallbacks(syncTick)
         connectivity.unregisterNetworkCallback(onConnected)
@@ -1108,11 +1325,41 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    private fun printSavedBill(page:Uri,version:String) {
+        val base=moduleLease ?: return
+        val epoch=editorDocumentEpoch
+        if(BillingWorkspaces.module(page)==null || !version.matches(Regex("[a-f0-9]{64}")))return
+        val app=applicationContext
+        LocalWork.io.execute {
+            val validUntil=runCatching {
+                val value=requireNotNull(ModuleRuntime.read(app,page,base))
+                require(value.getString("version")==version)
+                val doc=value.getJSONObject("props").getJSONObject("doc")
+                require(doc.getString("status") in setOf("issued","recorded"))
+                value.getLong("expires")
+            }.getOrDefault(0L)
+            runOnUiThread {
+                if(isDestroyed || !foreground || web.url!=page.toString() || editorDocumentEpoch!=epoch ||
+                    moduleLease!=base || QuotationRuntime.key(app)!=base)return@runOnUiThread
+                if(validUntil<=System.currentTimeMillis()) {
+                    grantListener(BillingWorkspaces.module(page))
+                    return@runOnUiThread
+                }
+                runCatching {
+                    printPage=web.url
+                    getSystemService(android.print.PrintManager::class.java).print("Business OS",web.createPrintDocumentAdapter("Business OS"),null)
+                }.onFailure { Toast.makeText(this,"Printing unavailable.",Toast.LENGTH_SHORT).show() }
+            }
+        }
+    }
+
     private var printPage:String?=null
     override fun onResume() {
         super.onResume()
-        DocumentSync.visible=true
+        DocumentSync.visible= !::web.isInitialized || moduleLease==null && Uri.parse(web.url.orEmpty()).path != QuotationRuntime.PATH
         if (::web.isInitialized) web.post {
+            verifyResumedGrant()
+            offerFirstRunCallSetup()
             updates.resumed()
             val current = Uri.parse(web.url.orEmpty())
             if (!settingsOpen && trusted(current) && dashboard(current) && SavedWebsite.connected(this))
@@ -1136,34 +1383,52 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Android only offers a runtime Allow dialog for notifications. On Android
-     * 14+, full-screen call access has a separate, user-controlled Settings
-     * switch; never present opening Settings as permission being granted. */
-    private fun offerFirstRunCallSetup() {
-        if (Build.VERSION.SDK_INT < 33 || isFinishing || isDestroyed ||
-            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
-            NativeCallService.snapshot.phase != "idle") return
-        val page = Uri.parse(web.url.orEmpty())
-        if (!trusted(page) || !dashboard(page) || errorPanel.visibility == View.VISIBLE) return
-        val prefs = getSharedPreferences("call_permission_onboarding", MODE_PRIVATE)
-        if (prefs.getBoolean("shown_v1", false)) return
-        if(notificationPermissionReply!=null || settingsOpen || !hasWindowFocus())return
-        prefs.edit().putBoolean("shown_v1", true).apply()
-        // Sync was enabled by the user. Let Android show its runtime dialog directly.
-        if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
-            notificationPermissionReply={ granted -> if(granted) offerFullScreenCallSetting() }
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),NOTIFICATION_REQUEST)
-        }else offerFullScreenCallSetting()
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && ::web.isInitialized) web.post { offerFirstRunCallSetup() }
     }
 
-    private fun offerFullScreenCallSetting() {
-        if (isFinishing || isDestroyed ||
-            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+    /** Android owns both permission surfaces. Full-screen access is a separate
+     * special-access switch on Android 14+, not another app-generated dialog.
+     * One attempt per missing permission, including upgrades from shown_v1. */
+    private fun offerFirstRunCallSetup() {
+        if (Build.VERSION.SDK_INT < 33 || isFinishing || isDestroyed ||
+            !::web.isInitialized || !::errorPanel.isInitialized || !::origin.isInitialized ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            !hasWindowFocus() || settingsOpen || !PhoneSync.enabled(this) ||
+            notificationPermissionReply != null || callPermissionReply != null ||
+            contactOwner.isNotEmpty() || microphoneRequest != null ||
+            NativeCallService.snapshot.phase != "idle" || IncomingRingService.isRinging() ||
+            ActiveCallActivity.pendingStatus(this) != null) return
         val page = Uri.parse(web.url.orEmpty())
-        if (!trusted(page) || !dashboard(page)) return
-        // Android 14+ full-screen access is a user-controlled system setting.
-        // Open it from Incoming call settings, not a duplicate permission dialog.
-        web.evaluateJavascript("window.dispatchEvent(new Event('android-call-setup-completed'));", null)
+        if (!trusted(page) || !dashboard(page) || errorPanel.visibility == View.VISIBLE) return
+        AndroidAlertRegistration.ensureRegistered(this)
+        val prefs = getSharedPreferences("call_permission_onboarding", MODE_PRIVATE)
+        val action = CallNotificationSettings.status(this).onboardingAction(
+            Build.VERSION.SDK_INT,
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
+            prefs.getBoolean("notification_requested_v2", false),
+            prefs.getBoolean("full_screen_requested_v2", false),
+        )
+        when (action) {
+            CallNotificationReadiness.OnboardingAction.REQUEST_NOTIFICATIONS -> {
+                prefs.edit().putBoolean("notification_requested_v2", true).apply()
+                notificationPermissionReply = { granted ->
+                    if (granted && !isDestroyed && !isFinishing) {
+                        web.evaluateJavascript("window.dispatchEvent(new Event('android-call-setup-completed'));", null)
+                        web.post { offerFirstRunCallSetup() }
+                    }
+                }
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
+            }
+            CallNotificationReadiness.OnboardingAction.OPEN_FULL_SCREEN -> {
+                // The user must grant access in the real Android Settings app.
+                // Record the attempt before leaving; declining never causes a loop.
+                prefs.edit().putBoolean("full_screen_requested_v2", true).apply()
+                if (CallNotificationSettings.open(this)) notificationSettingsPage = page.toString()
+            }
+            CallNotificationReadiness.OnboardingAction.NONE -> Unit
+        }
     }
 
     private fun recoverMainPage(request:WebResourceRequest, allowSaved:Boolean) {
@@ -1220,7 +1485,7 @@ class MainActivity : ComponentActivity() {
         if(request.optString("action")=="outbox"){
             val line=request.optString("connectionId")
             val to=request.optString("waId")
-            if(scope.length!=73 || !line.matches(Regex("[0-9a-fA-F-]{36}")) || !to.matches(Regex("[1-9][0-9]{7,14}"))) {
+            if(!ChatAccess.allowed(applicationContext,scope,line) || !line.matches(Regex("[0-9a-fA-F-]{36}")) || !to.matches(Regex("[1-9][0-9]{7,14}"))) {
                 reply.postMessage(JSONObject().put("id",id).put("rows",org.json.JSONArray()).toString())
                 return
             }
@@ -1256,11 +1521,11 @@ class MainActivity : ComponentActivity() {
                 require(raw.length<=30000 && scope.length==73 && scope==ChatFiles.scope(applicationContext))
                 val payload=request.getJSONObject("payload")
                 val line=payload.getString("connectionId")
+                require(ChatAccess.allowed(applicationContext,scope,line))
                 val number=payload.getString("to").removePrefix("+")
                 val body=payload.getString("body").trim()
                 require(payload.optString("messageType")=="text" && number.matches(Regex("[1-9][0-9]{7,14}")) && body.length in 1..4096)
-                val rows=ChatHistory.read(applicationContext,scope,line,"").optJSONArray("rows")?:org.json.JSONArray()
-                require((0 until rows.length()).any {rows.getJSONObject(it).optString("wa_id")==number})
+                require(ChatHistory.contact(applicationContext,scope,line,number)!=null)
                 LocalWork.add(applicationContext,scope,line,number,body,
                     request.optString("localId").ifEmpty { java.util.UUID.randomUUID().toString() },
                     payload.optString("replyToId"))
@@ -1295,6 +1560,27 @@ class MainActivity : ComponentActivity() {
             respond(JSONObject())
             return
         }
+        if (action in setOf("composer_read", "composer_save")) {
+            val page=Uri.parse(web.url.orEmpty())
+            val owner=ChatFiles.scope(applicationContext)
+            val scope=request.optString("scope")
+            val line=scope.takeLast(36)
+            if (!trusted(page) || page.path?.trimEnd('/')!="/dashboard/whatsapp" ||
+                !ChatAccess.matches(owner,scope) || !ChatAccess.allowed(applicationContext,owner,line)) {
+                respond(JSONObject().put("error","Open the authorized WhatsApp account to recover drafts."))
+                return
+            }
+            LocalWork.io.execute {
+                val result=runCatching { ChatDrafts.access(applicationContext,owner,request) }
+                    .getOrElse { JSONObject().put("error","Draft save was not confirmed. Reopen this account before leaving your draft.") }
+                runOnUiThread {
+                    if (!isDestroyed && web.url==page.toString() && ChatFiles.scope(applicationContext)==owner)
+                        respond(if(ChatAccess.allowed(applicationContext,owner,line)) result
+                            else JSONObject().put("error","WhatsApp access changed. Reconnect to recover your saved draft."))
+                }
+            }
+            return
+        }
         if (action in setOf("inbox_read", "inbox_save")) {
             val page = Uri.parse(web.url.orEmpty())
             if (!trusted(page) || page.path?.trimEnd('/') != "/dashboard/whatsapp") {
@@ -1305,22 +1591,28 @@ class MainActivity : ComponentActivity() {
                 val owner = ChatFiles.scope(applicationContext)
                 val key = request.optString("scope")
                 val phone = request.optString("thread")
+                val before = request.optString("before").takeIf { it.isNotEmpty() }
                 LocalWork.io.execute {
-                    val saved = SavedWebsite.threadPreview(applicationContext, owner, key, phone)
+                    val saved = SavedWebsite.threadPreview(applicationContext, owner, key, phone,before)
                     runOnUiThread {
                         if (!isDestroyed && web.url == page.toString() && ChatFiles.scope(applicationContext) == owner)
-                            respond(JSONObject().put("thread", saved))
+                            respond(JSONObject().put("thread", saved?.takeIf { ChatAccess.allowed(applicationContext,owner,key.takeLast(36)) }))
                     }
                 }
                 return
             }
             val connection = request.optString("scope").takeLast(36)
+            val owner = ChatFiles.scope(applicationContext)
+            if (!ChatAccess.matches(owner,request.optString("scope")) || !ChatAccess.allowed(applicationContext,owner,connection)) {
+                respond(JSONObject())
+                return
+            }
             if (action == "inbox_save" && connection.matches(Regex("[a-fA-F0-9-]{36}")))
                 resumePrefs.edit().putString("connection", connection).apply()
             InboxPreview.access(applicationContext, action.substringBefore('_') + ":" + request.optString("scope"),
                 if (action.endsWith("_save")) request.optJSONObject("preview")?.toString() ?: "{}" else null) { result ->
                 runOnUiThread {
-                    if (!isDestroyed && web.url == page.toString()) respond(result)
+                    if (!isDestroyed && web.url == page.toString()) respond(if(ChatAccess.allowed(applicationContext,owner,connection)) result else JSONObject())
                 }
             }
             return
@@ -1462,6 +1754,11 @@ class MainActivity : ComponentActivity() {
             respondNotifications(registration.saved())
         } else if (!SavedWebsite.connected(this)) {
             finishRegistration("", registration.deferred())
+        } else if (setup && !notificationsAllowed) {
+            // A background WebView status refresh must not repeatedly request
+            // permission. The native foreground onboarding owns that request.
+            offerFirstRunCallSetup()
+            respondNotifications(registration.saved())
         } else if (enabling && Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             if (notificationPermissionReply != null) {
@@ -1469,9 +1766,13 @@ class MainActivity : ComponentActivity() {
                 return
             }
             prefs.edit().putBoolean("asked", true).apply()
+            getSharedPreferences("call_permission_onboarding", MODE_PRIVATE).edit()
+                .putBoolean("notification_requested_v2", true).apply()
             notificationPermissionReply = { granted ->
-                if (granted && web.url == page.toString()) register()
-                else respondNotifications(JSONObject().put("error", "Allow notifications in Android settings and retry"))
+                if (granted && web.url == page.toString()) {
+                    register()
+                    web.post { offerFirstRunCallSetup() }
+                } else respondNotifications(JSONObject().put("error", "Allow notifications in Android settings and retry"))
             }
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
         } else if (enabling && !notificationsAllowed) {
@@ -1522,9 +1823,7 @@ class MainActivity : ComponentActivity() {
         }
         val answerPage = web.url.orEmpty()
         val answerSession = LocalWork.session(this)
-        val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS)
-        val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        val missing = CallPermissions.missingToRequest(this)
         fun begin() {
             val current = Uri.parse(web.url.orEmpty())
             if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) ||
@@ -1552,6 +1851,7 @@ class MainActivity : ComponentActivity() {
             callPermissionReply = { granted ->
                 if (granted) begin() else respond(JSONObject().put("error", "Microphone and notification permissions are required"))
             }
+            CallPermissions.markPromptedIfNeeded(this, missing)
             requestPermissions(missing.toTypedArray(), CALL_PERMISSION_REQUEST)
         }
     }
@@ -1579,7 +1879,7 @@ class MainActivity : ComponentActivity() {
         if (requestCode == CALL_PERMISSION_REQUEST) {
             val callback = callPermissionReply
             callPermissionReply = null
-            callback?.invoke(results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED })
+            callback?.invoke(CallPermissions.requiredGranted(permissions, results) { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED })
         } else if (requestCode == NOTIFICATION_REQUEST) {
             val callback = notificationPermissionReply
             notificationPermissionReply = null
@@ -1598,8 +1898,14 @@ class MainActivity : ComponentActivity() {
 
     // Do not use DownloadManager with session cookies: redirects could carry
     // credentials to another host. This downloader rejects every redirect.
-    private fun download(url: String, destination: Uri) {
+    private fun download(source: WorkspaceDownload, destination: Uri) {
+        val url=source.url
         if (!trusted(Uri.parse(url)) || destination.scheme != "content") return
+        val app=applicationContext
+        val outputOwner=runCatching {
+            DownloadDestinations.shared.claim(destination.toString()){source.current(app)}
+        }.getOrNull()?:return
+        fun current()=outputOwner.current()
         val cookie = CookieManager.getInstance().getCookie(url)
         val userAgent = web.settings.userAgentString
         val uri=Uri.parse(url)
@@ -1607,11 +1913,14 @@ class MainActivity : ComponentActivity() {
         Thread {
             var connection: HttpURLConnection? = null
             val success = try {
+                check(current())
                 if(mediaKey!=null && !SavedWebsite.connected(applicationContext)){
                     check(mediaKey==SavedMedia.key(applicationContext,uri))
                     val offline=checkNotNull(SavedMedia.offline(applicationContext,uri))
-                    checkNotNull(contentResolver.openOutputStream(destination,"w")).use { output->
-                        offline.data.use { it.copyTo(output) }
+                    outputOwner.open {checkNotNull(contentResolver.openOutputStream(destination,"w"))}.use { output->
+                        offline.data.use {
+                            WorkspaceDownload.transfer(it,output,-1L,offline.mimeType=="application/pdf",false,::current)
+                        }
                     }
                 }else{
                 PhoneSync.requireEnabled(applicationContext)
@@ -1622,36 +1931,40 @@ class MainActivity : ComponentActivity() {
                 request.readTimeout = 30000
                 request.setRequestProperty("User-Agent", userAgent)
                 if (!cookie.isNullOrEmpty()) request.setRequestProperty("Cookie", cookie)
-                check(request.responseCode in 200..299)
-                val mime = request.contentType.orEmpty().substringBefore(';').trim()
-                check(!mime.equals("text/html", ignoreCase = true))
-                contentResolver.openOutputStream(destination, "w")?.use { output ->
+                request.setRequestProperty("Accept-Encoding","identity")
+                check(current() && PhoneSync.enabled(app,source.owner))
+                check(request.responseCode==200 && current())
+                val mime = request.contentType.orEmpty().substringBefore(';').trim().lowercase()
+                check(mime!="text/html")
+                val pdf=mime=="application/pdf"
+                if(mediaKey!=null && uri.encodedPath.orEmpty().endsWith("/pdf"))check(pdf)
+                val saved=outputOwner.open({PhoneSync.enabled(app,source.owner)}) {
+                    checkNotNull(contentResolver.openOutputStream(destination,"w"))
+                }.use { output ->
                     request.inputStream.use { input ->
-                        if(mediaKey!=null && mime=="application/pdf" && request.contentLengthLong<=8388608L){
-                            val buffer=java.io.ByteArrayOutputStream()
-                            val chunk=ByteArray(16384)
-                            while(true){
-                                val n=input.read(chunk)
-                                if(n<0)break
-                                output.write(chunk,0,n)
-                                if(buffer.size()<=8388608)buffer.write(chunk,0,n)
-                            }
-                            if(buffer.size()<=8388608)runCatching {
-                                SavedMedia.remember(applicationContext,uri,mediaKey,mime,buffer.toByteArray())
-                            }
-                        }else input.copyTo(output)
+                        WorkspaceDownload.transfer(input,output,request.contentLengthLong,pdf,pdf && mediaKey!=null) {
+                            PhoneSync.enabled(app,source.owner) && current()
+                        }
                     }
-                } ?: error("No output stream")
+                }
+                check(current())
+                if(mediaKey!=null && saved!=null)runCatching {
+                    SavedMedia.remember(applicationContext,uri,mediaKey,mime,saved,source)
+                }
                 }
                 true
             } catch (_: Exception) {
-                runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, destination) }
+                // A provider may reuse this URI for another selected export.
+                // Retain incomplete output: deleting it can invalidate a newer
+                // picker result even before that replacement opens its stream.
                 false
             } finally {
+                runCatching { outputOwner.release() }
                 connection?.disconnect()
             }
             runOnUiThread {
-                Toast.makeText(this, if (success) "File saved" else "Download failed. Sign in and retry.", Toast.LENGTH_LONG).show()
+                if(outputOwner.latest() && source.current(app) && !isDestroyed)
+                    Toast.makeText(this, if (success) "File saved" else "Download incomplete. Review the saved file, then retry.", Toast.LENGTH_LONG).show()
             }
         }.start()
     }

@@ -52,6 +52,11 @@ type Fixture = {
   messages: QueueRow[];
   threadReads: number;
   sentPosts: number;
+  composers: {
+    version: number;
+    selected: string;
+    rows: Array<Record<string, unknown> & { number: string }>;
+  };
 };
 type FixtureWindow = Window & {
   phoneFixture: Fixture;
@@ -134,6 +139,7 @@ async function setup(
   } = {},
 ) {
   const data = {
+    line,
     savedThread: options.savedThread,
     offline: options.offline ?? false,
     subscribed: options.subscribed ?? true,
@@ -154,7 +160,7 @@ async function setup(
     const f = window.phoneFixture = {
       offline:seed.offline, failedThread:false, subscribed:seed.subscribed,
       registrationPending:false, loseAck:false, actions:[], queue:[], messages:[seed.documentMessage],
-      threadReads:0, sentPosts:0
+      threadReads:0, sentPosts:0, composers:{version:0,selected:'',rows:[]}
     };
     const reply = (bridge, request, result) => queueMicrotask(() => bridge.onmessage?.(
       new MessageEvent('message', {data:JSON.stringify({id:request.id,...result})})
@@ -184,6 +190,20 @@ async function setup(
       postMessage(raw) {
         const request=JSON.parse(raw);
         f.actions.push(request.action);
+        if(request.action==='composer_read' || request.action==='composer_save') {
+          if(request.scope!=='fixture-account'+seed.line) {reply(this,request,{error:'Wrong composer scope'});return;}
+          if(request.action==='composer_read') {reply(this,request,{ok:true,state:f.composers});return;}
+          if(request.version!==f.composers.version) {reply(this,request,{error:'Stale composer version'});return;}
+          if('selected' in request) f.composers.selected=request.selected;
+          if('number' in request) {
+            f.composers.rows=f.composers.rows.filter(row=>row.number!==request.number);
+            const draft=request.draft;
+            if(draft.text || draft.quote || draft.attachment || draft.submission)
+              f.composers.rows.push({...draft,number:request.number});
+          }
+          f.composers.version++;
+          reply(this,request,{ok:true,version:f.composers.version});return;
+        }
         if(request.action==='inbox_read' && request.thread===seed.contact.wa_id && seed.savedThread) {
           reply(this,request,{thread:{contact:seed.contact, rows:[{...seed.documentMessage,type:'text',body:'Saved before refresh'}]}});
           return;
@@ -235,6 +255,7 @@ async function setup(
         await route.abort();
         return;
       }
+      body = { sent: true };
     } else if (url.pathname === '/api/whatsapp/calling') {
       body = {
         calling: { status: 'ENABLED' },
@@ -362,7 +383,9 @@ test('offline text remains queued across chat reopening and reconnects without d
   const nav = page.getByRole('navigation', { name: 'WhatsApp navigation' });
   await nav.getByRole('button', { name: 'Settings', exact: true }).click();
   await nav.getByRole('button', { name: 'Chats', exact: true }).click();
-  await page.locator('.wa-chat-row').click();
+  await expect(page.locator('.wa-thread-header')).toContainText(
+    'Example customer',
+  );
   await expect(page.getByLabel('Waiting to send', { exact: true })).toHaveCount(
     1,
   );

@@ -9,8 +9,8 @@ const settingsRoute = readFileSync(
   new URL('./[id]/[tab]/page.tsx', import.meta.url),
   'utf8',
 );
-const designStudio = readFileSync(
-  new URL('./design-studio.tsx', import.meta.url),
+const editor = readFileSync(
+  new URL('./fixed-template-editor.tsx', import.meta.url),
   'utf8',
 );
 
@@ -22,32 +22,42 @@ describe('Website settings color and layout regression', () => {
     expect(root).not.toContain('#07111f');
     expect(globalCss).toContain('color-scheme: light;');
     expect(globalCss).toContain('background: #ffffff;');
-    expect(globalCss).toContain('body:has(:is(.premium-shell');
+    expect(globalCss).toMatch(/body:has\(\s*:is\(\.premium-shell/);
   });
 
   it('routes all website settings tabs through the owner dashboard layout', () => {
     expect(settingsRoute).toContain('<OwnerShell');
-    expect(settingsRoute).toContain('<WebsiteDesignStudio');
-    expect(settingsRoute).toContain('<FileDeveloperStudio');
+    expect(settingsRoute).toContain('<FixedTemplateEditor');
+    expect(settingsRoute).toContain('<WebsiteGitTools');
     expect(settingsRoute).toContain('website-settings-workspace');
-    expect(settingsRoute).toContain("tab === 'developer' || tab === 'design'");
+    expect(settingsRoute).toContain("tab === 'layout' || tab === 'git'");
+    expect(settingsRoute).toContain(
+      "tab === 'design' || tab === 'navigation' || tab === 'content'",
+    );
+    expect(settingsRoute).toContain(
+      'redirect(`/dashboard/website/${id}/layout`)',
+    );
+    expect(settingsRoute).toContain(
+      "if (tab === 'developer') redirect(`/dashboard/website/${id}/git`)",
+    );
   });
 
-  it('provides editable theme settings and the current secured draft preview', () => {
-    expect(designStudio).toContain(
-      "saveWebsiteSection(id, version, 'theme', theme)",
+  it('edits current fixed-template content through a secured draft preview', () => {
+    expect(settingsRoute).toContain('initial={site.document}');
+    expect(settingsRoute).toContain('version={site.version}');
+    expect(settingsRoute).toContain("canEdit={s.allowed('website.page.edit')}");
+    expect(settingsRoute).toContain(
+      "canPublish={s.allowed('website.page.publish')}",
     );
-    expect(designStudio).toContain(
-      'renderWebsiteThemePreview(id, nextTheme, path)',
+    expect(settingsRoute).toContain(
+      "canUpload={s.allowed('website.media.manage')}",
     );
-    expect(designStudio).toContain("useState<'site' | 'sample'>('sample')");
-    expect(designStudio).not.toContain('renderDraftPreview(');
-    expect(designStudio).not.toContain('useEffect(');
-    expect(settingsRoute).toContain('initialTheme={site.document.theme}');
-    expect(settingsRoute).not.toContain(
-      'initial={site.document}\n      initialVersion={site.version}',
-    );
-    expect(designStudio).toContain('sandbox="allow-scripts"');
-    expect(designStudio).toContain('Discard unsaved changes');
+    expect(editor).toContain('saveFixedTemplateSection(');
+    expect(editor).toContain('renderDraftPreview(id, document, page.path)');
+    expect(editor).toContain('sandbox="allow-scripts"');
+    expect(editor).toContain('referrerPolicy="no-referrer"');
+    expect(editor).toContain('event.source !== frame.current?.contentWindow');
+    expect(editor).toContain('useWebsitePreviewSrcDoc(preview)');
+    expect(editor).not.toContain("saveWebsiteSection(id, version, 'theme'");
   });
 });

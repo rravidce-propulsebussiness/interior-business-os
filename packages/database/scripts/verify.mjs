@@ -62,6 +62,7 @@ assertionFile('owner-admin-all-rounder');
 assertionFile('project-media-storage-budget');
 assertionFile('stage-guidance-flow-and-guides');
 assertionFile('project-site-media-discard');
+assertionFile('project-qc-media-integrity');
 assertionFile('project-material-marketplace-total');
 assertionFile('construction-project-workflows');
 assertionFile('construction-stage-record-links');
@@ -108,6 +109,19 @@ if (!initializeOnly) {
   assertionFile('whatsapp-incoming-content');
   assertionFile('meta-lead-ads');
   assertionFile('single-project-flow');
+  // The retained inspection race suite creates a second isolated local
+  // database. Its own --canonical entry point suppresses this nested import
+  // while the ordinary verifier executes it exactly once.
+  if (process.env.OPERATION_INSPECTION_HARNESS_RUNNING !== '1')
+    await import('./test-operation-inspections.mjs');
+  if (process.env.OPERATION_STOCK_HARNESS_RUNNING !== '1')
+    await import('./test-operation-stock.mjs');
+  if (process.env.OPERATION_SNAG_HARNESS_RUNNING !== '1')
+    await import('./test-operation-snags.mjs');
+  if (process.env.OPERATION_WORK_ORDER_HARNESS_RUNNING !== '1')
+    await import('./test-operation-work-orders.mjs');
+  if (process.env.OPERATION_ADMIN_HARNESS_RUNNING !== '1')
+    await import('./test-operation-admin.mjs');
 } else {
   console.log(
     'Fresh schema/seed initialization only; no regression PASS is claimed.',

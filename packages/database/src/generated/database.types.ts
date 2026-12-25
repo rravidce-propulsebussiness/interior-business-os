@@ -12416,6 +12416,17 @@ export interface Database {
         Args: { p_status?: string; p_page?: number };
         Returns: Json;
       };
+      company_employee_attendance_commit: {
+        Args: {
+          p_org: string;
+          p_employee: string;
+          p_date: string;
+          p_status: string;
+          p_notes: string;
+          p_replace: boolean;
+        };
+        Returns: boolean;
+      };
       company_employee_attendance_list: {
         Args: { p_org: string; p_month: string };
         Returns: Json;
@@ -12481,6 +12492,25 @@ export interface Database {
         Returns: undefined;
       };
       company_self_register: { Args: { p_input: Json }; Returns: Json };
+      company_settings_commit: {
+        Args: {
+          p_org: string;
+          p_submission: string;
+          p_target: Json;
+          p_values: Json;
+        };
+        Returns: Json;
+      };
+      company_settings_context: { Args: { p_org: string }; Returns: Json };
+      company_settings_receipt_read: {
+        Args: {
+          p_org: string;
+          p_submission: string;
+          p_target: Json;
+          p_values: Json;
+        };
+        Returns: Json;
+      };
       construction_custom_package_settings_save: {
         Args: { p_org: string; p_rows: Json };
         Returns: Json;
@@ -12560,7 +12590,54 @@ export interface Database {
         };
         Returns: Json;
       };
+      construction_stage_execution_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_stage: string;
+          p_title: string;
+          p_context: string;
+          p_expected_version: number;
+          p_status: string;
+          p_action: string;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      construction_stage_execution_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
       construction_stage_execution_read: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      construction_stage_execution_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_stage: string;
+          p_title: string;
+          p_context: string;
+          p_expected_version: number;
+          p_status: string;
+          p_action: string;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      construction_stage_qc_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+          p_upload?: Json;
+        };
+        Returns: Json;
+      };
+      construction_stage_qc_context: {
         Args: { p_org: string; p_project: string };
         Returns: Json;
       };
@@ -12579,6 +12656,54 @@ export interface Database {
       };
       construction_stage_qc_item_read: {
         Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      construction_stage_qc_photo_context: {
+        Args: { p_org: string; p_project: string; p_media: string };
+        Returns: Json;
+      };
+      construction_stage_qc_photo_verified: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_actor: string;
+          p_media: string;
+          p_generation: string;
+          p_version: number;
+          p_descriptor: Json;
+        };
+        Returns: Json;
+      };
+      construction_stage_qc_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      construction_stage_qc_upload_prepare: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+          p_storage: string;
+        };
+        Returns: Json;
+      };
+      construction_stage_qc_upload_verified: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_actor: string;
+          p_submission: string;
+          p_upload: string;
+          p_descriptor: Json;
+        };
         Returns: Json;
       };
       construction_stage_record_command: {
@@ -13215,6 +13340,20 @@ export interface Database {
         };
         Returns: Json;
       };
+      mobile_domain_feed_since: {
+        Args: {
+          p_org: string;
+          p_domain: string;
+          p_after_revision?: number;
+          p_generation?: string;
+          p_limit?: number;
+        };
+        Returns: Json;
+      };
+      mobile_project_workspace_feed_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
       notification_preferences_save: {
         Args: {
           p_organization_id: string;
@@ -13238,6 +13377,249 @@ export interface Database {
       };
       notifications_read: {
         Args: { p_organization_id: string; p_page?: number; p_status?: string };
+        Returns: Json;
+      };
+      operation_admin_access_context: {
+        Args: { p_org: string };
+        Returns: Json;
+      };
+      operation_admin_commit: {
+        Args: {
+          p_org: string;
+          p_action: string;
+          p_project: string | null;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_admin_context: {
+        Args: {
+          p_org: string;
+          p_action: string;
+          p_project?: string | null;
+          p_record?: string | null;
+        };
+        Returns: Json;
+      };
+      operation_admin_receipt_read: {
+        Args: {
+          p_org: string;
+          p_action: string;
+          p_project: string | null;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_handover_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_handover_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      operation_handover_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_inspection_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_inspection_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      operation_inspection_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_plan_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_plan_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      operation_plan_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_request_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_request_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      operation_request_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_snag_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_snag_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      operation_snag_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_stock_commit: {
+        Args: {
+          p_org: string;
+          p_project: string | null;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_stock_context: {
+        Args: { p_org: string; p_project: string | null };
+        Returns: Json;
+      };
+      operation_stock_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string | null;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_structure_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_structure_context: {
+        Args: { p_org: string; p_project: string; p_entity: string };
+        Returns: Json;
+      };
+      operation_structure_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_work_order_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_work_order_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      operation_work_order_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
         Returns: Json;
       };
       operations_balances: {
@@ -13340,6 +13722,14 @@ export interface Database {
       operations_task: {
         Args: { p_organization_id: string; p_operation: string; p_input: Json };
         Returns: string;
+      };
+      operations_task_note_read: {
+        Args: { p_organization_id: string; p_task_id: string };
+        Returns: Json;
+      };
+      operations_task_progress_read: {
+        Args: { p_organization_id: string; p_task_id: string };
+        Returns: Json;
       };
       operations_timeline: {
         Args: {
@@ -13575,8 +13965,30 @@ export interface Database {
         };
         Returns: string;
       };
+      project_agreement_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_contract: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       project_agreement_read: {
         Args: { p_organization_id: string; p_project_id: string };
+        Returns: Json;
+      };
+      project_agreement_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_contract: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
         Returns: Json;
       };
       project_boq_items_read: {
@@ -13606,6 +14018,26 @@ export interface Database {
         };
         Returns: undefined;
       };
+      project_commercial_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_commercial_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       project_curing_command: {
         Args: {
           p_org: string;
@@ -13615,12 +14047,32 @@ export interface Database {
         };
         Returns: Json;
       };
+      project_curing_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       project_curing_read: {
         Args: {
           p_org: string;
           p_project: string;
           p_from?: string;
           p_to?: string;
+        };
+        Returns: Json;
+      };
+      project_curing_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
         };
         Returns: Json;
       };
@@ -13638,8 +14090,56 @@ export interface Database {
         Args: { p_org: string; p_project: string };
         Returns: Json;
       };
+      project_marketplace_request_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_offer: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_marketplace_request_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_marketplace_request_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_offer: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       project_material_access_read: {
         Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_material_cash_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_material_cash_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_material_cash_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
         Returns: Json;
       };
       project_material_delivery_command: {
@@ -13678,12 +14178,60 @@ export interface Database {
         };
         Returns: Json;
       };
+      project_material_order_permission_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_material_order_permission_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_material_order_permission_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       project_material_permission_set: {
         Args: {
           p_org: string;
           p_project: string;
           p_user: string;
           p_allowed: boolean;
+        };
+        Returns: Json;
+      };
+      project_material_transition_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_material_transition_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_material_transition_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
         };
         Returns: Json;
       };
@@ -13726,12 +14274,58 @@ export interface Database {
         };
         Returns: string;
       };
+      project_role_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_role_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       project_site_command: {
         Args: {
           p_organization_id: string;
           p_project_id: string;
           p_action: string;
           p_input?: Json;
+        };
+        Returns: Json;
+      };
+      project_site_gate_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_kind: string;
+          p_description: string;
+          p_notes: string;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_site_gate_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_site_gate_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_kind: string;
+          p_description: string;
+          p_notes: string;
+          p_submission: string;
         };
         Returns: Json;
       };
@@ -13808,6 +14402,30 @@ export interface Database {
         Args: { p_organization_id: string; p_project_id: string };
         Returns: Json;
       };
+      project_site_report_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_site_report_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_site_report_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       project_stage_activity_material_batch: {
         Args: {
           p_org: string;
@@ -13846,12 +14464,95 @@ export interface Database {
         Args: { p_org: string; p_project: string };
         Returns: Json;
       };
+      project_stage_field_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+          p_upload?: Json;
+        };
+        Returns: Json;
+      };
+      project_stage_field_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_stage_field_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_stage_field_upload_prepare: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+          p_storage: string;
+        };
+        Returns: Json;
+      };
+      project_stage_field_upload_verified: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_actor: string;
+          p_submission: string;
+          p_upload: string;
+          p_descriptor: Json;
+        };
+        Returns: Json;
+      };
       project_stage_guidance_read: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_stage_item_schedule_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_stage: string;
+          p_kind: string;
+          p_index: number;
+          p_title: string;
+          p_start: string;
+          p_finish: string;
+          p_note: string;
+          p_expected_version: number;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_stage_item_schedule_context: {
         Args: { p_org: string; p_project: string };
         Returns: Json;
       };
       project_stage_item_schedule_read: {
         Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_stage_item_schedule_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_stage: string;
+          p_kind: string;
+          p_index: number;
+          p_title: string;
+          p_start: string;
+          p_finish: string;
+          p_note: string;
+          p_expected_version: number;
+          p_submission: string;
+        };
         Returns: Json;
       };
       project_stage_item_schedule_save: {
@@ -13900,6 +14601,28 @@ export interface Database {
           p_index: number;
           p_action: string;
           p_input?: Json;
+        };
+        Returns: Json;
+      };
+      project_work_item_material_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_stage: string;
+          p_index: number;
+          p_items: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_work_item_material_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_stage: string;
+          p_index: number;
+          p_items: Json;
+          p_submission: string;
         };
         Returns: Json;
       };
@@ -14099,6 +14822,24 @@ export interface Database {
       };
       staff_payment_proof_media: {
         Args: { p_org: string; p_proof: string };
+        Returns: Json;
+      };
+      team_admin_commit: {
+        Args: {
+          p_org: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      team_admin_receipt_read: {
+        Args: {
+          p_org: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
         Returns: Json;
       };
       website_asset_manage: {

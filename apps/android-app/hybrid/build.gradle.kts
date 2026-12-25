@@ -2,6 +2,7 @@ import java.net.URI
 import groovy.json.JsonSlurper
 
 plugins {
+    id("org.jetbrains.kotlin.plugin.compose")
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
@@ -13,14 +14,25 @@ require(parsedOrigin.scheme == "https" && parsedOrigin.host != null &&
     parsedOrigin.rawQuery == null && parsedOrigin.rawFragment == null) {
     "businessOsOrigin must be a bare HTTPS origin without a trailing slash"
 }
-val releaseCode = providers.gradleProperty("businessOsVersionCode").orElse("36").get().toInt()
+val releaseCode = providers.gradleProperty("businessOsVersionCode").orElse("37").get().toInt()
 require(releaseCode > 0)
 val signingFile = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
 val signingPassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
 val signingAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
 val signingKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
 val compileOnly = providers.gradleProperty("businessOsCompileOnly").orElse("false").get().toBooleanStrict()
+// Exercise legacy and recovery routing only on the isolated validation package.
+val validationHosted = providers.gradleProperty("businessOsValidationHosted").orElse("false").get().toBooleanStrict()
+require(!validationHosted || compileOnly) { "Hosted rehearsal requires the isolated validation package" }
 // Original and Stable are distinct packages and use distinct Firebase clients and signers.
+val localFirst = providers.gradleProperty("businessOsLocalFirst").orElse("false").get().toBooleanStrict()
+val recoveryFrom = providers.gradleProperty("businessOsRecoveryFrom").orNull?.toInt()
+if(localFirst || recoveryFrom!=null) {
+    require(!compileOnly && releaseCode>37) { "Use a registered channel and a code above Original 37" }
+    if(recoveryFrom!=null) require(!localFirst && recoveryFrom>=38 && releaseCode>recoveryFrom) {
+        "Recovery keeps the SQLite and queue readers and must upgrade the installed local-first build"
+    }
+}
 val original = providers.gradleProperty("businessOsOriginal").orElse("false").get().toBooleanStrict()
 val appPackage = if (original) "com.propulse.businessos" else "com.propulse.businessos.stable"
 val firebaseKeys = listOf("FCM_ANDROID_APP_ID", "FCM_ANDROID_PROJECT_ID", "FCM_ANDROID_SENDER_ID", "FCM_ANDROID_API_KEY")
@@ -91,14 +103,17 @@ val verifyFirebaseConfiguration by tasks.registering {
 tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(verifyFirebaseConfiguration) }
 
 android {
+    buildFeatures { compose = true }
     namespace = "com.propulse.businessos.hybrid"
     compileSdk = 36
     sourceSets.getByName("main").assets.srcDir("../../business-app/public/call-audio")
 
     defaultConfig {
         applicationId = if (compileOnly) "com.propulse.businessos.validation" else appPackage
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 36
+        resValue("bool", "business_os_local_first", ((compileOnly && !validationHosted) || localFirst).toString())
         versionCode = releaseCode
         versionName = "1.0.$releaseCode" + if (compileOnly) "-build-check" else ""
         resValue("string", "business_os_origin", origin)
@@ -142,10 +157,25 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // Both central endpoints returned HTTP 429 during CI. Resolve only
+        // Robolectric's test SDKs through Google's Maven Central mirror.
+        // Production application dependencies and SDK versions are unchanged.
+        unitTests.all {
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+        }
+    }
 }
 
 dependencies {
+    implementation(platform("androidx.compose:compose-bom:2025.05.01"))
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.ui:ui")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
     implementation("androidx.browser:browser:1.9.0")
@@ -160,3 +190,29 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging:24.1.2")
     implementation("io.github.webrtc-sdk:android:150.7871.10")
 }
+
+// Use the very same flags as applicationId, versionCode and business_os_local_first.
+// This marker is covered by the APK signature and inspected before packaging updates.
+val runtimeStamp = listOf(
+    if(compileOnly) "validation" else appPackage,
+    releaseCode.toString(),
+    when {
+        compileOnly -> "validation"
+        localFirst -> "workspace"
+        recoveryFrom != null -> "recovery:$recoveryFrom"
+        else -> "hosted"
+    }
+).joinToString("|")
+val runtimeFile=layout.buildDirectory.file("generated/runtime/business-os-build.txt")
+val bundleStudio by tasks.registering(Exec::class) {
+    inputs.property("runtimeStamp",runtimeStamp)
+    doLast { runtimeFile.get().asFile.writeText(runtimeStamp) }
+    workingDir(rootProject.projectDir)
+    commandLine("node", "runtime/build.mjs")
+    // esbuild resolves transitive dependencies in the shared workspace.
+    // Always bundle so changes in shared packages cannot leave stale JS.
+    outputs.dir(layout.buildDirectory.dir("generated/runtime"))
+    outputs.upToDateWhen { false }
+}
+android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/runtime"))
+tasks.named("preBuild").configure { dependsOn(bundleStudio) }

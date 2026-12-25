@@ -31,6 +31,7 @@ const data = (canCreate: boolean) => ({
   choices: [],
   defaults: DEFAULT_CUTLIST_OPTIONS,
   org: 'org',
+  userId: 'user',
   canCreate,
   canEdit: canCreate,
 });

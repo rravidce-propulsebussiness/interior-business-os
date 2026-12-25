@@ -1,10 +1,11 @@
 'use client';
 
-import { queueOnPhone } from '../../../lib/mobile-form';
-
 import { useState, useTransition } from 'react';
 import { formatPaymentPercent } from './payment-percent';
 import { useRouter } from 'next/navigation';
+import { programDraftForm } from './quotation-draft-forms';
+import { useQuotationDraft } from './use-quotation-draft';
+import { QuotationDraftControls } from './quotation-draft-controls';
 import {
   companyConstructionStages,
   defaultCompanyConstructionStages,
@@ -56,11 +57,13 @@ const addWorkingDays = (date: Date, days: number, skipSundays = true) => {
   return result;
 };
 const showDate = (date: Date) =>
-  new Intl.DateTimeFormat('en-IN', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  }).format(date);
+  !Number.isFinite(date.getTime())
+    ? '—'
+    : new Intl.DateTimeFormat('en-IN', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      }).format(date);
 export const paymentItemKey = (
   stageId: string,
   floorIndex: number,
@@ -270,6 +273,8 @@ export function ConstructionProgramEditor({
     );
   }
   const valid =
+    /^\d{4}-\d\d-\d\d$/.test(startDate) &&
+    Number.isFinite(Date.parse(startDate)) &&
     amount > 0 &&
     allocations.length > 0 &&
     funded.length > 0 &&
@@ -282,36 +287,55 @@ export function ConstructionProgramEditor({
     ) &&
     percentages.every((part) => part > 0 && part <= 100);
 
+  const conditions = {
+    kind: 'payments',
+    program: {
+      stages,
+      floors: floorNames,
+      startDate,
+      skipSundays,
+      paymentOverrides: Object.fromEntries(
+        allocations.map((row) => [row.key, Number(row.amount.toFixed(2))]),
+      ),
+    },
+    stages: funded.map((row, index) => ({
+      name: row.name,
+      percent: formatPaymentPercent(percentages[index]!),
+      stageCodes: row.stageCodes,
+    })),
+    // Leave saved QC/work overrides intact; the user edits them separately.
+  };
+  const draft = useQuotationDraft({
+    id: initial.revision_id,
+    version: initial.version,
+    section: 'payments',
+    enabled: editable,
+    editable,
+    form: {
+      mode: 'program' as const,
+      startDate,
+      skipSundays,
+      values,
+      expandedStages,
+    },
+    conditions,
+    decode: (value) => programDraftForm.parse(value),
+    restore: (value) => {
+      setStartDate(value.startDate);
+      setSkipSundays(value.skipSundays);
+      setValues(value.values);
+      setExpandedStages(value.expandedStages);
+    },
+  });
+  const canEdit =
+    editable && draft.ready && !draft.blocked && !(draft.local && pending);
+  const message = draft.blocked ? draft.message : feedback || draft.message;
+
   const save = () => {
-    if (!editable || !valid) return;
+    if (!canEdit || pending || !valid) return;
     start(async () => {
       try {
-        const conditions = {
-          kind: 'payments',
-          program: {
-            stages,
-            floors: floorNames,
-            startDate,
-            skipSundays,
-            paymentOverrides: Object.fromEntries(
-              allocations.map((row) => [
-                row.key,
-                Number(row.amount.toFixed(2)),
-              ]),
-            ),
-          },
-          stages: funded.map((row, index) => ({
-            name: row.name,
-            percent: formatPaymentPercent(percentages[index]!),
-            stageCodes: row.stageCodes,
-          })),
-          // Leave saved QC/work overrides intact; the user edits them separately.
-        };
-        const phone = queueOnPhone(
-          'quote',
-          { version: initial.version, conditions },
-          initial.revision_id,
-        );
+        const phone = draft.submit();
         if (phone) {
           setFeedback(await phone);
           return;
@@ -371,9 +395,9 @@ export function ConstructionProgramEditor({
           Synced from Company Settings · Work sequence is read only
         </strong>
       </div>
-      {feedback && (
+      {message && (
         <p role="status" className="qs-program-feedback">
-          {feedback}
+          {message}
         </p>
       )}
       <div className="qs-program-calendar">
@@ -381,8 +405,8 @@ export function ConstructionProgramEditor({
           <span>Project start date</span>
           {editable ? (
             <input
-              id="construction-program-start"
               aria-label="Project start date"
+              disabled={!canEdit}
               type="date"
               value={startDate}
               onChange={(event) => setStartDate(event.target.value)}
@@ -402,6 +426,7 @@ export function ConstructionProgramEditor({
             <input
               type="checkbox"
               checked={skipSundays}
+              disabled={!canEdit}
               onChange={(event) => setSkipSundays(event.target.checked)}
             />
             Skip Sundays
@@ -533,6 +558,7 @@ export function ConstructionProgramEditor({
                                     step="0.01"
                                     inputMode="decimal"
                                     value={values[key] ?? ''}
+                                    disabled={!canEdit}
                                     onChange={(event) =>
                                       setValues((current) => ({
                                         ...current,
@@ -638,7 +664,7 @@ export function ConstructionProgramEditor({
           <button
             type="button"
             onClick={save}
-            disabled={pending || !valid}
+            disabled={pending || !valid || !canEdit}
             data-studio-save="payments"
           >
             {pending ? 'Saving…' : 'Save payment schedule'}
@@ -652,6 +678,7 @@ export function ConstructionProgramEditor({
           this quote, not to Company Settings.
         </p>
       )}
+      <QuotationDraftControls draft={draft} />
       {!editable && !saved && (
         <p className="qs-note">
           This quotation has no saved construction payment programme.

@@ -13,7 +13,7 @@ const sql = load(
 );
 describe('Employees directory and sensitive access', () => {
   it('uses one dedicated, permission-guarded company page', () => {
-    expect(page).toContain("requirePermission(org,'team.manage')");
+    expect(page).toMatch(/requirePermission\(org,\s*'team.manage'\)/);
     expect(page).toContain('EmployeeWorkspace');
     expect(page).toContain('employeeRepository(client)');
     expect(page).not.toContain('demoEmployees');
@@ -60,15 +60,15 @@ describe('Employees directory and sensitive access', () => {
     expect(ui).toContain('guarded.replaceAll');
   });
   it('never serves uploaded identity documents from a public bucket', () => {
-    expect(proof).toContain('public:false');
+    expect(proof).toMatch(/public:\s*false/);
     expect(proof).toContain('MAX_PROOF_BYTES');
-    expect(proofRoute).toContain(
-      "requirePermission(org.organizationId,'team.manage')",
+    expect(proofRoute).toMatch(
+      /requirePermission\(org\.organizationId,\s*'team.manage'\)/,
     );
     expect(proofRoute).toContain('employeeRepository(client).proof');
-    expect(proofRoute).toContain("'Cache-Control':'private, no-store'");
-    expect(actions).toContain(
-      "requirePermission(organizationId,'payment.record')",
+    expect(proofRoute).toMatch(/'Cache-Control':\s*'private, no-store'/);
+    expect(actions).toMatch(
+      /requirePermission\(organizationId,\s*'payment.record'\)/,
     );
   });
 });

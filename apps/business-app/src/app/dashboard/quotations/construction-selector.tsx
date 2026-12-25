@@ -1,10 +1,14 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useId, useRef, useState, useTransition } from 'react';
+import { hasPhone, readSavedSftDraft } from '../phone-editor';
 import { useRouter } from 'next/navigation';
 import type { ConstructionRate } from '@business-os/database/construction-rates';
 import type { ConstructionPackage } from '@business-os/database/construction-packages';
 import { PremiumSftBuilder } from './premium-sft-builder';
+import { customPricingDraftForm } from './quotation-draft-forms';
+import { useQuotationDraft } from './use-quotation-draft';
+import { QuotationDraftControls } from './quotation-draft-controls';
 import {
   initialConstructionPackageSelection,
   SAVED_PACKAGE_OPTION,
@@ -31,6 +35,8 @@ function CustomizedQuote({
   quoteNumber,
   canSharePdf,
   initialQuote,
+  recoverSavedDraft,
+  canSubmitCustom,
 }: {
   rates: ConstructionRate[];
   revisionId: string;
@@ -38,7 +44,10 @@ function CustomizedQuote({
   quoteNumber: string;
   canSharePdf: boolean;
   initialQuote: CustomBrandQuote | null;
+  recoverSavedDraft: boolean;
+  canSubmitCustom: boolean;
 }) {
+  const areaId = useId();
   const router = useRouter();
   const [pending, start] = useTransition();
   const [savedVersion, setSavedVersion] = useState(version);
@@ -61,6 +70,24 @@ function CustomizedQuote({
     rate: string;
     total: string;
   } | null>(null);
+  const draft = useQuotationDraft({
+    id: revisionId,
+    version,
+    section: 'custom-pricing',
+    enabled: recoverSavedDraft,
+    editable: true,
+    form: { area, chosen },
+    decode: (value) => customPricingDraftForm.parse(value),
+    restore: (value) => {
+      setArea(value.area);
+      setChosen(value.chosen);
+      setDirty(true);
+      setVerified(null);
+    },
+  });
+  const canEdit = draft.ready && !draft.blocked && !(draft.local && pending);
+  const feedback = draft.blocked ? draft.message : message || draft.message;
+  const canSave = canEdit && (!draft.local || canSubmitCustom);
   const active = rates.filter(
     (r) => r.status === 'active' && Number(r.ratePerSqft) >= 0,
   );
@@ -90,10 +117,21 @@ function CustomizedQuote({
   };
 
   function submit(save: boolean) {
-    if (!eligible || pending) return;
+    if (!canEdit || !eligible || pending || (save && !canSave)) return;
     setMessage('');
     start(async () => {
       try {
+        if (save) {
+          const phone = draft.submit();
+          if (phone) {
+            setDirty(true);
+            setVerified(null);
+            setMessage(await phone);
+            return;
+          }
+        }
+        const savedDraft = draft.persist();
+        if (savedDraft) await savedDraft;
         if (!save) {
           const result = await previewConstructionPackage(revisionId, {
             ids,
@@ -121,8 +159,12 @@ function CustomizedQuote({
             router.refresh();
           }
         }
-      } catch {
-        setMessage('The quotation could not be updated. Reload and try again.');
+      } catch (error) {
+        setMessage(
+          error instanceof Error
+            ? error.message
+            : 'The quotation could not be updated. Reload and try again.',
+        );
       }
     });
   }
@@ -134,17 +176,16 @@ function CustomizedQuote({
           <h3>Custom Quote · Choose customer brands</h3>
         </div>
         <div className="qs-custom-area">
-          <label htmlFor="qs-custom-area">
-            Built-up construction area (SFT)
-          </label>
+          <label htmlFor={areaId}>Built-up construction area (SFT)</label>
           <input
-            id="qs-custom-area"
+            id={areaId}
             type="number"
             className={field}
             min=".01"
             max="1000000"
             step=".01"
             value={area}
+            disabled={!canEdit}
             placeholder="e.g. 3200"
             onChange={(event) => {
               setArea(event.target.value);
@@ -180,6 +221,7 @@ function CustomizedQuote({
                   <select
                     className={field}
                     value={chosen[category] ?? ''}
+                    disabled={!canEdit}
                     onChange={(event) => {
                       setChosen((current) => ({
                         ...current,
@@ -238,7 +280,7 @@ function CustomizedQuote({
         <div className="qs-custom-actions">
           <button
             type="button"
-            disabled={!eligible || pending}
+            disabled={!eligible || pending || !canEdit}
             onClick={() => submit(false)}
             className="qs-custom-verify"
           >
@@ -247,7 +289,7 @@ function CustomizedQuote({
           <button
             data-studio-save="quote"
             type="button"
-            disabled={!eligible || pending}
+            disabled={!eligible || pending || !canSave}
             onClick={() => submit(true)}
             className="qs-custom-save"
           >
@@ -255,17 +297,24 @@ function CustomizedQuote({
           </button>
         </div>
       </div>
+      {draft.local && !canSubmitCustom && (
+        <p role="status" className="qs-note">
+          Saving this custom quote is unavailable with the current quotation
+          access. Your unfinished inputs can stay on this phone.
+        </p>
+      )}
       {verified && (
         <p className="qs-custom-verified" role="status">
           Verified company rate: {money(Number(verified.rate))}/SFT, total{' '}
           {money(Number(verified.total))}.
         </p>
       )}
-      {message && (
+      {feedback && (
         <p className="qs-custom-message" role="status">
-          {message}
+          {feedback}
         </p>
       )}
+      <QuotationDraftControls draft={draft} />
       <section className="qs-work-card qs-work-preview-card">
         <div className="qs-work-heading">
           <div className="qs-work-heading-icon">▤</div>
@@ -297,6 +346,8 @@ export function ConstructionSelector({
   initialFloorCount = null,
   quoteNumber,
   canSharePdf = false,
+  recoverSavedDraft = false,
+  canSubmitCustom = false,
 }: {
   rates: ConstructionRate[];
   packages: ConstructionPackage[];
@@ -309,6 +360,8 @@ export function ConstructionSelector({
   initialFloorCount?: number | null;
   quoteNumber?: string;
   canSharePdf?: boolean;
+  recoverSavedDraft?: boolean;
+  canSubmitCustom?: boolean;
 }) {
   const activePackages = packages.filter((pkg) => pkg.status === 'active');
   const [selected, setSelected] = useState(() =>
@@ -320,6 +373,63 @@ export function ConstructionSelector({
       initialPackageId,
     ),
   );
+  const choiceTouched = useRef(false);
+  const [phoneDraft, setPhoneDraft] = useState<{
+    ready: boolean;
+    input: Record<string, unknown> | null;
+    error: string;
+  }>({ ready: false, input: null, error: '' });
+  useEffect(() => {
+    if (!recoverSavedDraft || !hasPhone()) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Synchronize optional native storage availability.
+      setPhoneDraft({ ready: true, input: null, error: '' });
+      return;
+    }
+    let live = true;
+    void readSavedSftDraft(revisionId, version)
+      .then((input) => {
+        if (!live) return;
+        if (input && !choiceTouched.current && initialMode !== 'custom') {
+          const packageId =
+            typeof input.packageId === 'string' ? input.packageId : '';
+          const active = packages.find(
+            (pkg) => pkg.status === 'active' && pkg.id === packageId,
+          );
+          if (active) setSelected(active.id);
+          else if (
+            initialSchedule &&
+            packageId === (initialSchedule.package?.id ?? '')
+          )
+            setSelected(SAVED_PACKAGE_OPTION);
+          else
+            throw Error(
+              'This unfinished quotation uses a package that is no longer available. Review Phone saves before continuing.',
+            );
+        }
+        setPhoneDraft({ ready: true, input, error: '' });
+      })
+      .catch((error) => {
+        if (live)
+          setPhoneDraft({
+            ready: true,
+            input: null,
+            error:
+              error instanceof Error
+                ? error.message
+                : 'Unable to review the unfinished quotation. Reopen Phone saves before continuing.',
+          });
+      });
+    return () => {
+      live = false;
+    };
+  }, [
+    recoverSavedDraft,
+    revisionId,
+    version,
+    packages,
+    initialSchedule,
+    initialMode,
+  ]);
   const chosen = activePackages.find((pkg) => pkg.id === selected);
   const savedPackageUnavailable = Boolean(
     initialSchedule &&
@@ -347,7 +457,10 @@ export function ConstructionSelector({
             <select
               aria-label="Select construction quotation package"
               value={selected}
-              onChange={(event) => setSelected(event.target.value)}
+              onChange={(event) => {
+                choiceTouched.current = true;
+                setSelected(event.target.value);
+              }}
             >
               <option value="">Select a package</option>
               {savedPackageUnavailable && initialSchedule && (
@@ -385,6 +498,11 @@ export function ConstructionSelector({
           </p>
         )}
       </section>
+      {phoneDraft.error && (
+        <p role="status" className="qs-note">
+          {phoneDraft.error}
+        </p>
+      )}
       {selected === 'custom' ? (
         <section className="qs-build-custom-wrap">
           <CustomizedQuote
@@ -394,6 +512,8 @@ export function ConstructionSelector({
             quoteNumber={quoteNumber || 'Quotation'}
             canSharePdf={canSharePdf}
             initialQuote={initialCustomQuote ?? null}
+            recoverSavedDraft={recoverSavedDraft}
+            canSubmitCustom={canSubmitCustom}
           />
         </section>
       ) : chosen || editingSavedPackage ? (
@@ -408,6 +528,10 @@ export function ConstructionSelector({
           version={version}
           quoteNumber={quoteNumber || 'Quotation'}
           canSharePdf={canSharePdf}
+          recoverSavedDraft={recoverSavedDraft}
+          recoveredDraft={phoneDraft.input}
+          recoveryReady={phoneDraft.ready}
+          recoveryBlocked={Boolean(phoneDraft.error)}
         />
       ) : (
         <p className="qs-build-empty">

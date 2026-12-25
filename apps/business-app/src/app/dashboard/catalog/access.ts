@@ -31,6 +31,7 @@ export async function catalogPage(pricing = false) {
         context.organizationId,
       ),
       org: context.organizationId,
+      userId: context.userId,
       canManage: allowed('catalog.manage', 'catalog'),
       canPrice: allowed('pricing.view', 'pricing'),
       canManagePrice:

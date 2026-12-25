@@ -49,7 +49,8 @@ select ${create};
 reset role;
 do $$ declare r uuid;v integer;n uuid;before_snapshot jsonb;begin
  select id into r from public.quotation_revisions where project_id='${project}';
- perform pg_temp.commit_test(jsonb_build_object('action','save_line','revision_id',r,'version',1,'catalog_item_id',null,'area_id',null,'sort_order',0,'optional',false,'description','','snapshot',${literal(JSON.stringify(snapshot))}::jsonb,'cost',${literal(JSON.stringify(cost))}::jsonb));
+ n=pg_temp.commit_test(jsonb_build_object('action','save_line','revision_id',r,'version',1,'catalog_item_id',null,'area_id',null,'sort_order',0,'optional',false,'description','','snapshot',${literal(JSON.stringify(snapshot))}::jsonb,'cost',${literal(JSON.stringify(cost))}::jsonb));
+ if n is distinct from r or (select version from public.quotation_revisions where id=r)<>2 then raise exception 'save_line receipt must identify the revision and exactly one committed version';end if;
  if (select totals->>'final_amount' from public.quotation_revisions where id=r)<>'200' then raise exception 'wrong totals';end if;
  begin perform pg_temp.commit_test(jsonb_build_object('action','issue','revision_id',r,'version',1));raise exception 'stale accepted';exception when serialization_failure then null;end;
  perform pg_temp.commit_test(jsonb_build_object('action','issue','revision_id',r,'version',2));

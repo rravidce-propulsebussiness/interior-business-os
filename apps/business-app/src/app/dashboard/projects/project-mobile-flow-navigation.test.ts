@@ -7,7 +7,7 @@ const read = (path: string) =>
 
 describe('mobile project milestone navigation', () => {
   it('uses Milestones for the combined flow and wraps mobile tabs', () => {
-    const view = read('./project-v2-view.tsx');
+    const view = read('./project-workspace-view.tsx');
     const tabs = view.slice(
       view.indexOf('export const projectPages'),
       view.indexOf('export type ProjectPageSlug'),

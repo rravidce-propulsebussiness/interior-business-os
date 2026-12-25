@@ -129,6 +129,9 @@ internal object SavedWebsite {
     }
     private fun snapshot(c:Context,u:Uri,scope:String,agent:String,discover:Boolean=true,observe:Boolean=true){
         if(!page(c,u)||!active(c,scope)||!connected(c))return
+        // The APK renderer already has styles and scripts. Do not refresh a
+        // second HTML copy in the background for migrated navigation paths.
+        if(ModuleRuntime.enabled(c) && ModuleRuntime.module(u)!=null)return
         val k=saved(c,scope,u)
         if(c.noBackupFilesDir.usableSpace<128L*1024*1024)return
         if(!pending.add("save:$k"))return
@@ -227,7 +230,7 @@ internal object SavedWebsite {
     private val primaryPages=Executors.newFixedThreadPool(2)
     private val warmer=Executors.newSingleThreadExecutor()
     private fun warm(c:Context,target:Uri,scope:String,agent:String,force:Boolean=false,discover:Boolean=true){
-        if(!page(c,target))return
+        if(!page(c,target) || (ModuleRuntime.enabled(c) && ModuleRuntime.module(target)!=null))return
         val k=saved(c,scope,target)
         if(!pending.add("warm:$k"))return
         val executor=if(OfflineRoutes.isPrimary(key(target)))primaryPages else warmer
@@ -247,9 +250,10 @@ internal object SavedWebsite {
         val session=LocalWork.session(c)
         if(session.isBlank()||!activeJob()||!connected(c))return false
         val workspace=try { NativeCallApi(c,"").workspace() } catch(e:NativeCallApi.Failure){
-            if(e.status in listOf(401,403)&&session==LocalWork.session(c)){
+            if(e.apiResponse && e.status in listOf(401,403)&&session==LocalWork.session(c)){
                 AndroidAlertRegistration.revoke(c,session)
                 c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().clear().apply()
+                OfflineGrant.invalidated?.invoke(null)
                 LocalWork.io.execute { LocalWork.forget(c,"snapshot") }
             }
             throw e
@@ -350,8 +354,18 @@ internal object SavedWebsite {
         if(!activeJob()||!active(c,scope))return false
         // A changed menu retires pages created under previous module permissions.
         val prefs=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE)
-        prefs.edit().putString("menu",LocalWork.digest(menu.toString())).apply()
+        val digest=LocalWork.digest(menu.toString())
+        val previousMenu=prefs.getString("menu",null)
+        val historyKey=EditorLineage.preference(scope)
+        val history=EditorLineage.collect(scope,previousMenu,digest,prefs.all.keys,
+            prefs.getStringSet(historyKey,emptySet()).orEmpty())
+        // Retain the locator in the same preference update as the grant change,
+        // then keep its durable owner-bound copy outside logout-cleared prefs.
+        prefs.edit().putStringSet(historyKey,history).putString("menu",digest).apply()
+        LocalWork.io.execute { runCatching { EditorLineage.capture(c,scope,history) } }
+        if(previousMenu!=null && previousMenu!=digest) OfflineGrant.invalidated?.invoke(null)
         val lines=records.optJSONArray("WhatsApp")?:JSONArray()
+        ChatAccess.replace(c,scope,lines)
         for(i in 0 until lines.length())ChatSync.start(c,scope,lines.getJSONObject(i).optString("connection"))
         ReplyPump.kick(c)
         last[session]=android.os.SystemClock.elapsedRealtime()
@@ -370,7 +384,7 @@ internal object SavedWebsite {
         val currentKey=saved(c,scope,u)
         val before=rendered[currentKey]
         if(force||changed)last.remove(currentKey)
-        runCatching { snapshot(c,u,scope,agent) }
+        if (!ModuleRuntime.enabled(c) || ModuleRuntime.module(u)==null) runCatching { snapshot(c,u,scope,agent) }
         if(before!=null && before!=rendered[currentKey])changed=true
         // Never invalidate a working copy until the replacement assets are present.
         val build=deployments[currentKey]
@@ -381,7 +395,8 @@ internal object SavedWebsite {
             for(path in paths.keys)if(path!=key(u) && OfflineRoutes.isPrimary(path))
                 warm(c,Uri.parse(origin+path),scope,agent,true)
         }
-        OfflineLibrary.start(c,scope,LocalWork.digest(menu.toString()),paths.keys.toSet(),agent,force||changed)
+        val hosted=if(ModuleRuntime.enabled(c)) paths.keys.filter { ModuleRuntime.module(Uri.parse(origin+it))==null }.toSet() else paths.keys.toSet()
+        OfflineLibrary.start(c,scope,LocalWork.digest(menu.toString()),hosted,agent,force||changed)
         if(!activeJob()||!active(c,scope))return false
         return changed
     }
@@ -412,16 +427,17 @@ internal object SavedWebsite {
             .put("message","This conversation has not finished saving on this phone. Connect once to download it.")
             .toString().byteInputStream())
 
-    private fun inbox(c:Context,scope:String,u:Uri,preview:Boolean=false):WebResourceResponse?{
+    private fun inbox(c:Context,scope:String,u:Uri,preview:Boolean=false,before:String?=null):WebResourceResponse?{
         val line=u.getQueryParameter("connectionId")?:return null
+        if (!ChatAccess.allowed(c,scope,line)) return unavailable()
         val section=u.getQueryParameter("section")
         if(!line.matches(Regex("[0-9a-fA-F-]{36}")) || section !in listOf("thread","inbox","contacts"))return null
         val to=if(section=="thread")u.getQueryParameter("waId")?:return null else ""
         if(to.isNotEmpty() && !to.matches(Regex("[1-9][0-9]{7,14}")))return null
-        val index=ChatHistory.read(c,scope,line,"").optJSONArray("rows")?:return unavailable()
         val out=JSONObject().put("offline",true)
         val rows=JSONArray()
         if(to.isEmpty()){
+            val index=ChatHistory.read(c,scope,line,"").optJSONArray("rows")?:return unavailable()
             val query=u.getQueryParameter("search").orEmpty()
             var unread=0
             for(i in 0 until index.length()){
@@ -433,11 +449,16 @@ internal object SavedWebsite {
             }
             out.put("total",rows.length()).put("unread",unread)
         }else{
-            val contact=(0 until index.length()).map{index.getJSONObject(it)}.find{it.optString("wa_id")==to}?:return unavailable()
-            out.put("contact",contact)
-            val history=ChatHistory.read(c,scope,line,to).optJSONArray("rows")?:return unavailable()
-            val first = if (preview) (history.length()-40).coerceAtLeast(0) else 0
-            for(i in first until history.length()){
+            val window=if(preview || ModuleRuntime.enabled(c)) {
+                ChatHistory.window(c,scope,line,to,before)
+            } else {
+                val index=ChatHistory.read(c,scope,line,"").optJSONArray("rows")?:return unavailable()
+                val contact=(0 until index.length()).map{index.getJSONObject(it)}.find{it.optString("wa_id")==to}?:return unavailable()
+                ChatHistory.read(c,scope,line,to).put("contact",contact)
+            }
+            out.put("contact",window.getJSONObject("contact")).put("before",window.opt("before"))
+            val history=window.optJSONArray("rows")?:return unavailable()
+            for(i in 0 until history.length()){
                 val item=JSONObject(history.getJSONObject(i).toString()).put("provider_id","").put("error_code","")
                 item.put("body",item.optString("webBody",item.optString("body")))
                 // Let the website render its existing document card. This identifier
@@ -451,16 +472,19 @@ internal object SavedWebsite {
                 }
                 rows.put(item)
             }
-            val queue=LocalWork.queueIO.submit(java.util.concurrent.Callable{LocalWork.queue(c)}).get()
-            val pending=PhoneOutbox.rows(queue,scope,line,to,ReplyPump.inFlight)
-            for(i in 0 until pending.length())rows.put(pending.getJSONObject(i))
+            if(before==null){
+                val queue=LocalWork.queueIO.submit(java.util.concurrent.Callable{LocalWork.queue(c)}).get()
+                val pending=PhoneOutbox.rows(queue,scope,line,to,ReplyPump.inFlight)
+                for(i in 0 until pending.length())rows.put(pending.getJSONObject(i))
+            }
         }
+        if(!ChatAccess.allowed(c,scope,line))return unavailable()
         return WebResourceResponse("application/json","UTF-8",200,"OK",mapOf("Cache-Control" to "private, no-store"),out.put("rows",rows).toString().byteInputStream())
     }
 
     // The WebView and the offline store encode user and company in opposite order.
     // Never use a page-supplied workspace as the authority for a disk lookup.
-    fun threadPreview(c:Context, owner:String, key:String, phone:String):JSONObject? = runCatching {
+    fun threadPreview(c:Context, owner:String, key:String, phone:String, before:String?=null):JSONObject? = runCatching {
         if (!active(c,owner) || !phone.matches(Regex("[1-9][0-9]{7,14}"))) return null
         val line = key.takeLast(36)
         val expected = JSONArray().put(owner.substringAfter(':')).put(owner.substringBefore(':')).toString() + line
@@ -468,7 +492,8 @@ internal object SavedWebsite {
         val url = Uri.parse(c.getString(R.string.business_os_origin)+"/api/whatsapp/inbox")
             .buildUpon().appendQueryParameter("connectionId",line)
             .appendQueryParameter("section","thread").appendQueryParameter("waId",phone).build()
-        val response = inbox(c,owner,url,true) ?: return null
+        if(before!=null && !NativeCallUiPolicy.validConnection(before)) return null
+        val response = inbox(c,owner,url,true,before) ?: return null
         val data = response.data.bufferedReader().use { it.readText() }
         if (response.statusCode != 200 || data.length > 250000 || !active(c,owner)) return null
         JSONObject(data)
@@ -484,7 +509,7 @@ internal object SavedWebsite {
     private fun pageResponse(c:Context,scope:String,u:Uri):WebResourceResponse? {
         if(!page(c,u))return null
         val target=Uri.parse(c.getString(R.string.business_os_origin)+OfflineRoutes.resolve(key(u)))
-        if(!page(c,target))return null
+        if(!page(c,target) || (ModuleRuntime.enabled(c) && ModuleRuntime.module(target)!=null))return null
         val shell=OfflineRoutes.editorShell(target.path.orEmpty(),
             target.queryParameterNames.associateWith {target.getQueryParameter(it).orEmpty()})
         if(shell!=null){

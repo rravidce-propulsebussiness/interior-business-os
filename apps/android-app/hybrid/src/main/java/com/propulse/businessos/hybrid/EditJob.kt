@@ -31,6 +31,7 @@ internal object Edits {
     @Synchronized fun change(c:Context,scope:String,edit:JSONObject,remove:Boolean=false){
         val all=read(c)
         val id=scope+":"+key(edit)
+        require(!OperationAdminSources.legacyEdit(edit.optString("kind")) && !OperationAdminSources.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty()) && !OperationSnagCommands.legacyEdit(edit.optString("kind")) && !OperationSnagCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty()) && !OperationStockCommands.legacyEdit(edit.optString("kind")) && !OperationStockCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty()) && !OperationInspectionCommands.legacyEdit(edit.optString("kind")) && !OperationInspectionCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty()) && !OperationStructureCommands.legacyEdit(edit.optString("kind")) && !OperationStructureCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty()) && !OperationPlanCommands.legacyEdit(edit.optString("kind")) && !OperationPlanCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty()) && !OperationHandoverCommands.legacyEdit(edit.optString("kind")) && !OperationHandoverCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty())) {"The original command remains held and read-only. It cannot be replaced or discarded."}
         if(remove)all.remove(id) else {
             require(all.length()<250 || all.has(id))
             val body=JSONObject(edit.toString()).put("scope",scope)
@@ -46,7 +47,7 @@ internal object Edits {
     @Synchronized private fun finish(c:Context,id:String,token:String,error:String?) {
         val all=read(c)
         val item=all.optJSONObject(id) ?: return
-        if(item.optString("token")!=token)return
+        if(item.optString("token")!=token || OperationAdminSources.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()) || OperationSnagCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()) || OperationStockCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()) || OperationInspectionCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()) || OperationStructureCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()) || OperationPlanCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()) || OperationHandoverCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()))return
         if(error==null)all.remove(id) else item.put("error",error)
         LocalWork.save(c,FILE,all)
     }
@@ -72,6 +73,13 @@ internal object Edits {
                 // A create/log action has no server idempotency key. Persist the
                 // review state BEFORE delivery, even across process death.
                 val kind=body.getString("kind")
+                // This store has no menu or retained-source proof. Keep its exact
+                // token and payload; neither a current worker nor late reply adopts it.
+                if(OperationAdminSources.legacyEdit(kind) || OperationSnagCommands.legacyEdit(kind) || OperationStockCommands.legacyEdit(kind) || OperationInspectionCommands.legacyEdit(kind) || OperationStructureCommands.legacyEdit(kind) || OperationPlanCommands.legacyEdit(kind) || OperationHandoverCommands.legacyEdit(kind))continue
+                if(ModuleRuntime.enabled(c) && kind=="organization_quotation_settings") {
+                    finish(c,id,token,"Earlier settings edit held · review its original values in the retained settings controls")
+                    changed=true;continue
+                }
                 val once=kind.startsWith("cmd_") && kind!="cmd_stock"
                 val uncertain="Delivery unconfirmed · check the website before resubmitting"
                 if(!SavedWebsite.connected(c))return true
@@ -93,6 +101,18 @@ internal object Edits {
                     }
                 }catch(_:Exception){
                     if(once)uncertain else { retry=true;continue }
+                }
+                if(problem==null && kind in setOf("cmd_quote","cmd_clone_quote")) {
+                    val menu=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).getString("menu",null)
+                    if(!menu.isNullOrBlank())ModuleRuntime.quotationChanged(c,scope,menu,body.getString("id"))
+                }
+                if(problem==null && kind=="projects") {
+                    val menu=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).getString("menu",null)
+                    if(!menu.isNullOrBlank())ModuleRuntime.projectScheduleChanged(c,scope,menu,body.getString("id"))
+                }
+                if(problem==null && kind in setOf("leads",LeadCategoryCommand.KIND)) {
+                    val menu=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).getString("menu",null)
+                    if(!menu.isNullOrBlank())ModuleRuntime.leadChanged(c,scope,menu,body.getString("id"))
                 }
                 finish(c,id,token,problem)
                 changed=true

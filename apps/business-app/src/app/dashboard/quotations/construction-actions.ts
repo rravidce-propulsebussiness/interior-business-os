@@ -18,6 +18,11 @@ import {
 } from '../pricing/construction/floor-rate-rules';
 import { snapshotConstructionPackagePdf } from '../pricing/construction/package-pdf-snapshot';
 import { encodeCustomBrandQuote } from '@business-os/core/custom-brand-quote';
+import {
+  quotationSaveFailure,
+  quotationSaveReceipt,
+  type QuotationSaveResult,
+} from './quotation-save-result';
 
 const selectionSchema = z
   .object({
@@ -48,7 +53,7 @@ const editable = async (revisionId: string, needWrite: boolean) => {
   });
   const { data: revision, error } = await s.client
     .from('quotation_revisions')
-    .select('currency,status,version')
+    .select('currency,status,version,project_id')
     .eq('organization_id', s.org)
     .eq('id', revisionId)
     .maybeSingle();
@@ -148,14 +153,35 @@ export async function saveCustomBrandQuote(
   revisionId: string,
   version: number,
   input: unknown,
-): Promise<{ message: string; id?: string; version?: number; total?: string }> {
+): Promise<QuotationSaveResult> {
   try {
     const rid = idSchema.parse(revisionId);
     const values = selectionSchema.parse(input);
-    if (!Number.isInteger(version) || version < 1)
+    if (
+      !Number.isSafeInteger(version) ||
+      version < 1 ||
+      version >= Number.MAX_SAFE_INTEGER
+    )
       throw new DomainError('VALIDATION_FAILED');
     const { s, revision } = await editable(rid, true);
     if (revision.version !== version) throw new DomainError('CONFLICT');
+    const [{ data: project, error: projectError }, industries] =
+      await Promise.all([
+        s.client
+          .from('projects')
+          .select('industry_id')
+          .eq('organization_id', s.org)
+          .eq('id', revision.project_id)
+          .maybeSingle(),
+        s.repository.industries(),
+      ]);
+    if (
+      projectError ||
+      !project ||
+      industries.find((industry) => industry.id === project.industry_id)
+        ?.key !== 'construction'
+    )
+      throw new DomainError('FORBIDDEN');
     const price = await createConstructionRatesRepository(s.client).preview(
       s.org,
       values.ids,
@@ -163,7 +189,13 @@ export async function saveCustomBrandQuote(
     );
     if (
       Number(price.ratePerSqft) <= 0 ||
-      price.options.length !== values.ids.length
+      price.options.length !== values.ids.length ||
+      new Set(price.options.map((option) => option.id)).size !==
+        values.ids.length ||
+      price.options.some(
+        (option) =>
+          !values.ids.includes(option.id) || option.status !== 'active',
+      )
     )
       throw new DomainError('VALIDATION_FAILED');
     const description = encodeCustomBrandQuote({
@@ -207,22 +239,17 @@ export async function saveCustomBrandQuote(
       discount: { kind: 'none', value: '0' },
       estimated_cost_rate: null,
     });
-    const { data: updated } = await s.client
-      .from('quotation_revisions')
-      .select('version')
-      .eq('organization_id', s.org)
-      .eq('id', rid)
-      .maybeSingle();
+    const receipt = quotationSaveReceipt(rid, version, id);
     revalidatePath('/dashboard/quotations', 'layout');
     return {
-      id,
+      ok: true,
+      ...receipt,
       total: price.total,
-      ...(updated?.version ? { version: updated.version } : {}),
       message:
         'Custom package quotation saved with customer-selected brands and locked price snapshot.',
     };
   } catch (error) {
-    return { message: safeFailure(error).message };
+    return quotationSaveFailure(error);
   }
 }
 

@@ -26,7 +26,7 @@ const stage = (
 
 it('routes All Projects selections into the single milestones-first project workspace', () => {
   const projectEntry = read('./[id]/page.tsx');
-  const screen = read('./project-v2-view.tsx');
+  const screen = read('./project-workspace-view.tsx');
   const navigation = read('../owner-workspace-navigation.ts');
   const agreementAction = read('./[id]/site/agreement-actions.ts');
   expect(projectEntry).toContain('view="timeline"');
