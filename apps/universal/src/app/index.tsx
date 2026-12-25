@@ -3,7 +3,12 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useWorkspace } from '../data/WorkspaceProvider';
 import type { ScopedWorkspaceStore } from '../data/workspace-types';
-import { Card, Notice, Screen, ui } from '../ui/components';
+import {
+  createDashboardCountCache,
+  readDashboardCounts,
+} from '../data/dashboard-counts';
+import type { DashboardCounts } from '../data/dashboard-counts';
+import { Button, Card, Notice, Screen, ui } from '../ui/components';
 import { colors } from '../ui/tokens';
 import { canOpenWorkspaceRoute } from '../ui/workspace-navigation';
 
@@ -33,47 +38,59 @@ const shortcuts = [
     mark: '04',
   },
 ];
-const emptyStats = { leads: 0, projects: 0, customers: 0, drafts: 0 };
+const countCache = createDashboardCountCache();
+
 export default function Dashboard() {
-  const { store, generation, online, isCurrentScope } = useWorkspace();
+  const { store, generation, online, switching, isCurrentScope } =
+    useWorkspace();
   const staging = store?.mode === 'verified';
+  const [retry, setRetry] = useState(0);
   const [loaded, setStats] = useState<{
     owner: ScopedWorkspaceStore;
-    counts: typeof emptyStats;
+    generation: number;
+    counts: DashboardCounts | null;
+    error: boolean;
   } | null>(null);
-  const stats = store && loaded?.owner === store ? loaded.counts : emptyStats;
+  const matching =
+    store &&
+    !switching &&
+    isCurrentScope(store) &&
+    loaded?.owner === store &&
+    loaded.generation === generation
+      ? loaded
+      : null;
+  const stats =
+    store && !switching && isCurrentScope(store)
+      ? ((staging
+          ? null
+          : countCache.peek(store, generation, () => isCurrentScope(store))) ??
+        matching?.counts ??
+        null)
+      : null;
   useEffect(() => {
     let active = true;
-    if (!store) return;
-    void Promise.all(
-      ['leads', 'projects', 'customers'].map((module) =>
-        Promise.all([
-          store.can('record:read', module)
-            ? store.list(module, { limit: 500 })
-            : Promise.resolve([]),
-          store.can('draft:read', module)
-            ? store.listDrafts(module, { limit: 500 })
-            : Promise.resolve([]),
-        ]),
-      ),
-    )
-      .then((rows) => {
-        if (active && isCurrentScope(store))
-          setStats({
-            owner: store,
-            counts: {
-              leads: rows[0]![0].length,
-              projects: rows[1]![0].length,
-              customers: rows[2]![0].length,
-              drafts: rows.reduce((sum, pair) => sum + pair[1].length, 0),
-            },
-          });
-      })
-      .catch(() => {});
+    if (!store || switching || !isCurrentScope(store)) return;
+    const current = () => isCurrentScope(store);
+    // Only fixture counts are reused across screen lifetimes. Verified edit
+    // admissions may change permissions within an otherwise active workspace.
+    const request =
+      store.mode === 'fixture'
+        ? countCache.load(store, generation, current)
+        : readDashboardCounts(store, () => active && current());
+    void request.then(
+      (counts) => {
+        if (active && current())
+          setStats({ owner: store, generation, counts, error: false });
+      },
+      () => {
+        if (active && current())
+          setStats({ owner: store, generation, counts: null, error: true });
+      },
+    );
     return () => {
       active = false;
     };
-  }, [store, generation, isCurrentScope]);
+  }, [store, generation, switching, isCurrentScope, retry]);
   return (
     <Screen
       title="Your business, in focus"
@@ -83,22 +100,22 @@ export default function Dashboard() {
         {[
           {
             label: 'Leads on this device',
-            value: stats.leads >= 500 ? '500+' : stats.leads,
+            value: stats?.leads,
             available: store?.can('record:read', 'leads'),
           },
           {
             label: 'Local projects',
-            value: stats.projects,
+            value: stats?.projects,
             available: store?.can('record:read', 'projects'),
           },
           {
             label: 'Customers',
-            value: stats.customers,
+            value: stats?.customers,
             available: store?.can('record:read', 'customers'),
           },
           {
             label: 'Directory drafts',
-            value: stats.drafts,
+            value: stats?.drafts,
             available: ['leads', 'projects', 'customers'].some((module) =>
               store?.can('draft:read', module),
             ),
@@ -108,13 +125,23 @@ export default function Dashboard() {
           .map(({ label, value }) => (
             <View key={label} style={s.stat}>
               <Text style={s.statLabel}>{label}</Text>
-              <Text style={s.statValue}>{value}</Text>
+              <Text style={s.statValue}>{value ?? '—'}</Text>
               <Text style={ui.muted}>
                 {staging ? 'Authorized staging records' : 'Test workspace'}
               </Text>
             </View>
           ))}
       </View>
+      {matching?.error && !stats ? (
+        <View style={ui.row}>
+          <Notice error>Local counts could not be read.</Notice>
+          <Button
+            title="Retry counts"
+            secondary
+            onPress={() => setRetry((value) => value + 1)}
+          />
+        </View>
+      ) : null}
       <Card title="Start with what matters">
         <View style={s.grid}>
           {shortcuts
@@ -150,7 +177,7 @@ export default function Dashboard() {
       </Card>
       <Notice>
         {staging
-          ? 'Staging access is read only. Production release acceptance is still in progress.'
+          ? 'Staging access is limited to authorized lead operations. Production release acceptance is still in progress.'
           : 'This development workspace contains synthetic records. Authentication, live synchronization and production release remain gated by acceptance testing.'}
       </Notice>
     </Screen>
