@@ -86,6 +86,27 @@ compile jobs must complete on the integrated commit before a compiled artifact
 is claimed. SQLCipher, key loss, wrong-key handling, native Google auth, calling,
 notifications and background execution still need device acceptance.
 
+## Current native-tooling fixes
+
+The isolated jobs at facc66541e898b27bd67afb14644a688a288c9f7
+(CI run 51786993777) passed the data/rules and universal-export/browser
+jobs. Android failed while resolving the published Foojay toolchain plugin
+1.0.0; iOS failed resolving Expo from the root while evaluating the Podfile.
+The build now runs CocoaPods in the generated iOS directory, checks the
+official Gradle plugin marker and implementation metadata, and retries the
+specific Android plugin resolution failure once with refreshed dependencies.
+The native build results are still required; neither change is a claim of
+successful compilation. No SDK or dependency version is changed.
+
+## Offline emulator acceptance
+
+After a successful Android preview compile, an isolated emulator verifies
+the artifact identity, source commit and digest, disables the device radios
+before first launch, creates a synthetic lead draft, force-stops the app,
+and reopens the saved draft while offline. The harness guard tests passed
+locally. Actual Android emulator evidence, all-module offline parity,
+physical-device behavior and live synchronization remain required.
+
 ## Initial production binary upgrade requirements
 
 1. Complete all reachable modules and action/permission parity, retaining the

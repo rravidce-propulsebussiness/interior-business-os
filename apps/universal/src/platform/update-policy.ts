@@ -99,6 +99,7 @@ export function createUpdateCoordinator(
   let lastCheck: number | null = null;
   let staged: AvailableUpdate | null = null;
   let stopped = false;
+  let reloadRequested = false;
   let checking: Promise<UpdateStatus> | null = null;
   let activating: Promise<UpdateStatus> | null = null;
   function report(value: UpdateStatus): UpdateStatus {
@@ -125,11 +126,15 @@ export function createUpdateCoordinator(
   }
   function compatible(update: AvailableUpdate): boolean {
     return (
+      typeof update.id === 'string' &&
+      update.id.trim().length > 0 &&
+      (update.rollback ? update.id === 'embedded' : update.id !== 'embedded') &&
       Boolean(update.runtimeVersion) &&
       update.runtimeVersion === adapter.runtime().runtimeVersion
     );
   }
   async function checkAndStage(force: boolean): Promise<UpdateStatus> {
+    if (reloadRequested) return status;
     const blocked = gate();
     if (blocked) return blocked;
     if (staged)
@@ -150,7 +155,8 @@ export function createUpdateCoordinator(
       if (!compatible(available))
         return report({
           state: 'failed',
-          reason: 'Available update targets a different native runtime',
+          reason:
+            'Available update lacks a valid identity or compatible native runtime',
         });
       report({ state: 'downloading' });
       // Expo verifies the signed manifest/assets in the configured native updates module.
@@ -158,11 +164,14 @@ export function createUpdateCoordinator(
       if (stopped) return report({ state: 'stopped' });
       if (
         (!downloaded.available && !downloaded.rollback) ||
-        !compatible(downloaded)
+        !compatible(downloaded) ||
+        downloaded.id !== available.id ||
+        downloaded.rollback !== available.rollback
       ) {
         return report({
           state: 'failed',
-          reason: 'Downloaded update is not compatible with this binary',
+          reason:
+            'Downloaded update does not match the checked identity and runtime',
         });
       }
       staged = downloaded;
@@ -182,6 +191,7 @@ export function createUpdateCoordinator(
     }
   }
   async function activate(): Promise<UpdateStatus> {
+    if (reloadRequested) return status;
     const blocked = gate();
     if (blocked) return blocked;
     if (!staged) return status;
@@ -200,9 +210,18 @@ export function createUpdateCoordinator(
           reason: 'Runtime changed before activation',
         });
       report({ state: 'activating', updateId: staged.id ?? undefined });
+      const beforeReload = gate();
+      if (beforeReload) return beforeReload;
+      if (!compatible(staged))
+        return report({
+          state: 'failed',
+          reason: 'Runtime changed before reload',
+        });
+      reloadRequested = true;
       await adapter.reload();
       return status;
     } catch {
+      reloadRequested = false;
       return stopped
         ? report({ state: 'stopped' })
         : report({

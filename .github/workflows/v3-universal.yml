@@ -190,11 +190,41 @@ jobs:
           pnpm --filter @business-os/universal exec expo config --type public --json > .tools/v3-ci/expo-public-config.json
           node v3/scripts/verify-development-config.mjs .tools/v3-ci/expo-public-config.json
           pnpm --filter @business-os/universal exec expo prebuild --platform android --no-install --clean
+      - name: Verify the official Gradle toolchain plugin endpoint
+        run: |
+          set -euo pipefail
+          mkdir -p .tools/v3-ci
+          # Keep the locked React Native toolchain plugin. Never use an unreviewed mirror.
+          base=https://plugins.gradle.org/m2
+          id=org/gradle/toolchains/foojay-resolver-convention
+          marker=org.gradle.toolchains.foojay-resolver-convention.gradle.plugin
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors --connect-timeout 15 --max-time 90 --proto '=https' --proto-redir '=https' "$base/$id/$marker/1.0.0/$marker-1.0.0.pom" -o .tools/v3-ci/foojay-marker.pom
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root = ET.parse(Path('.tools/v3-ci/foojay-marker.pom')).getroot()
+          ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
+          assert root.findtext('m:groupId', namespaces=ns) == 'org.gradle.toolchains.foojay-resolver-convention'
+          assert root.findtext('m:artifactId', namespaces=ns) == 'org.gradle.toolchains.foojay-resolver-convention.gradle.plugin'
+          assert root.findtext('m:version', namespaces=ns) == '1.0.0'
+          deps = root.findall('m:dependencies/m:dependency', ns)
+          assert any(d.findtext('m:groupId', namespaces=ns) == 'org.gradle.toolchains' and d.findtext('m:artifactId', namespaces=ns) == 'foojay-resolver' and d.findtext('m:version', namespaces=ns) == '1.0.0' for d in deps)
+          PY
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors --connect-timeout 15 --max-time 90 --proto '=https' --proto-redir '=https' "$base/org/gradle/toolchains/foojay-resolver/1.0.0/foojay-resolver-1.0.0.pom" -o .tools/v3-ci/foojay-resolver.pom
       - name: Compile a standalone test-signed preview with its embedded bundle
         working-directory: apps/universal/android
         run: |
           set -euo pipefail
-          ./gradlew :app:assembleRelease --no-daemon --stacktrace -PreactNativeArchitectures=arm64-v8a,x86_64 | tee "$RUNNER_TEMP/v3-android-build.log"
+          log="$RUNNER_TEMP/v3-android-build.log"
+          if ! ./gradlew :app:assembleRelease --no-daemon --stacktrace -PreactNativeArchitectures=arm64-v8a,x86_64 2>&1 | tee "$log"; then
+            if ! grep -Fq "org.gradle.toolchains.foojay-resolver-convention" "$log" || ! grep -Fq "could not resolve plugin artifact" "$log"; then
+              exit 1
+            fi
+            # Retry exactly once for the observed plugin-resolution failure.
+            # Preserve the initial error; do not change dependencies or ignore errors.
+            cp "$log" "$RUNNER_TEMP/v3-android-first-attempt.log"
+            ./gradlew :app:assembleRelease --no-daemon --stacktrace --info --refresh-dependencies -PreactNativeArchitectures=arm64-v8a,x86_64 2>&1 | tee "$log"
+          fi
       - name: Verify test signer, package, architectures and embedded JavaScript
         run: python3 v3/scripts/verify-android-preview.py
       - name: Preserve isolated preview and compile evidence
@@ -206,7 +236,10 @@ jobs:
             apps/universal/dist/preview
             .tools/v3-ci/android-sdk-requirements.json
             .tools/v3-ci/android-sdk-integrity.json
+            .tools/v3-ci/foojay-marker.pom
+            .tools/v3-ci/foojay-resolver.pom
             ${{ runner.temp }}/v3-android-build.log
+            ${{ runner.temp }}/v3-android-first-attempt.log
           if-no-files-found: warn
           retention-days: 7
   ios-simulator-compile:
@@ -239,7 +272,10 @@ jobs:
           pnpm --filter @business-os/universal exec expo config --type public --json > .tools/v3-ci/expo-public-config.json
           node v3/scripts/verify-development-config.mjs .tools/v3-ci/expo-public-config.json
           pnpm --filter @business-os/universal exec expo prebuild --platform ios --no-install --clean
-          pod install --project-directory=apps/universal/ios
+          cd apps/universal/ios
+          node --print "require.resolve('expo/package.json')"
+          node --print "require.resolve('react-native/package.json')"
+          pod install
       - name: Compile simulator application without Apple signing
         run: |
           set -euo pipefail
@@ -270,4 +306,46 @@ jobs:
             apps/universal/ios/Podfile.lock
             ${{ runner.temp }}/v3-ios-build.log
           if-no-files-found: warn
+          retention-days: 7
+  android-emulator-offline:
+    name: Verify offline launch and draft recovery on Android emulator
+    needs: android-development-compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise offline acceptance harness guards
+        run: python3 -m unittest discover -s v3/scripts -p test_android_offline_smoke.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: v3-android-development-preview-${{ github.sha }}
+          path: .tools/v3-device/artifact
+      - name: Enable access to KVM for the ephemeral runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_SERIAL: emulator-5554
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 3072M
+          disable-animations: true
+          script: |
+            set -eu
+            evidence=$(find .tools/v3-device/artifact -name android-integrity.json -type f -print)
+            test -n "$evidence"
+            test "$(printf '%s\n' "$evidence" | wc -l)" -eq 1
+            python3 v3/scripts/android-offline-smoke.py --artifact "$(dirname "$evidence")" --source "$GITHUB_SHA" --output .tools/v3-device/evidence
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v3-android-offline-smoke-${{ github.sha }}
+          path: .tools/v3-device/evidence
+          if-no-files-found: error
           retention-days: 7

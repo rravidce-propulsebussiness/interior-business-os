@@ -3,6 +3,7 @@ import * as Network from 'expo-network';
 import * as Updates from 'expo-updates';
 import { AppState } from 'react-native';
 import { createUpdateCoordinator } from './update-policy.ts';
+import { startUpdatePolling } from './update-scheduler.ts';
 import type {
   AvailableUpdate,
   UpdateCoordinator,
@@ -15,7 +16,8 @@ export function getExpoUpdateRuntime(): UpdateRuntime {
   // Expo strips the certificate path and signing metadata from its public config. This marker is
   // generated from the actual CNG certificate by release-config.mjs, never inferred from env alone.
   const signing = Constants.expoConfig?.extra?.nativeUpdateSigning as
-    { certificateSha256?: unknown; keyId?: unknown } | undefined;
+    | { certificateSha256?: unknown; keyId?: unknown }
+    | undefined;
   const signingConfigured =
     typeof signing?.certificateSha256 === 'string' &&
     /^[a-f0-9]{64}$/.test(signing.certificateSha256);
@@ -78,30 +80,23 @@ export function createExpoUpdateCoordinator(
 export function startAutomaticUpdateChecks(
   coordinator: UpdateCoordinator,
 ): () => void {
-  let disposed = false;
-  const check = async () => {
-    try {
+  return startUpdatePolling(coordinator, {
+    isForeground: () => AppState.currentState === 'active',
+    async isConnected() {
       const network = await Network.getNetworkStateAsync();
-      if (
-        disposed ||
-        AppState.currentState !== 'active' ||
-        !network.isConnected ||
-        network.isInternetReachable === false
-      )
-        return;
-      await coordinator.checkAndStage();
-      if (!disposed) await coordinator.activateWhenSafe();
-    } catch {
-      /* Offline/OS failures do not interrupt normal business work. */
-    }
-  };
-  const subscription = AppState.addEventListener('change', (state) => {
-    if (state === 'active') void check();
+      return (
+        network.isConnected === true && network.isInternetReachable !== false
+      );
+    },
+    subscribeForeground(callback) {
+      const subscription = AppState.addEventListener('change', (state) => {
+        if (state === 'active') callback();
+      });
+      return () => subscription.remove();
+    },
+    schedule(callback, intervalMs) {
+      const timer = setInterval(callback, intervalMs);
+      return () => clearInterval(timer);
+    },
   });
-  void check();
-  return () => {
-    disposed = true;
-    subscription.remove();
-    coordinator.stop();
-  };
 }
