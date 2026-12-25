@@ -33,6 +33,8 @@ private const val RELEASES = "https://github.com/rravidce-propulsebussiness/inte
 private const val ORIGINAL = "com.propulse.businessos"
 private const val ORIGINAL_CERT = "9aa8ab6fdc7356423e18dab3e74e5cdef2bb83d9033a18536797810173745f9d"
 private const val DAY = 86_400_000L
+private const val ORIGINAL_CHECK_INTERVAL = 30 * 60_000L
+private const val ORIGINAL_PROMPT_INTERVAL = DAY / 4
 private const val MAX_APK = 120L * 1024 * 1024
 private const val PACKAGE = "com.propulse.businessos.stable"
 private const val CERT = "78893c1ebaef7438800b9b685bdb7227ab079bab4c93561190afaf282fb88378"
@@ -199,7 +201,7 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
             return
         }
         val now = System.currentTimeMillis()
-        if (!manual && (now - prefs.getLong("lastCheck", 0) in 0L until (if(original) DAY/4 else DAY) ||
+        if (!manual && (now - prefs.getLong("lastCheck", 0) in 0L until (if(original) ORIGINAL_CHECK_INTERVAL else DAY) ||
             now - lastAttempt in 0L until 60_000L)) return
         if (!SavedWebsite.internet(activity)) {
             if (manual) notice("Connect to the internet to check for updates.")
@@ -229,6 +231,13 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
                 if (manual) notice("$title " + installed.versionName + " is up to date.")
                 return@runTask
             }
+            // Check for newly published versions regularly without repeating
+            // the same deferred prompt every time.
+            if (!manual && original && prefs.getLong("lastPromptCode", 0) == release.code &&
+                now - prefs.getLong("lastPromptAt", 0) in 0L until ORIGINAL_PROMPT_INTERVAL) {
+                prefs.edit().putLong("lastCheck", now).apply()
+                return@runTask
+            }
             // Pre-download on an unmetered connection. Hand off to Android only
             // after the user can save their work and confirms the restart.
             val cached = if(original && !manual &&
@@ -238,7 +247,9 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
                 prefs.edit().remove("lastCheck").apply()
                 return@runTask
             }
-            prefs.edit().putLong("lastCheck", now).apply()
+            prefs.edit().putLong("lastCheck", now)
+                .putLong("lastPromptCode", release.code)
+                .putLong("lastPromptAt", System.currentTimeMillis()).apply()
             AlertDialog.Builder(activity)
                 .setTitle("Update $title to " + release.version + "?")
                 .setMessage("Save your work first. Android will ask you to confirm the update and restart the app. Your saved data stays on this phone.")

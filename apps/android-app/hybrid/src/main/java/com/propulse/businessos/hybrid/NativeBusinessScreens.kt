@@ -938,7 +938,7 @@ private fun ModuleFeed(
         if (page?.editable == true) item {
             Box(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                    .background(if (saving) mutedText.copy(alpha = 0.4f) else navActiveGradient)
+                    .then(if (saving) Modifier.background(mutedText.copy(alpha = 0.4f)) else Modifier.background(navActiveGradient))
                     .clickable(enabled = !saving, onClick = onEdit)
                     .padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center,
