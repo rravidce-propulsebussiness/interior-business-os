@@ -16,8 +16,7 @@ export function getExpoUpdateRuntime(): UpdateRuntime {
   // Expo strips the certificate path and signing metadata from its public config. This marker is
   // generated from the actual CNG certificate by release-config.mjs, never inferred from env alone.
   const signing = Constants.expoConfig?.extra?.nativeUpdateSigning as
-    | { certificateSha256?: unknown; keyId?: unknown }
-    | undefined;
+    { certificateSha256?: unknown; keyId?: unknown } | undefined;
   const signingConfigured =
     typeof signing?.certificateSha256 === 'string' &&
     /^[a-f0-9]{64}$/.test(signing.certificateSha256);

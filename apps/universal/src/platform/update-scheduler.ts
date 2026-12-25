@@ -29,11 +29,9 @@ export function startUpdatePolling(
       return;
     pending = true;
     try {
-      if (!(await env.isConnected()) || disposed || !env.isForeground())
-        return;
+      if (!(await env.isConnected()) || disposed || !env.isForeground()) return;
       await coordinator.checkAndStage();
-      if (!disposed && env.isForeground())
-        await coordinator.activateWhenSafe();
+      if (!disposed && env.isForeground()) await coordinator.activateWhenSafe();
     } catch {
       // Polling is opportunistic; a network or OS failure must not interrupt work.
     } finally {

@@ -216,7 +216,7 @@ jobs:
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/v3-android-build.log"
-          if ! ./gradlew :app:assembleRelease --no-daemon --stacktrace -PreactNativeArchitectures=arm64-v8a,x86_64 2>&1 | tee "$log"; then
+          if ! ./gradlew :app:assembleRelease --no-daemon --stacktrace --info -PreactNativeArchitectures=arm64-v8a,x86_64 2>&1 | tee "$log"; then
             if ! grep -Fq "org.gradle.toolchains.foojay-resolver-convention" "$log" || ! grep -Fq "could not resolve plugin artifact" "$log"; then
               exit 1
             fi
@@ -266,16 +266,21 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Confirm the selected Xcode toolchain
         run: xcodebuild -version
-      - name: Generate isolated iOS development project and install pods
+      - name: Generate isolated iOS development project
         run: |
           mkdir -p .tools/v3-ci
           pnpm --filter @business-os/universal exec expo config --type public --json > .tools/v3-ci/expo-public-config.json
           node v3/scripts/verify-development-config.mjs .tools/v3-ci/expo-public-config.json
           pnpm --filter @business-os/universal exec expo prebuild --platform ios --no-install --clean
-          cd apps/universal/ios
+      - name: Install pods from the generated application's directory
+        # Podfile node subprocesses resolve Expo and React Native from cwd.
+        # --project-directory alone leaves that cwd at the monorepo root.
+        working-directory: apps/universal/ios
+        run: |
+          set -euo pipefail
           node --print "require.resolve('expo/package.json')"
           node --print "require.resolve('react-native/package.json')"
-          pod install
+          pod install 2>&1 | tee "$RUNNER_TEMP/v3-ios-pods.log"
       - name: Compile simulator application without Apple signing
         run: |
           set -euo pipefail
@@ -304,6 +309,7 @@ jobs:
           path: |
             .tools/v3-ci/ios-integrity.json
             apps/universal/ios/Podfile.lock
+            ${{ runner.temp }}/v3-ios-pods.log
             ${{ runner.temp }}/v3-ios-build.log
           if-no-files-found: warn
           retention-days: 7
