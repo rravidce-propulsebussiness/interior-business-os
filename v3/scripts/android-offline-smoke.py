@@ -7,6 +7,7 @@ import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+import android_network_observation as network_observation
 
 PACKAGE = 'in.sghomes.businessos.v3development'
 ORIGINAL = 'com.propulse.businessos'
@@ -23,6 +24,9 @@ PUBLIC_DEVICE_PROPERTIES = (
     'ro.product.cpu.abi', 'ro.product.model', 'ro.product.manufacturer',
 )
 COMMAND_OUTPUT_LIMIT = 4096
+MAX_NETWORK_OBSERVATIONS = 16
+NETWORK_SETTLE_TIMEOUT = 30
+NETWORK_PHASES = frozenset({'before-offline', 'after-offline', 'before-online', 'after-online', 'failure'})
 LAUNCHER_COMPONENTS = (PACKAGE + '/.MainActivity', PACKAGE + '/' + PACKAGE + '.MainActivity')
 RESOLVE_LAUNCHER = (
     'shell', 'cmd', 'package', 'resolve-activity', '--brief',
@@ -108,6 +112,18 @@ def preserve_failure_ui(device, output):
         (output / 'failure-ui.xml').write_text(device.xml())
         return True
     except Exception:
+        return False
+
+
+def preserve_failure_network(device):
+    if device is None or getattr(device, 'synthetic_ui_allowed', False) is not True:
+        return False
+    try:
+        device.observe_default_network('failure')
+        return True
+    except Exception:
+        # The normal observation path records a sanitized failure reason itself.
+        # A diagnostic failure must not overwrite the original acceptance error.
         return False
 
 
@@ -279,7 +295,77 @@ class Emulator:
                 self.synthetic_ui_allowed = True
         finally:
             (output / 'emulator-runtime.json').write_text(json.dumps(evidence, indent=2) + '\n')
+        self.network_evidence_path = output / 'network-observations.json'
+        self.network_evidence = {
+            'version': 1, 'sourceCommit': source, 'emulator': self.serial,
+            'rawNetworkDumpRetained': False, 'observations': [],
+        }
         return evidence
+
+    def record_network_observation(self, phase, attempts, state=None, reason=None):
+        if (getattr(self, 'synthetic_ui_allowed', False) is not True or
+                not hasattr(self, 'network_evidence_path') or phase not in NETWORK_PHASES):
+            raise network_observation.NetworkObservationError('provenance-unavailable')
+        if type(attempts) is not int or not 0 <= attempts <= 128:
+            raise network_observation.NetworkObservationError('unknown-format')
+        records = self.network_evidence['observations']
+        if len(records) >= MAX_NETWORK_OBSERVATIONS:
+            raise network_observation.NetworkObservationError('evidence-limit')
+        record = {'phase': phase, 'attempts': attempts, 'observed': state is not None}
+        if state is not None:
+            record.update(network_observation.public_network_state(state))
+        if reason is not None:
+            record['reason'] = network_observation.NetworkObservationError(reason).reason
+        payload = {**self.network_evidence, 'observations': [*records, record]}
+        serialized = json.dumps(payload, indent=2) + '\n'
+        if len(serialized.encode('utf-8')) > 16384:
+            raise network_observation.NetworkObservationError('evidence-limit')
+        self.network_evidence_path.write_text(serialized)
+        self.network_evidence = payload
+
+    def observe_default_network(self, phase, connected=None):
+        if (getattr(self, 'synthetic_ui_allowed', False) is not True or
+                not hasattr(self, 'network_evidence_path') or phase not in NETWORK_PHASES):
+            raise network_observation.NetworkObservationError('provenance-unavailable')
+        if connected is not None and type(connected) is not bool:
+            raise network_observation.NetworkObservationError('unknown-format')
+        self.require_emulator()
+        deadline = time.monotonic() + NETWORK_SETTLE_TIMEOUT
+        attempts = 0
+        last_state = None
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or attempts >= 128:
+                reason = ('online-unsettled' if connected else 'offline-unsettled') if last_state else 'timeout'
+                self.record_network_observation(phase, attempts, state=last_state, reason=reason)
+                raise network_observation.NetworkObservationError(reason)
+            attempts += 1
+            try:
+                state = network_observation.read_default_network(
+                    self.serial, timeout=min(network_observation.COMMAND_TIMEOUT, remaining),
+                )
+            except network_observation.NetworkObservationError as error:
+                self.record_network_observation(phase, attempts, reason=error.reason)
+                raise
+            last_state = state
+            if time.monotonic() >= deadline:
+                reason = 'online-unsettled' if connected else 'offline-unsettled'
+                self.record_network_observation(phase, attempts, state=state, reason=reason)
+                raise network_observation.NetworkObservationError(reason)
+            settled = (
+                connected is None or
+                (connected is False and state['disconnected']) or
+                (connected is True and state['defaultNetworkPresent'] and
+                 state['defaultInternetCapable'] and state['defaultValidated'])
+            )
+            if settled:
+                self.record_network_observation(phase, attempts, state=state)
+                return state
+            if time.monotonic() >= deadline:
+                reason = 'online-unsettled' if connected else 'offline-unsettled'
+                self.record_network_observation(phase, attempts, state=state, reason=reason)
+                raise network_observation.NetworkObservationError(reason)
+            time.sleep(0.5)
 
     def xml(self):
         self.adb('shell', 'rm', '-f', DUMP)
@@ -374,14 +460,17 @@ class Emulator:
             time.sleep(0.5)
 
     def online(self):
+        self.observe_default_network('before-online')
         self.adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable')
         self.adb('shell', 'svc', 'wifi', 'enable')
         self.adb('shell', 'svc', 'data', 'enable')
         if not self.wait_global_setting('airplane_mode_on', '0'):
             raise RuntimeError('Airplane mode did not deactivate')
+        self.observe_default_network('after-online', connected=True)
         self.wait('Network available', 'Online')
 
     def offline(self):
+        self.observe_default_network('before-offline')
         self.adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable')
         self.adb('shell', 'svc', 'wifi', 'disable')
         self.adb('shell', 'svc', 'data', 'disable')
@@ -389,6 +478,7 @@ class Emulator:
             raise RuntimeError('Airplane mode did not activate')
         if not self.wait_global_setting('wifi_on', '0'):
             raise RuntimeError('Wi-Fi did not turn off')
+        self.observe_default_network('after-offline', connected=False)
 
 
 def verify_quotation(device, create):
@@ -484,6 +574,7 @@ def run(directory, source, output, context=None):
         'boqCalculatedOffline': True, 'boqRecoveredOffline': True,
         'connectionTransitionPresentationMatched': True,
         'connectionTransitionSameProcess': True,
+        'defaultNetworkAbsenceVerified': True,
         'syntheticDataOnly': True, 'physicalDeviceVerified': False,
         'liveSynchronizationVerified': False, 'productionReleaseAccepted': False,
     }, indent=2) + '\n')
@@ -504,5 +595,6 @@ if __name__ == '__main__':
         (args.output / 'failure.json').write_text(json.dumps(failure_evidence(args.source, error), indent=2) + '\n')
         # A failed acceptance run never creates offline-smoke.json.
         # Do not create a new device handle or capture preexisting emulator UI.
+        preserve_failure_network(context.get('device'))
         preserve_failure_ui(context.get('device'), args.output)
         raise

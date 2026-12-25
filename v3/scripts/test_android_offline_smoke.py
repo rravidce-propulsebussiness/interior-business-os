@@ -3,6 +3,7 @@ import importlib.util
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -10,6 +11,26 @@ from unittest.mock import Mock, patch
 spec = importlib.util.spec_from_file_location('smoke', Path(__file__).with_name('android-offline-smoke.py'))
 smoke = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(smoke)
+
+
+def network_row(identity=100, transport='ETHERNET', capabilities='INTERNET&VALIDATED&TRUSTED'):
+    # Source-shaped Android 15 AOSP fixture, not a captured device dump.
+    return (
+        f'  NetworkAgentInfo{{network{{{identity}}}  handle{{991234}}  ni{{connected}} '
+        'lp{InterfaceName: private-iface LinkAddresses: [192.0.2.123/24]}  '
+        f'nc{{[ Transports: {transport} Capabilities: {capabilities} '
+        'SSID: PRIVATE-SSID OwnerUid: 12345 RequestorPkg: private.package]}  '
+        'factorySerialNumber=1}'
+    )
+
+
+def network_dump(default='none', rows=()):
+    return (
+        'NetworkProviders for:\n  private-provider\n\n'
+        f'Active default network: {default}\n\nCurrent network preferences:\n\n'
+        'Current Networks:\n' + '\n'.join(rows) + '\n\n'
+        'Status for known UIDs:\n  UID=12345 private policy\n'
+    )
 
 
 class SyntheticEmulator(smoke.Emulator):
@@ -457,6 +478,7 @@ class Guards(unittest.TestCase):
 
     def test_offline_waits_for_wifi_global_setting_to_settle(self):
         emulator = object.__new__(smoke.Emulator)
+        emulator.observe_default_network = Mock()
         wifi_reads = iter(['1', '1', '0'])
         def fake_adb(*args, check=True):
             if args == ('shell', 'settings', 'get', 'global', 'airplane_mode_on'):
@@ -472,6 +494,254 @@ class Guards(unittest.TestCase):
             if call.args == ('shell', 'settings', 'get', 'global', 'wifi_on')
         ]
         self.assertEqual(len(wifi_calls), 3)
+
+
+class DefaultNetworkGuards(unittest.TestCase):
+    def test_absent_default_and_empty_networks_is_disconnected(self):
+        state = smoke.network_observation.parse_network_dump(network_dump())
+        self.assertTrue(state['disconnected'])
+        self.assertFalse(state['defaultNetworkPresent'])
+        self.assertEqual(state['currentNetworkCount'], 0)
+
+    def test_ethernet_is_detected_without_exporting_private_dump_fields(self):
+        state = smoke.network_observation.parse_network_dump(network_dump('100', [network_row()]))
+        self.assertFalse(state['disconnected'])
+        self.assertEqual(state['defaultTransports'], ['ETHERNET'])
+        self.assertTrue(state['defaultInternetCapable'])
+        self.assertTrue(state['defaultValidated'])
+        serialized = json.dumps(state)
+        for value in ('PRIVATE-SSID', 'private-iface', '192.0.2.123', '12345', '991234', 'private.package', 'private-provider'):
+            self.assertNotIn(value, serialized)
+
+    def test_multiple_transports_are_sanitized_and_default_is_exactly_correlated(self):
+        state = smoke.network_observation.parse_network_dump(network_dump('102', [
+            network_row(100, 'WIFI'), network_row(102, 'WIFI|VPN'),
+        ]))
+        self.assertEqual(state['defaultTransports'], ['VPN', 'WIFI'])
+        self.assertEqual(state['observedTransports'], ['VPN', 'WIFI'])
+        self.assertEqual(state['validatedInternetNetworkCount'], 2)
+
+    def test_nondefault_internet_network_cannot_be_accepted_as_offline(self):
+        state = smoke.network_observation.parse_network_dump(network_dump(rows=[network_row()]))
+        self.assertFalse(state['defaultNetworkPresent'])
+        self.assertFalse(state['disconnected'])
+        self.assertEqual(state['internetCapableNetworkCount'], 1)
+
+    def test_local_only_network_does_not_claim_internet(self):
+        state = smoke.network_observation.parse_network_dump(network_dump(rows=[network_row(100, 'BLUETOOTH', 'LOCAL_NETWORK&TRUSTED')]))
+        self.assertTrue(state['disconnected'])
+        self.assertEqual(state['observedTransports'], ['BLUETOOTH'])
+        self.assertEqual(state['internetCapableNetworkCount'], 0)
+
+    def test_missing_duplicate_and_unknown_default_headers_fail_closed(self):
+        for value in (
+            network_dump().replace('Active default network: none', ''),
+            network_dump() + 'Active default network: none\n',
+            network_dump('unknown'), network_dump('0'), network_dump('2147483648'),
+            network_dump().replace('Status for known UIDs:', 'unrecognized footer'),
+            network_dump().replace('Current Networks:', 'unrecognized network section'),
+        ):
+            with self.subTest(value=value[:100]), self.assertRaises(smoke.network_observation.NetworkObservationError):
+                smoke.network_observation.parse_network_dump(value)
+
+    def test_unknown_rows_duplicate_ids_and_unmatched_default_fail_closed(self):
+        for value in (
+            network_dump('101', [network_row(100)]),
+            network_dump('100', [network_row(), network_row()]),
+            network_dump(rows=['  unknown-network-format private data']),
+            network_dump(rows=[network_row(100, 'BLUETOOTH', 'LOCAL_NETWORK'), '  future-network{}']),
+            network_dump(rows=[network_row(100, 'BLUETOOTH', 'LOCAL_NETWORK'), '    future-network{}']),
+            network_dump('100', [network_row().replace('NetworkAgentInfo{', 'NetworkAgentInfoV2{')]),
+            network_dump('100', ['  ' + network_row()]),
+        ):
+            with self.subTest(value=value[:100]), self.assertRaises(smoke.network_observation.NetworkObservationError):
+                smoke.network_observation.parse_network_dump(value)
+
+    def test_known_nested_aosp_details_do_not_create_or_leak_networks(self):
+        state = smoke.network_observation.parse_network_dump(network_dump('100', [
+            network_row(), '    Nat464Xlat:', '      PRIVATE-CLAT',
+            '    Requests: REQUEST:1 LISTEN:2 BACKGROUND_REQUEST:0 total:3',
+            '      NetworkRequest [PRIVATE-UID-REQUEST]',
+            '    Inactivity Timers:', '      PRIVATE-TIMER',
+        ]))
+        self.assertEqual(state['currentNetworkCount'], 1)
+        self.assertNotIn('PRIVATE', json.dumps(state))
+
+    def test_unknown_duplicate_and_contradictory_capabilities_fail_closed(self):
+        for transport, caps in (
+            ('UNKNOWN', 'INTERNET'), ('ETHERNET|ETHERNET', 'INTERNET'),
+            ('ETHERNET', 'FUTURE_CAPABILITY'), ('ETHERNET', '38'),
+            ('ETHERNET', 'INTERNET&INTERNET'), ('ETHERNET', 'VALIDATED'),
+        ):
+            with self.subTest(transport=transport, caps=caps), self.assertRaises(smoke.network_observation.NetworkObservationError):
+                smoke.network_observation.parse_network_dump(network_dump('100', [network_row(100, transport, caps)]))
+
+    def test_parser_limits_rows_bytes_and_invalid_encoding(self):
+        for value in (
+            network_dump(rows=[network_row(100 + index) for index in range(33)]),
+            network_dump() + 'x' * smoke.network_observation.MAX_DUMP_BYTES,
+            network_dump() + '\x00', network_dump() + '\ud800', None,
+        ):
+            with self.assertRaises(smoke.network_observation.NetworkObservationError):
+                smoke.network_observation.parse_network_dump(value)
+
+    def run_command_fixture(self, script, timeout=2):
+        original = subprocess.Popen
+        processes = []
+        commands = []
+        def fixture(command, **options):
+            commands.append(command)
+            process = original([sys.executable, '-c', script], **options)
+            processes.append(process)
+            return process
+        try:
+            with patch.object(smoke.network_observation.subprocess, 'Popen', side_effect=fixture):
+                return smoke.network_observation.read_default_network('emulator-5554', timeout=timeout)
+        finally:
+            self.assertEqual(commands, [['adb', '-s', 'emulator-5554', 'shell', 'dumpsys', 'connectivity', '--short']])
+            self.assertTrue(all(process.poll() is not None for process in processes))
+
+    def test_fixed_read_command_parses_real_bounded_subprocess_pipes(self):
+        state = self.run_command_fixture('import sys; sys.stdout.write(' + repr(network_dump()) + ')')
+        self.assertTrue(state['disconnected'])
+
+    def test_bounded_reader_kills_oversize_stdout_and_stderr_without_exposing_them(self):
+        for stream, reason in (('stdout', 'output-limit'), ('stderr', 'stderr-limit')):
+            with patch.object(smoke.network_observation, 'MAX_DUMP_BYTES', 128), patch.object(smoke.network_observation, 'MAX_STDERR_BYTES', 128):
+                with self.assertRaises(smoke.network_observation.NetworkObservationError) as caught:
+                    self.run_command_fixture(f'import sys,time; sys.{stream}.write("PRIVATE-CANARY" * 1000); sys.{stream}.flush(); time.sleep(5)')
+            self.assertEqual(caught.exception.reason, reason)
+            self.assertNotIn('PRIVATE-CANARY', str(caught.exception))
+
+    def test_bounded_reader_timeout_exit_failure_and_invalid_utf8_are_not_disconnected(self):
+        for script, timeout, reason in (
+            ('import time; time.sleep(5)', 0.05, 'timeout'),
+            ('import sys; sys.stderr.write("PRIVATE-CANARY"); sys.exit(4)', 2, 'command-failed'),
+            ('import sys; sys.stdout.buffer.write(bytes([255]))', 2, 'invalid-encoding'),
+        ):
+            with self.subTest(reason=reason), self.assertRaises(smoke.network_observation.NetworkObservationError) as caught:
+                self.run_command_fixture(script, timeout)
+            self.assertEqual(caught.exception.reason, reason)
+            self.assertNotIn('PRIVATE-CANARY', str(caught.exception))
+
+    def test_physical_target_and_invalid_deadline_never_start_a_command(self):
+        with patch.object(smoke.network_observation.subprocess, 'Popen') as command:
+            for serial, timeout in (
+                ('real-device', 2), (None, 2), ('emulator-5554', 0), ('emulator-5554', 16),
+                ('emulator-5554', True), ('emulator-5554', float('nan')), ('emulator-5554', None),
+            ):
+                with self.assertRaises(smoke.network_observation.NetworkObservationError):
+                    smoke.network_observation.read_default_network(serial, timeout)
+            command.assert_not_called()
+
+    def test_evidence_boundary_rejects_extra_fields_and_untrusted_public_values(self):
+        emulator = SyntheticEmulator()
+        offline = smoke.network_observation.parse_network_dump(network_dump())
+        variants = (
+            {**offline, 'rawDump': 'PRIVATE-CANARY'},
+            {**offline, 'observedTransports': ['PRIVATE-CANARY']},
+            {**offline, 'currentNetworkCount': True},
+            {**offline, 'defaultNetworkPresent': 'false'},
+            {**offline, 'disconnected': False},
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            emulator.observe_capabilities('a' * 40, Path(temp))
+            for state in variants:
+                with self.assertRaises(smoke.network_observation.NetworkObservationError):
+                    emulator.record_network_observation('failure', 1, state=state)
+            self.assertFalse((Path(temp) / 'network-observations.json').exists())
+
+    def test_initial_deadline_exhaustion_records_one_failure_without_a_command(self):
+        emulator = SyntheticEmulator()
+        with tempfile.TemporaryDirectory() as temp:
+            emulator.observe_capabilities('a' * 40, Path(temp))
+            with patch.object(smoke.network_observation, 'read_default_network') as reader, patch.object(smoke.time, 'monotonic', side_effect=[0, 31]):
+                with self.assertRaises(smoke.network_observation.NetworkObservationError):
+                    emulator.observe_default_network('after-offline', connected=False)
+                reader.assert_not_called()
+            records = json.loads((Path(temp) / 'network-observations.json').read_text())['observations']
+            self.assertEqual(records, [{'phase': 'after-offline', 'attempts': 0, 'observed': False, 'reason': 'timeout'}])
+
+    def test_freshness_provenance_is_required_even_for_read_only_diagnostics(self):
+        emulator = SyntheticEmulator(packages=(smoke.PACKAGE,))
+        with tempfile.TemporaryDirectory() as temp, patch.object(smoke.network_observation, 'read_default_network') as reader:
+            with self.assertRaises(RuntimeError):
+                emulator.observe_capabilities('a' * 40, Path(temp))
+            with self.assertRaises(smoke.network_observation.NetworkObservationError):
+                emulator.observe_default_network('before-offline')
+            self.assertFalse(smoke.preserve_failure_network(emulator))
+            reader.assert_not_called()
+
+    def test_settlement_records_first_and_final_sanitized_states(self):
+        emulator = SyntheticEmulator()
+        online = smoke.network_observation.parse_network_dump(network_dump('100', [network_row()]))
+        offline = smoke.network_observation.parse_network_dump(network_dump())
+        with tempfile.TemporaryDirectory() as temp:
+            emulator.observe_capabilities('a' * 40, Path(temp))
+            with patch.object(smoke.network_observation, 'read_default_network', side_effect=[online, online, offline]), patch.object(smoke.time, 'sleep'):
+                emulator.observe_default_network('before-offline')
+                state = emulator.observe_default_network('after-offline', connected=False)
+            self.assertTrue(state['disconnected'])
+            evidence = json.loads((Path(temp) / 'network-observations.json').read_text())
+            self.assertEqual([r['attempts'] for r in evidence['observations']], [1, 2])
+            self.assertFalse(evidence['rawNetworkDumpRetained'])
+            self.assertTrue(evidence['observations'][0]['defaultNetworkPresent'])
+            self.assertFalse(evidence['observations'][1]['defaultNetworkPresent'])
+            self.assertNotIn('PRIVATE-SSID', json.dumps(evidence))
+
+    def test_present_network_timeout_retains_only_sanitized_failure_state(self):
+        emulator = SyntheticEmulator()
+        online = smoke.network_observation.parse_network_dump(network_dump('100', [network_row()]))
+        with tempfile.TemporaryDirectory() as temp:
+            emulator.observe_capabilities('a' * 40, Path(temp))
+            with patch.object(smoke.network_observation, 'read_default_network', return_value=online), patch.object(smoke.time, 'monotonic', side_effect=[0, 0, 31]):
+                with self.assertRaises(smoke.network_observation.NetworkObservationError) as caught:
+                    emulator.observe_default_network('after-offline', connected=False)
+            self.assertEqual(caught.exception.reason, 'offline-unsettled')
+            record = json.loads((Path(temp) / 'network-observations.json').read_text())['observations'][-1]
+            self.assertTrue(record['defaultNetworkPresent'])
+            self.assertEqual(record['defaultTransports'], ['ETHERNET'])
+            self.assertEqual(record['reason'], 'offline-unsettled')
+
+    def test_late_success_does_not_override_the_observation_deadline(self):
+        emulator = SyntheticEmulator()
+        offline = smoke.network_observation.parse_network_dump(network_dump())
+        with tempfile.TemporaryDirectory() as temp:
+            emulator.observe_capabilities('a' * 40, Path(temp))
+            with patch.object(smoke.network_observation, 'read_default_network', return_value=offline), patch.object(smoke.time, 'monotonic', side_effect=[0, 0, 31]):
+                with self.assertRaises(smoke.network_observation.NetworkObservationError):
+                    emulator.observe_default_network('after-offline', connected=False)
+
+    def test_unknown_dump_is_recorded_as_failure_and_never_retried_or_echoed(self):
+        emulator = SyntheticEmulator()
+        with tempfile.TemporaryDirectory() as temp:
+            emulator.observe_capabilities('a' * 40, Path(temp))
+            with patch.object(smoke.network_observation, 'read_default_network', side_effect=smoke.network_observation.NetworkObservationError('unknown-format')) as reader:
+                with self.assertRaises(smoke.network_observation.NetworkObservationError):
+                    emulator.observe_default_network('after-offline', connected=False)
+                reader.assert_called_once()
+            record = json.loads((Path(temp) / 'network-observations.json').read_text())['observations'][-1]
+            self.assertEqual(record, {'phase': 'after-offline', 'attempts': 1, 'observed': False, 'reason': 'unknown-format'})
+
+    def test_failed_actual_network_prerequisite_blocks_install_and_launch(self):
+        emulator = Mock()
+        emulator.offline.side_effect = smoke.network_observation.NetworkObservationError('offline-unsettled')
+        with tempfile.TemporaryDirectory() as temp, patch.object(smoke, 'Emulator', return_value=emulator), patch.object(smoke, 'verify_artifact', return_value=(Path(temp) / 'fixture.apk', 'a' * 64)):
+            with self.assertRaises(smoke.network_observation.NetworkObservationError):
+                smoke.run(Path(temp), 'a' * 40, Path(temp))
+        emulator.adb.assert_not_called()
+        emulator.launch.assert_not_called()
+
+    def test_network_evidence_has_a_fixed_count_limit(self):
+        emulator = SyntheticEmulator()
+        offline = smoke.network_observation.parse_network_dump(network_dump())
+        with tempfile.TemporaryDirectory() as temp:
+            emulator.observe_capabilities('a' * 40, Path(temp))
+            for _ in range(smoke.MAX_NETWORK_OBSERVATIONS):
+                emulator.record_network_observation('failure', 1, state=offline)
+            with self.assertRaises(smoke.network_observation.NetworkObservationError):
+                emulator.record_network_observation('failure', 1, state=offline)
+            self.assertEqual(len(json.loads((Path(temp) / 'network-observations.json').read_text())['observations']), smoke.MAX_NETWORK_OBSERVATIONS)
 
 
 if __name__ == '__main__':
