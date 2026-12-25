@@ -27,16 +27,4 @@ export const workspaceModules = [
 export function workspaceModule(id: string) {
   return workspaceModules.find((item) => item.id === id) ?? null;
 }
-export function recordTitle(
-  data: Readonly<Record<string, unknown>>,
-  fallback = 'Untitled draft',
-): string {
-  return String(
-    data.display_name ??
-      data.name ??
-      data.title ??
-      data.code ??
-      data.description ??
-      fallback,
-  );
-}
+export { recordTitle } from '../data/record-presentation';

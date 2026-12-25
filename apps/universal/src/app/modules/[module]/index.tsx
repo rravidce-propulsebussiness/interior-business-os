@@ -10,10 +10,8 @@ import {
   View,
 } from 'react-native';
 import { useLocalRows, useWorkspace } from '../../../data/WorkspaceProvider';
-import {
-  workspaceModule,
-  recordTitle,
-} from '../../../domain/workspace-modules';
+import { workspaceModule } from '../../../domain/workspace-modules';
+import { registerPresentation } from '../../../data/record-presentation';
 import {
   Badge,
   Button,
@@ -50,10 +48,13 @@ export default function Register() {
   const open = (recordId: string) =>
     router.push(`/modules/${id}/${recordId}` as Href);
   const rows = [
-    ...drafts.map((draft) => ({ ...draft, source: 'Local draft' })),
+    ...drafts.map((draft) => ({ ...draft, source: 'Local draft', status: 'draft' })),
     ...records
       .filter((record) => !drafts.some((draft) => draft.id === record.id))
-      .map((record) => ({ ...record, source: 'Synchronized test record' })),
+      .map((record) => ({
+        ...record,
+        source: store?.mode === 'fixture' ? 'Synchronized test record' : 'Confirmed record',
+      })),
   ];
   return (
     <Screen
@@ -61,7 +62,9 @@ export default function Register() {
       title={definition.title}
       subtitle="Read and prepare work from the database on this device."
       actions={
-        definition.fields.length ? (
+        id === 'quotations' ? (
+          <Button title="Prepare quotation" onPress={() => router.push('/quotations')} disabled={!store} />
+        ) : definition.fields.length ? (
           <Button
             title="New local draft"
             disabled={!store}
@@ -95,33 +98,35 @@ export default function Register() {
             initialNumToRender={10}
             maxToRenderPerBatch={10}
             windowSize={5}
-            renderItem={({ item }) => (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Open ${recordTitle(item.data)}`}
-                onPress={() => open(item.id)}
-                style={s.row}
-              >
-                <View style={s.copy}>
-                  <Text style={s.name}>{recordTitle(item.data)}</Text>
-                  <Text style={ui.muted} numberOfLines={2}>
-                    {String(
-                      item.data.phone ??
-                        item.data.notes ??
-                        item.data.site_address ??
-                        item.data.description ??
-                        '',
-                    )}
-                  </Text>
-                </View>
-                <Badge
-                  tone={item.source === 'Local draft' ? 'warning' : 'muted'}
+            renderItem={({ item }) => {
+              const summary = registerPresentation(id, item.data, item.status);
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open ${summary.title}`}
+                  onPress={() => open(item.id)}
+                  style={s.row}
                 >
-                  {item.source}
-                </Badge>
-                <Text style={ui.link}>Open →</Text>
-              </Pressable>
-            )}
+                  <View style={s.copy}>
+                    <Text style={s.name}>{summary.title}</Text>
+                    {!!summary.subtitle && (
+                      <Text style={ui.muted} numberOfLines={2}>
+                        {summary.subtitle}
+                      </Text>
+                    )}
+                  </View>
+                  <View style={s.badges}>
+                    {!!summary.status && item.source !== 'Local draft' && (
+                      <Badge>{summary.status}</Badge>
+                    )}
+                    <Badge tone={item.source === 'Local draft' ? 'warning' : 'muted'}>
+                      {item.source}
+                    </Badge>
+                  </View>
+                  <Text style={ui.link}>Open →</Text>
+                </Pressable>
+              );
+            }}
           />
         )}
       </Card>
@@ -155,5 +160,6 @@ const s = StyleSheet.create({
     minHeight: 76,
   },
   copy: { flex: 1, minWidth: 180, gap: 6 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   name: { fontSize: 15, fontWeight: '600', color: colors.foreground },
 });

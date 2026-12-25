@@ -1,4 +1,5 @@
 import { DraftRecovery } from '../ui/DraftRecovery';
+import { router, type Href } from 'expo-router';
 import { useMemo } from 'react';
 import { Text, View } from 'react-native';
 import { useDraft } from '../data/use-draft';
@@ -65,6 +66,7 @@ export default function Quotations() {
     <Screen
       title="Prepare quotation"
       subtitle="Use the existing quotation engine locally. Your draft is saved as you work."
+      actions={<Button title="Saved quotations" secondary onPress={() => router.push('/modules/quotations' as Href)} />}
     >
       <View style={ui.row}>
         <Button
