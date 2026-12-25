@@ -64,6 +64,7 @@ class NativeDashboardActivity : ComponentActivity() {
         handler.post {
             val current = NativeDashboardPolicy.module(route)
             if (active && (module == null || module == current ||
+                module == "projects" && current?.startsWith(ProjectWorkspaces.PREFIX) == true ||
                 module == "leads" && current?.startsWith(LeadWorkspaces.PREFIX) == true)) {
                     epoch++
                     reading = false
@@ -223,7 +224,9 @@ class NativeDashboardActivity : ComponentActivity() {
                 if (redraw) when (module) {
                     "dashboard" -> render(result.props)
                     "leads" -> renderLeads(result.props)
-                    else -> renderLead(result.props, result.pending)
+                    "projects" -> showDirectory()
+                    else -> if (module.startsWith(ProjectWorkspaces.PREFIX)) showProject(result.props)
+                            else renderLead(result.props, result.pending)
                 }
             }
         }
@@ -315,7 +318,8 @@ class NativeDashboardActivity : ComponentActivity() {
         toolbarTitle.text = when (NativeDashboardPolicy.module(route)) {
             "dashboard" -> "Business OS"
             "leads" -> "Leads & CRM"
-            else -> "Lead details"
+            "projects" -> if (route == "/dashboard/customers") "Customers" else "Projects"
+            else -> if (NativeProjects.module(route) != null) "Project overview" else "Lead details"
         }
         clear("Opening saved workspace…")
         scroll.scrollTo(0, 0)
@@ -364,6 +368,43 @@ class NativeDashboardActivity : ComponentActivity() {
                 if (query.isNotBlank()) builder.appendQueryParameter("q", query)
                 navigate(builder.build().toString())
             }.show()
+    }
+
+    private fun showDirectory(term: String = "", offset: Int = 0) {
+        val value = snapshot ?: return
+        if (!active || !permitted(value)) return clear("Reopen the saved workspace.")
+        val page = NativeProjects.page(route, value.props, term, offset)
+            ?: return clear("Sync this directory before opening it.")
+        body.removeAllViews()
+        val list = box(body)
+        heading(list, page.title)
+        val input = EditText(this).apply {
+            hint = "Search saved records"
+            setSingleLine(true)
+            setText(term)
+        }
+        list.addView(input)
+        fun current() = active && snapshot?.version == value.version && permitted(value)
+        button(list, "Search") {
+            if (current()) showDirectory(input.text.toString())
+        }
+        if (term.isNotBlank()) button(list, "Clear search") { if (current()) showDirectory() }
+        for (item in page.items) row(list, item.title, item.description, item.target)
+        if (page.items.isEmpty()) list.addView(label("No matching saved records.", 14f, muted))
+        if (offset > 0) button(list, "Previous") { if (current()) showDirectory(term, offset - 25) }
+        if (page.more) button(list, "Next") { if (current()) showDirectory(term, offset + 25) }
+        scroll.scrollTo(0, 0)
+    }
+
+    private fun showProject(props: JSONObject) {
+        val fields = NativeProjects.overview(route, props)
+            ?: return clear("Project unavailable. Sync and retry.")
+        body.removeAllViews()
+        val details = box(body)
+        heading(details, fields.first().second)
+        fields.drop(1).forEach { (name, value) -> row(details, name, value) }
+        button(details, "All projects") { navigate("/dashboard/projects") }
+        button(details, "More actions in existing workspace") { openExisting(route) }
     }
 
     private fun renderLeads(props: JSONObject) {
