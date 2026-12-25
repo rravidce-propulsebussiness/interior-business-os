@@ -36,6 +36,11 @@ internal fun businessPage(route: String, data: JSONObject, pending: JSONObject?)
     fun fields(record: JSONObject, labels: Map<String, String>) {
         labels.forEach { (key, label) -> record.label(key).takeIf { it.isNotBlank() }?.let { row(label, it) } }
     }
+    fun pager(page: Int, more: Boolean, root: String) {
+        val prefix = root + (if ('?' in root) "&page=" else "?page=")
+        if (page in 2..200) row("Previous page", "", prefix + (page - 1))
+        if (more && page in 1..199) row("Next page", "", prefix + (page + 1))
+    }
     val title = when {
         module == "dashboard" -> {
             val metrics = data.rows("metrics")
@@ -144,6 +149,10 @@ internal fun businessPage(route: String, data: JSONObject, pending: JSONObject?)
                 row(record.label("quotationNumber"), latest.join("customer_name", "status", "amount"),
                     "/dashboard/quotations/" + latest.label("id") + "/studio")
             }
+            data.optJSONObject("selection")?.let {
+                val page = it.optInt("page", 1)
+                pager(page, page * 25 < it.optInt("total"), "/dashboard/quotations")
+            }
             "Quotations"
         }
         module.startsWith("quotation-workspaces:") -> {
@@ -177,6 +186,85 @@ internal fun businessPage(route: String, data: JSONObject, pending: JSONObject?)
         module == "cutlist" -> {
             data.rows("projects").forEach { row(it.label("title"), it.label("updated_at")) }
             "Interior projects"
+        }
+        module == "marketplace" -> {
+            row("Order requests", "", "/dashboard/marketplace/orders")
+            data.rows("products").forEach { row(it.label("name"), it.join("seller", "category", "sku")) }
+            "Marketplace"
+        }
+        module == "orders" -> {
+            data.rows("orders").forEach { row(it.label("productName"), it.join("sellerName", "quantity", "currency", "total", "status")) }
+            "Order requests"
+        }
+        module == "packages" -> {
+            for (key in listOf("construction", "other")) {
+                data.rows(key).forEach {
+                    val rate = it.label("ratePerSqft")
+                    val price = if (key == "construction" && rate.isNotBlank())
+                        data.label("currency") + " " + rate + " / sq ft" else it.join("currency", "basePrice", "pricingBasis")
+                    row(it.label("name"), listOf(it.join("code", "status"), price).filter { value -> value.isNotBlank() }.joinToString(" · "))
+                }
+            }
+            "Quotation packages"
+        }
+        module == "operations" -> {
+            val projects = data.optJSONObject("projects") ?: return null
+            val detail = data.optJSONObject("detail") ?: return null
+            val selected = data.label("requestedId")
+            if (selected != route.substringAfter("?project=", "")) return null
+            if (selected.isNotEmpty()) {
+                val project = detail.optJSONObject("selected") ?: return null
+                if (project.label("id") != selected) return null
+                section(project.label("label").ifBlank { "Selected project" })
+                detail.optJSONObject("summary")?.let {
+                    fields(it, mapOf("progress" to "Progress", "blocked_tasks" to "Blocked tasks"))
+                }
+            }
+            detail.optJSONArray("allSections")?.let { allowed ->
+                for (i in 0 until allowed.length()) {
+                    val entity = allowed.optString(i)
+                    if (entity !in NativeDashboardPolicy.registers) continue
+                    val company = entity in setOf("inventory_lots", "inventory_lot_costs", "inventory_counts",
+                        "inventory_locations", "vendor_execution_profiles", "inspection_templates", "handover_templates")
+                    val suffix = if (selected.isEmpty() || company) "" else "?project=$selected"
+                    row(entity.replace('_', ' ').replaceFirstChar { it.uppercase() },
+                        if (company) "Company register" else "", "/dashboard/operations/$entity$suffix")
+                }
+            }
+            section("Projects")
+            projects.rows("rows").forEach {
+                row(it.label("label"), "", "/dashboard/operations?project=" + it.label("id"))
+            }
+            pager(data.optInt("page", 1), projects.optBoolean("has_more"), "/dashboard/operations")
+            "Operations"
+        }
+        module in NativeDashboardPolicy.registers -> {
+            if (data.label("entity") != module) return null
+            val root = "/dashboard/operations/$module"
+            val record = data.optJSONObject("row")
+            val labels = listOf("title", "name", "number", "plan_number", "request_number", "label")
+            fun caption(item: JSONObject) = labels.map { item.label(it) }.firstOrNull { it.isNotBlank() }
+                ?: module.replace('_', ' ') + " · " + item.label("id").take(8)
+            if (record != null) {
+                if (route != root + "/" + record.label("id")) return null
+                fields(record, mapOf("status" to "Status", "kind" to "Type", "priority" to "Priority",
+                    "planned_end" to "Planned end", "quantity" to "Quantity", "unit" to "Unit",
+                    "completion_percentage" to "Completion (%)", "created_at" to "Created"))
+                caption(record)
+            } else {
+                if (route.substringBefore('?') != root) return null
+                val result = data.optJSONObject("result") ?: return null
+                val filter = data.label("project")
+                if (filter != route.substringAfter("?project=", "").substringBefore('&')) return null
+                result.rows("rows").forEach {
+                    if (filter.isNotEmpty() && it.label("project_id") != filter) return null
+                    row(caption(it), it.join("status", "priority", "kind", "quantity", "unit", "planned_end"),
+                        root + "/" + it.label("id"), it.optInt("completion_percentage", -1))
+                }
+                val page = result.optInt("page", 1)
+                pager(page, page * 25 < result.optInt("total"), root + if (filter.isEmpty()) "" else "?project=$filter")
+                module.replace('_', ' ').replaceFirstChar { it.uppercase() }
+            }
         }
         module == "reports" -> {
             val kinds = data.optJSONArray("allowedKinds") ?: return null

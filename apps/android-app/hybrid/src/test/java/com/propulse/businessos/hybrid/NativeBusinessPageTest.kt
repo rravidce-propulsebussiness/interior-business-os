@@ -50,6 +50,17 @@ class NativeBusinessPageTest {
         assertEquals(listOf("/dashboard/projects"), page.entries.mapNotNull { it.link })
     }
 
+    @Test fun registersPreserveScopeAcrossPages() {
+        val route = "/dashboard/operations/project_tasks?project=$id"
+        val data = JSONObject("""{"entity":"project_tasks","project":"$id","result":{"page":1,"total":26,
+            "rows":[{"id":"$id","project_id":"$id","name":"Synthetic"}]}}""")
+        val page = requireNotNull(businessPage(route, data, null))
+        assertEquals("$route&page=2", page.entries.last().link)
+        assertNull(businessPage(route, data.put("project", "different"), null))
+        assertNull(businessPage("/dashboard/operations/project_tasks/$id",
+            JSONObject("""{"entity":"project_tasks","row":{"id":"different"}}"""), null))
+    }
+
     @Test fun expensesAndSalesRemainSeparate() {
         val data = JSONObject("""{"invoiceRows":[{"partyName":"Client"}],"expenseRows":[{"partyName":"Vendor"}]}""")
         assertEquals("Vendor", businessPage("/dashboard/finance?tab=expenses", data, null)?.entries?.single()?.title)

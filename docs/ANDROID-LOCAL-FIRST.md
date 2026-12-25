@@ -9,13 +9,17 @@ the scoped reader and lead queue from the native dashboard work into #748.
 
 Compose renders the dashboard, CRM search and history, lead edits, project
 and quotation lists and summaries, invoice and expense registers, employees,
-BOQ and interior lists, and saved report names. Navigation checks the route
+BOQ and interior lists, saved report names, quotation packages, marketplace and order lists. Operations
+includes project selection, paged registers and record summaries. Navigation
+checks the route
 against both the renderer and the existing encrypted module reader. Unsupported
 links cannot open web content inside this flow. Back exits to the launcher.
 
 Editing outside lead details, complete project and quotation workflows,
-operations, settings, messaging integration, sign-in, parity and device
+operation commands, settings, messaging integration, sign-in, parity and device
 validation remain open. No production migration or signing is claimed.
+Five JVM route and expiry tests passed locally against the Kotlin policy.
+All eight existing Node lease tests passed. Android CI is tracked separately.
 
 ## Slow local navigation — 25 December 2026
 

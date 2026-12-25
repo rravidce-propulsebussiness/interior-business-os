@@ -20,7 +20,17 @@ internal object NativeDashboardPolicy {
     private const val uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
     private val project = Regex("/dashboard/projects/$uuid")
     private val studio = Regex("/dashboard/quotations/$uuid/studio")
+    val registers = setOf(
+        "inventory_lots","inventory_lot_costs","inventory_movements","inventory_counts","material_issue_request_items","task_dependencies","subcontractor_work_order_costs","work_measurement_costs","project_execution_events","execution_plan_revisions",
+        "project_execution_members","execution_plans","work_packages","project_milestones","project_tasks","inventory_locations","material_issue_requests","inventory_transactions","vendor_execution_profiles","subcontractor_work_orders","work_measurements","inspection_templates","project_inspections","project_snags","handover_templates","handover_records")
+    private val number = "(?:[1-9]|[1-9][0-9]|1[0-9]{2}|200)"
+    private val register = Regex("/dashboard/operations/([a-z_]+)(?:/$uuid|(?:[?]project=$uuid(?:&page=$number)?|[?]page=$number)?)")
+    private val execution = Regex("/dashboard/operations(?:[?]project=$uuid|[?]page=$number)?")
+    private val quotations = Regex("/dashboard/quotations[?]page=$number")
     val directories = mapOf(
+        "/dashboard/marketplace" to "marketplace",
+        "/dashboard/marketplace/orders" to "orders",
+        "/dashboard/quotations/packages" to "packages",
         "/dashboard/projects" to "projects",
         "/dashboard/site-projects" to "projects",
         "/dashboard/quotations" to "quotations",
@@ -43,6 +53,9 @@ internal object NativeDashboardPolicy {
         val keys = query.map { it.substringBefore('=') }
         if (keys.distinct().size != keys.size || query.any { !it.contains('=') }) return null
         return when {
+            execution.matches(value) -> "operations"
+            register.matches(value) -> register.matchEntire(value)?.groupValues?.get(1)?.takeIf { it in registers }
+            quotations.matches(value) -> "quotations"
             value in directories -> directories[value]
             project.matches(value) -> "project-workspaces:" + value.substringAfterLast('/')
             studio.matches(value) -> "quotation-workspaces:" + value.split('/')[3]

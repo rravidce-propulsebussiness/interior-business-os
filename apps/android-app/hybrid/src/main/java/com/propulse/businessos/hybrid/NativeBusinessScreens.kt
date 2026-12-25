@@ -30,7 +30,7 @@ internal fun BusinessScreen(status: String, route: String?, props: JSONObject?, 
         if (route == null || props == null) null else businessPage(route, props, pending)
     }
     var editing by remember { mutableStateOf(false) }
-    val directory = route?.let { it in NativeDashboardPolicy.directories } == true
+    val directory = route?.let { it in NativeDashboardPolicy.directories || NativeDashboardPolicy.module(it) == "quotations" } == true
     val leads = route != null && NativeDashboardPolicy.module(route) == "leads" &&
         props?.optBoolean("directoryComplete") == true
     var query by remember { mutableStateOf(if (leads) Uri.parse(route.orEmpty()).getQueryParameter("q").orEmpty() else "") }
@@ -55,7 +55,11 @@ internal fun BusinessScreen(status: String, route: String?, props: JSONObject?, 
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (leads || directory) item {
                     OutlinedTextField(value = query, onValueChange = { query = it.take(80) },
-                        label = { Text(if (leads) "Search leads" else "Search saved records") },
+                        label = { Text(when {
+                            leads -> "Search leads"
+                            route?.startsWith("/dashboard/quotations") == true && route != "/dashboard/quotations/packages" -> "Search this page"
+                            else -> "Search saved records"
+                        }) },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
                     if (leads) Row {
                         Button(onClick = {

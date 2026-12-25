@@ -36,6 +36,21 @@ class NativeDashboardPolicyTest {
             "/dashboard/finance?tab=expenses&tab=invoices", "/dashboard/quotations/$id/studio?mode=pdf",
             "/dashboard/quotations/invalid/studio").forEach { assertNull(NativeDashboardPolicy.module(it)) }
     }
+    @Test fun registersUseBoundedPagesAndExactIds() {
+        val id = "33333333-3333-4333-8333-333333333333"
+        val root = "/dashboard/operations"
+        for (entity in NativeDashboardPolicy.registers) {
+            assertEquals(entity, NativeDashboardPolicy.module("$root/$entity"))
+            assertEquals(entity, NativeDashboardPolicy.module("$root/$entity/$id"))
+            assertEquals(entity, NativeDashboardPolicy.module("$root/$entity?project=$id&page=200"))
+            assertNull(NativeDashboardPolicy.module("$root/$entity?page=201"))
+            assertNull(NativeDashboardPolicy.module("$root/$entity/$id?page=2"))
+        }
+        assertNull(NativeDashboardPolicy.module("$root/unlisted"))
+        assertNull(NativeDashboardPolicy.module("$root/project_tasks?project=$id&project=$id"))
+        assertEquals("quotations", NativeDashboardPolicy.module("/dashboard/quotations?page=2"))
+        assertNull(NativeDashboardPolicy.module("/dashboard/quotations?page=0"))
+    }
     @Test fun exactExclusiveExpiryAndVersion() {
         assertTrue(NativeDashboardPolicy.current(1000, 2000, 1999, version))
         assertFalse(NativeDashboardPolicy.current(1000, 2000, 2000, version))

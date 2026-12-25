@@ -66,6 +66,14 @@ class NativeDashboardActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!available(this)) { finish(); return }
+        intent.getStringExtra("nativePath")?.let { target ->
+            val module = NativeDashboardPolicy.module(target)
+            if (module == null || ModuleRuntime.module(Uri.parse(target), true) != module) {
+                finish()
+                return
+            }
+            route = target
+        }
         setContent {
             BackHandler { back() }
             val view = snapshot
@@ -100,7 +108,7 @@ class NativeDashboardActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!available(this)) return
+        if (!available(this) || isFinishing) return
         active = true
         OfflineGrant.invalidated = invalidated
         handler.removeCallbacks(tick)
