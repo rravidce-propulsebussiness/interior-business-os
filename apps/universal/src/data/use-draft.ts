@@ -44,17 +44,19 @@ function recoveryMap(store: ScopedWorkspaceStore): Map<string, Recovery> {
   }
   return entries;
 }
-function isGateCapture(
+function isPrivateCapture(
   admission: WorkspaceScopedDraftHandle | undefined,
   module: string,
   id: string,
 ): boolean {
   return (
     !!admission &&
-    admission.metadata.kind === 'project-gate-v1' &&
     'draftId' in admission &&
     admission.draftId === id &&
-    module === 'project-gate-drafts'
+    ((admission.metadata.kind === 'project-gate-v1' &&
+      module === 'project-gate-drafts') ||
+      (admission.metadata.kind === 'lead-create-v1' &&
+        module === 'lead-create-drafts'))
   );
 }
 function saveError(error: unknown): { error: string; conflict: boolean } {
@@ -157,7 +159,7 @@ export function useDraft(
         ? [null, null]
         : await Promise.all([
             owner.getDraftState(identity.module, identity.id),
-            isGateCapture(identity.admission, identity.module, identity.id)
+            isPrivateCapture(identity.admission, identity.module, identity.id)
               ? null
               : owner.get(identity.module, identity.id),
           ]);
@@ -330,7 +332,7 @@ export function useDraft(
       await recovery?.settled;
       const [state, record] = await Promise.all([
         owner.getDraftState(identity.module, identity.id),
-        isGateCapture(identity.admission, identity.module, identity.id)
+        isPrivateCapture(identity.admission, identity.module, identity.id)
           ? null
           : owner.get(identity.module, identity.id),
       ]);

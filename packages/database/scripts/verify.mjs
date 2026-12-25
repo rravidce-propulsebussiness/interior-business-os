@@ -134,6 +134,9 @@ if (!initializeOnly) {
   // Exact-project site admission, current-incarnation gateway and transient
   // reviewed picker use a fresh disposable DB; nested initialization skips it.
   await import('./test-universal-project-gate-admission.mjs');
+  // New-lead creation has a distinct canonical payload, generated identity and
+  // receipt lifetime. Its fresh local harness retains the initialization guard.
+  await import('./test-universal-lead-create.mjs');
 } else {
   console.log(
     'Fresh schema/seed initialization only; no regression PASS is claimed.',

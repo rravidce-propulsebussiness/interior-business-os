@@ -43,7 +43,10 @@
     "./universal-lead-read-v2": "./src/universal-lead-read-v2.ts",
     "./universal-lead-edit": "./src/universal-lead-edit.ts",
     "./universal-lead-edit-admission": "./src/universal-lead-edit-admission.ts",
-    "./universal-project-gate-admission": "./src/universal-project-gate-admission.ts"
+    "./universal-project-gate-admission": "./src/universal-project-gate-admission.ts",
+    "./lead-intake": "./src/lead-intake.ts",
+    "./universal-lead-create": "./src/universal-lead-create.ts",
+    "./universal-lead-create-admission": "./src/universal-lead-create-admission.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

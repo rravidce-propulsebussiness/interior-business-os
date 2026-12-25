@@ -6,15 +6,18 @@ import {
 import type { UniversalLeadEditAdmissionPurpose } from '@business-os/core/universal-lead-edit-admission';
 import type { ScopedLeadEditAdmission } from '../auth/lead-edit-admission-transport';
 import {
-  LeadEditCommandAuthority,
+  type LeadEditCommandAuthority,
   type LeadEditCommandGrant,
 } from '../auth/lead-edit-command-authority';
 import type { LeadReadV2Admission } from '../auth/lead-read-v2-transport';
 import type { LeadEditRequestAuthorityResolver } from '../auth/lead-edit-transport';
 import { admitLeadDraft } from './lead-draft-admission';
 import { sameOriginal, type Command, type Entry } from './outbox';
-import { createSyncWorker, type CanonicalTransport } from './sync-worker';
-import { openWorkspaceCommandStore } from './workspace-command-registry';
+import type { CanonicalTransport } from './sync-worker';
+import {
+  openLeadCommandRuntime,
+  type LeadCommandRuntime,
+} from './lead-command-runtime';
 import type { WorkspaceCommandStore } from './workspace-command-types';
 import type {
   ScopedWorkspaceStore,
@@ -136,7 +139,8 @@ export function openLeadEditWorkspace(
 export class LeadEditWorkspace {
   private readonly authority: LeadEditCommandAuthority;
   private readonly commands: WorkspaceCommandStore;
-  private readonly worker: ReturnType<typeof createSyncWorker>;
+  private readonly runtime: LeadCommandRuntime;
+  private stopTransport = () => {};
   private readonly editors = new Map<string, EditorSlot>();
   private readonly recoveries = new Map<string, RecoverySlot>();
   private readonly listeners = new Set<() => void>();
@@ -151,44 +155,29 @@ export class LeadEditWorkspace {
   constructor(private readonly dependencies: Dependencies) {
     const { store, parent } = dependencies;
     parent.assertInstalled(store);
-    this.authority = new LeadEditCommandAuthority(store, parent);
-    this.commands = openWorkspaceCommandStore(
-      store,
-      parent.options,
-      this.authority,
+    this.runtime = openLeadCommandRuntime(dependencies);
+    this.authority = this.runtime.edit;
+    this.commands = this.runtime.commands;
+    this.stopTransport = this.runtime.register(
+      'lead_edit',
+      dependencies.createTransport(this.authorizeRequest),
     );
-    const transport = dependencies.createTransport(this.authorizeRequest);
-    // Select the one explicitly submitted ID. Another open editor's queued
-    // command must never be dispatched as a side effect of this button press.
-    const targeted = {
-      ...this.commands,
-      next: async (now: number) => {
-        const operation = this.operation;
-        if (!operation || operation.action !== 'commit') return null;
-        const entry = await this.commands.get(operation.original.id);
-        this.assertOperation(operation);
-        return entry &&
-          sameOriginal(entry, operation.original) &&
-          entry.state === 'queued' &&
-          entry.nextAttemptAt <= now
-          ? entry
-          : null;
-      },
-    };
-    this.worker = createSyncWorker(targeted, transport, {
-      active: () => this.isActive(),
-      enabled: () => this.operation !== null,
-      online: () => this.operation?.environment.online() === true,
-      now: dependencies.now,
-      maySend: (entry) => this.mayOperate(entry, 'commit'),
-      mayReadReceipt: (entry) => this.mayOperate(entry, 'receipt'),
-    });
-    this.stopParent = parent.subscribeRetirement(() => this.close());
-    this.stopStore = store.subscribe(() => {
-      if (!this.isActive()) this.close();
-      else this.emit();
-    });
-    this.assertCurrent();
+    try {
+      const stopParent = parent.subscribeRetirement(() => this.close());
+      if (this.closed) stopParent();
+      else this.stopParent = stopParent;
+      this.assertCurrent();
+      const stopStore = store.subscribe(() => {
+        if (!this.isActive()) this.close();
+        else this.emit();
+      });
+      if (this.closed) stopStore();
+      else this.stopStore = stopStore;
+      this.assertCurrent();
+    } catch (error) {
+      this.close();
+      throw error;
+    }
   }
 
   assertParent(parent: LeadReadV2Admission) {
@@ -249,21 +238,6 @@ export class LeadEditWorkspace {
     this.assertGrant(operation.edit, operation.registration);
     if (this.operation !== operation || !operation.environment.online())
       throw new LeadEditWorkflowError('access-ended');
-  }
-  private mayOperate(entry: Entry, action: Operation['action']) {
-    try {
-      const operation = this.operation;
-      if (
-        !operation ||
-        operation.action !== action ||
-        !sameOriginal(entry, operation.original)
-      )
-        return false;
-      this.assertOperation(operation);
-      return true;
-    } catch {
-      return false;
-    }
   }
   private authorizeRequest: LeadEditRequestAuthorityResolver = (
     entry,
@@ -379,6 +353,7 @@ export class LeadEditWorkspace {
             assertCurrent();
             for (const entry of page.entries) {
               if (
+                entry.operation !== 'lead_edit' ||
                 parseUniversalLeadEditBody(entry.body).leadId !== leadId ||
                 !['queued', 'sending', 'unknown', 'confirmed'].includes(
                   entry.state,
@@ -549,7 +524,10 @@ export class LeadEditWorkspace {
             registration: slot.registration,
             environment,
           };
-          await this.worker.drainOne();
+          const currentOperation = this.operation;
+          await this.runtime.operate('commit', original, environment, () =>
+            this.assertOperation(currentOperation),
+          );
           slot.editor.assertCurrent();
           const latest = await this.commands.get(original.id);
           slot.editor.assertCurrent();
@@ -638,6 +616,7 @@ export class LeadEditWorkspace {
                   const entries = page.entries
                     .filter(
                       (entry) =>
+                        entry.operation === 'lead_edit' &&
                         ['sending', 'unknown', 'confirmed'].includes(
                           entry.state,
                         ) &&
@@ -662,6 +641,7 @@ export class LeadEditWorkspace {
                   assertCurrent();
                   if (
                     !entry ||
+                    entry.operation !== 'lead_edit' ||
                     !['sending', 'unknown', 'confirmed'].includes(
                       entry.state,
                     ) ||
@@ -676,7 +656,10 @@ export class LeadEditWorkspace {
                       registration: captured,
                       environment: current,
                     };
-                    await this.worker.recover(id);
+                    const currentOperation = this.operation;
+                    await this.runtime.operate('receipt', entry, current, () =>
+                      this.assertOperation(currentOperation),
+                    );
                   }
                   assertCurrent();
                   const latest = await this.commands.get(id);
@@ -718,7 +701,7 @@ export class LeadEditWorkspace {
       slot.edit.close();
     }
     for (const slot of this.recoveries.values()) slot.edit.close();
-    this.authority.close();
+    this.stopTransport();
     this.emit();
     this.listeners.clear();
   }

@@ -9,6 +9,10 @@ export function canOpenWorkspaceRoute(
   if (pathname === '/login') return true;
   if (!store) return false;
   if (store.mode === 'fixture') return true;
+  if (pathname === '/lead-create')
+    return store.can('record:read', 'leads', {
+      projection: 'lead-root-v1',
+    });
   if (pathname === '/' || pathname === '/modules')
     return (
       store.can('record:read', 'leads') || store.can('record:read', 'projects')

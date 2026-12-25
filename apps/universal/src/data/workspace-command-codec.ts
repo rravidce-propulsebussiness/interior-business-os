@@ -5,6 +5,7 @@ import type {
   WorkspaceCommandOrigin,
   WorkspaceLeadCommandOrigin,
   WorkspaceProjectGateCommandOrigin,
+  WorkspaceLeadCreateCommandOrigin,
 } from './workspace-command-types.ts';
 
 // Local retained-image validation only. Live adapters independently validate
@@ -69,13 +70,21 @@ export function boundedText(value: unknown, maxBytes: number): string {
 export function original(value: unknown): Command {
   const command = exactObject(value, ['scope', 'id', 'operation', 'body']);
   const owner = exactObject(command.scope, ['userId', 'organizationId']);
-  if (command.operation !== 'lead_edit' && command.operation !== 'gate_add')
+  if (
+    command.operation !== 'lead_edit' &&
+    command.operation !== 'gate_add' &&
+    command.operation !== 'lead_create'
+  )
     invalid();
   const body = boundedText(
     command.body,
-    command.operation === 'lead_edit' ? originalMaxBytes : 131072,
+    command.operation === 'lead_edit'
+      ? originalMaxBytes
+      : command.operation === 'lead_create'
+        ? 65536
+        : 131072,
   );
-  let fields: Record<string, unknown>;
+  let fields: Record<string, unknown> = {};
   if (command.operation === 'lead_edit') {
     const parsed = exactObject(JSON.parse(body), [
       'leadId',
@@ -85,7 +94,7 @@ export function original(value: unknown): Command {
     identifier(parsed.leadId);
     if (safeInteger(parsed.baseVersion, 1) > maxBaseVersion) invalid();
     fields = exactObject(parsed.fields, ['name', 'phone', 'location', 'notes']);
-  } else {
+  } else if (command.operation === 'gate_add') {
     if (body.length > 65536) invalid();
     const parsed = exactObject(JSON.parse(body), [
       'operation',
@@ -97,6 +106,22 @@ export function original(value: unknown): Command {
     identifier(parsed.projectId);
     exactObject(parsed.target, []);
     fields = exactObject(parsed.values, ['kind', 'description', 'notes']);
+  } else {
+    // Shape/bounds only. The live create policy uses the canonical intake
+    // parser and current catalog before an original can leave this boundary.
+    const parsed: unknown = JSON.parse(body);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      invalid();
+    const value = parsed as Record<string, unknown>;
+    if (
+      value.branch_id !== null ||
+      'id' in value ||
+      'version' in value ||
+      'assigned_to' in value ||
+      typeof value.name !== 'string' ||
+      typeof value.phone !== 'string'
+    )
+      invalid();
   }
   if (Object.values(fields).some((field) => typeof field !== 'string'))
     invalid();
@@ -154,6 +179,51 @@ export function origin(
   value: unknown,
   command?: Command,
 ): WorkspaceCommandOrigin {
+  if (
+    value &&
+    typeof value === 'object' &&
+    (value as { kind?: unknown }).kind === 'lead-create-v1'
+  ) {
+    const metadata = exactObject(value, [
+      'kind',
+      'draftId',
+      'branchId',
+      'readFingerprint',
+      'authorityFingerprint',
+      'authorizationEpoch',
+      'catalogEpoch',
+      'enrollmentGeneration',
+    ]);
+    for (const key of [
+      'readFingerprint',
+      'authorityFingerprint',
+      'authorizationEpoch',
+      'catalogEpoch',
+    ])
+      if (
+        typeof metadata[key] !== 'string' ||
+        !fingerprint.test(metadata[key] as string)
+      )
+        invalid();
+    if (
+      metadata.branchId !== null ||
+      (command &&
+        (command.operation !== 'lead_create' ||
+          command.id === metadata.draftId))
+    )
+      invalid();
+    const result: WorkspaceLeadCreateCommandOrigin = {
+      kind: 'lead-create-v1',
+      draftId: identifier(metadata.draftId),
+      branchId: null,
+      readFingerprint: metadata.readFingerprint as string,
+      authorityFingerprint: metadata.authorityFingerprint as string,
+      authorizationEpoch: metadata.authorizationEpoch as string,
+      catalogEpoch: metadata.catalogEpoch as string,
+      enrollmentGeneration: identifier(metadata.enrollmentGeneration),
+    };
+    return Object.freeze(result);
+  }
   if (
     value &&
     typeof value === 'object' &&
@@ -251,6 +321,13 @@ export function sameOrigin(
       a.leadId === b.leadId &&
       a.baseVersion === b.baseVersion
     );
+  if (a.kind === 'lead-create-v1' && b.kind === 'lead-create-v1')
+    return (
+      a.authorityFingerprint === b.authorityFingerprint &&
+      a.authorizationEpoch === b.authorizationEpoch &&
+      a.catalogEpoch === b.catalogEpoch &&
+      a.draftId === b.draftId
+    );
   return (
     a.kind === 'project-gate-v1' &&
     b.kind === 'project-gate-v1' &&
@@ -268,21 +345,27 @@ export function envelope(value: unknown): WorkspaceCommandEnvelope {
       : undefined;
   const retained = exactObject(
     value,
-    version === 2 || version === 3
+    version === 2 || version === 3 || version === 4
       ? ['version', 'entry', 'origin', 'submittedDraft']
       : ['version', 'entry', 'origin'],
   );
   if (
     retained.version !== 1 &&
     retained.version !== 2 &&
-    retained.version !== 3
+    retained.version !== 3 &&
+    retained.version !== 4
   )
     invalid();
   const retainedEntry = entry(retained.entry);
   const retainedOrigin = origin(retained.origin, retainedEntry);
-  if (retained.version !== 3 && retainedOrigin.kind !== 'lead-edit-v1')
+  if (
+    (retained.version === 1 || retained.version === 2) &&
+    retainedOrigin.kind !== 'lead-edit-v1'
+  )
     invalid();
   if (retained.version === 3 && retainedOrigin.kind !== 'project-gate-v1')
+    invalid();
+  if (retained.version === 4 && retainedOrigin.kind !== 'lead-create-v1')
     invalid();
   if (retained.version === 1 && retainedOrigin.kind === 'lead-edit-v1')
     return Object.freeze({
@@ -301,6 +384,15 @@ export function envelope(value: unknown): WorkspaceCommandEnvelope {
     if (!submittedDraft || retainedOrigin.kind !== 'project-gate-v1') invalid();
     return Object.freeze({
       version: 3,
+      entry: retainedEntry,
+      origin: retainedOrigin,
+      submittedDraft,
+    });
+  }
+  if (retained.version === 4) {
+    if (!submittedDraft || retainedOrigin.kind !== 'lead-create-v1') invalid();
+    return Object.freeze({
+      version: 4,
       entry: retainedEntry,
       origin: retainedOrigin,
       submittedDraft,

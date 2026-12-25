@@ -29,8 +29,20 @@ export type WorkspaceProjectGateCommandOrigin = Readonly<{
   projectIncarnation: string;
   draftId: string;
 }>;
+export type WorkspaceLeadCreateCommandOrigin = Readonly<{
+  kind: 'lead-create-v1';
+  draftId: string;
+  branchId: null;
+  readFingerprint: string;
+  authorityFingerprint: string;
+  authorizationEpoch: string;
+  catalogEpoch: string;
+  enrollmentGeneration: string;
+}>;
 export type WorkspaceCommandOrigin =
-  WorkspaceLeadCommandOrigin | WorkspaceProjectGateCommandOrigin;
+  | WorkspaceLeadCommandOrigin
+  | WorkspaceProjectGateCommandOrigin
+  | WorkspaceLeadCreateCommandOrigin;
 type WorkspaceLeadCommandEnvelopeBody = Readonly<{
   entry: Entry;
   origin: WorkspaceLeadCommandOrigin;
@@ -52,8 +64,36 @@ export type WorkspaceProjectGateCommandEnvelope = Readonly<{
   origin: WorkspaceProjectGateCommandOrigin;
   submittedDraft: WorkspaceSubmittedDraft;
 }>;
+export type WorkspaceLeadCreateCommandEnvelope = Readonly<{
+  version: 4;
+  entry: Entry;
+  origin: WorkspaceLeadCreateCommandOrigin;
+  submittedDraft: WorkspaceSubmittedDraft;
+}>;
 export type WorkspaceCommandEnvelope =
-  WorkspaceLeadCommandEnvelope | WorkspaceProjectGateCommandEnvelope;
+  | WorkspaceLeadCommandEnvelope
+  | WorkspaceProjectGateCommandEnvelope
+  | WorkspaceLeadCreateCommandEnvelope;
+export type WorkspaceLeadCreateEnqueue = Readonly<{
+  draftId: string;
+  submissionId: string;
+  expectedRevision: number;
+}>;
+export type WorkspaceLeadCreatePreparation = Readonly<{
+  origin: WorkspaceLeadCreateCommandOrigin;
+  prepare(raw: WorkspaceData): Command;
+  assertCurrent: WorkspaceCommandGuard;
+}>;
+export type WorkspaceLeadCreateReceiptDirectory = Readonly<{
+  nextPage(): Promise<
+    Readonly<{
+      ids: readonly Readonly<{ draftId: string; submissionId: string }>[];
+      done: boolean;
+    }>
+  >;
+  assertCurrent(): void;
+  close(): void;
+}>;
 export type WorkspaceCommandAction =
   'read' | 'dispatch' | 'hold' | 'confirm' | 'cancel' | 'retry';
 export type WorkspaceCommandGuard = () => void;
@@ -94,6 +134,21 @@ export interface WorkspaceCommandAuthority {
     origin: WorkspaceProjectGateCommandOrigin;
     assertCurrent: WorkspaceCommandGuard;
   }>;
+  /** Exact capture preparation only; immutable catalog/authority is captured
+   * before waiting for the shared write queue. Retained commands are not mapped. */
+  captureLeadCreate?(
+    input: WorkspaceLeadCreateEnqueue,
+  ): WorkspaceLeadCreatePreparation;
+  captureLeadCreateDraftLookup?(draftId: string): Readonly<{
+    origin: WorkspaceLeadCreateCommandOrigin;
+    assertCurrent: WorkspaceCommandGuard;
+  }>;
+  /** Explicit metadata-only historical receipt directory; no raw/body access. */
+  captureLeadCreateReceiptDirectory?(): Readonly<{
+    assertCurrent: WorkspaceCommandGuard;
+    accepts(envelope: WorkspaceCommandEnvelope): boolean;
+    subscribeRetirement(listener: () => void): () => void;
+  }>;
 }
 
 export type WorkspaceCompletedDraftSeed = Readonly<{
@@ -128,6 +183,9 @@ export interface WorkspaceCommandPort {
     identity: string,
     operation: (guard: WorkspaceCommandGuard) => Promise<T>,
     extraGuard?: WorkspaceCommandGuard,
+    // Private classification of this attempt's pre-commit intake validation.
+    // It may omit a new failure; it must never clear an older failed identity.
+    nonDurableValidation?: (error: unknown) => boolean,
   ): Promise<T>;
   /** Join the existing drain/failure barrier before async preparation. This
    * never advances the write tail; prepared work may subsequently call write. */
@@ -144,6 +202,15 @@ export interface WorkspaceCommandStore {
     draftId: string,
     guard?: WorkspaceCommandGuard,
   ): Promise<string | null>;
+  submissionForCreateDraft(
+    draftId: string,
+    guard?: WorkspaceCommandGuard,
+  ): Promise<string | null>;
+  enqueueLeadCreate(
+    input: WorkspaceLeadCreateEnqueue,
+    guard?: WorkspaceCommandGuard,
+  ): Promise<Entry>;
+  discoverLeadCreateReceipts(): WorkspaceLeadCreateReceiptDirectory;
   enqueue(command: Command, guard?: WorkspaceCommandGuard): Promise<Entry>;
   /** One bounded private ID page per call. The next call resumes its scan;
    * only a currently authorized candidate can leave this boundary. */
@@ -180,5 +247,13 @@ export class WorkspaceCommandAccessError extends Error {
   constructor() {
     super('Current command or receipt authority is unavailable');
     this.name = 'WorkspaceCommandAccessError';
+  }
+}
+export class WorkspaceCommandValidationError extends Error {
+  constructor() {
+    super(
+      'Complete and review the lead intake fields before creating a submission',
+    );
+    this.name = 'WorkspaceCommandValidationError';
   }
 }

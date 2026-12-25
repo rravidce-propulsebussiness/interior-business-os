@@ -77,8 +77,13 @@ export default function Register() {
           : 'View the authorized records saved on this device.'
       }
       actions={
-        store?.mode !== 'fixture' ||
-        !store.can('draft:write', id) ? undefined : id === 'quotations' ? (
+        store?.mode === 'verified' && id === 'leads' ? (
+          <Button
+            title="Add lead"
+            onPress={() => router.push('/lead-create')}
+          />
+        ) : store?.mode !== 'fixture' ||
+          !store.can('draft:write', id) ? undefined : id === 'quotations' ? (
           <Button
             title="Prepare quotation"
             onPress={() => router.push('/quotations')}

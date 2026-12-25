@@ -6,6 +6,7 @@ import type {
   WorkspaceTarget,
   WorkspaceLeadDraftMetadata,
   WorkspaceProjectGateDraftMetadata,
+  WorkspaceLeadCreateDraftMetadata,
 } from './workspace-authority.ts';
 export type {
   WorkspaceAuthority,
@@ -15,6 +16,7 @@ export type {
   WorkspaceTarget,
   WorkspaceLeadDraftMetadata,
   WorkspaceProjectGateDraftMetadata,
+  WorkspaceLeadCreateDraftMetadata,
   WorkspaceDraftMetadata,
 } from './workspace-authority.ts';
 
@@ -136,8 +138,34 @@ export type WorkspaceProjectGateDraftHandle = Readonly<{
   assertCurrent(): void;
   close(): void;
 }>;
+export type WorkspaceLeadCreateDraftAdmission = Readonly<{
+  readOptions: WorkspaceOptions;
+  draftId: string;
+  branchId: null;
+  metadata: WorkspaceLeadCreateDraftMetadata;
+  assertCurrent(): void;
+  subscribeRetirement(listener: () => void): () => void;
+}>;
+export type WorkspaceLeadCreateDraftHandle = Readonly<{
+  draftId: string;
+  metadata: WorkspaceLeadCreateDraftMetadata;
+  assertCurrent(): void;
+  close(): void;
+}>;
+export type WorkspaceLeadCreateDraftDirectoryAdmission = Readonly<{
+  readOptions: WorkspaceOptions;
+  authorizationEpoch: string;
+  catalogEpoch: string;
+  enrollmentGeneration: string;
+  assertCurrent(): void;
+  subscribeRetirement(listener: () => void): () => void;
+}>;
+export type WorkspaceLeadCreateDraftDirectory =
+  WorkspaceProjectGateDraftDirectory;
 export type WorkspaceScopedDraftHandle =
-  WorkspaceDraftAdmissionHandle | WorkspaceProjectGateDraftHandle;
+  | WorkspaceDraftAdmissionHandle
+  | WorkspaceProjectGateDraftHandle
+  | WorkspaceLeadCreateDraftHandle;
 export interface ScopedWorkspaceStore extends ProjectionStore {
   readonly scope: Scope;
   readonly mode: WorkspaceAccess['kind'];
@@ -153,6 +181,12 @@ export interface ScopedWorkspaceStore extends ProjectionStore {
   discoverProjectGateDrafts(
     admission: WorkspaceProjectGateDraftScopeAdmission,
   ): WorkspaceProjectGateDraftDirectory;
+  admitLeadCreateDraft(
+    admission: WorkspaceLeadCreateDraftAdmission,
+  ): WorkspaceLeadCreateDraftHandle;
+  discoverLeadCreateDrafts(
+    admission: WorkspaceLeadCreateDraftDirectoryAdmission,
+  ): WorkspaceLeadCreateDraftDirectory;
   // UI affordance only. Unknown actions deny verified access; omitted target is module preflight.
   // Actual reads/writes independently recheck stored resource scope and current authority.
   can(

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sourceDigest": "d8009cc5e1e800c9c25807318eaf583f8c89714ad89f38087e31bd297250a3ed",
+  "sourceDigest": "1f5cd5e181d33c17253db12b09bfb64fbd9af1bc5bde02c3b4684ff7b85510f0",
   "scope": "Every current Business app Next route file and explicit export in files with a use-server directive, plus registered mobile module/editor contracts. Dynamic UI event reachability, permissions and behavior require separate verification; no route or action is declared migrated by this inventory.",
   "sources": [
     {
@@ -25,7 +25,7 @@
     "editorKinds": 67,
     "simpleEditors": 13,
     "screens": 139,
-    "routeHandlers": 117,
+    "routeHandlers": 120,
     "exportedServerActions": 273
   },
   "moduleRoutes": {
@@ -816,6 +816,30 @@
       "source": "apps/business-app/src/app/api/universal/calling/read/route.ts",
       "kind": "handler",
       "sha256": "bd0189bbbb93dd78a2092a87d1ecdbb8b4da3db824714abbf64abd9043e938f6",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
+      "route": "/api/universal/leads/create/admission",
+      "source": "apps/business-app/src/app/api/universal/leads/create/admission/route.ts",
+      "kind": "handler",
+      "sha256": "994720325e3438bc2391619c39e9f63f2446124a39e9e94e8d94d253d6aa62a6",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
+      "route": "/api/universal/leads/create/commit",
+      "source": "apps/business-app/src/app/api/universal/leads/create/commit/route.ts",
+      "kind": "handler",
+      "sha256": "e285aa7d26a26aa7f73919322a49e7c11970e1c61b03948bfd251ddb8cfb7508",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
+      "route": "/api/universal/leads/create/receipt",
+      "source": "apps/business-app/src/app/api/universal/leads/create/receipt/route.ts",
+      "kind": "handler",
+      "sha256": "42f03d75fc35245eb66297fa89b90441587d6ee952b29742869958d5da90a57f",
       "migration": "unverified",
       "actionParity": "pending"
     },
@@ -3381,9 +3405,9 @@
     {
       "name": "createQuickLead",
       "asynchronous": true,
-      "line": 96,
+      "line": 20,
       "source": "apps/business-app/src/app/dashboard/crm/leads/quick-add-action.ts",
-      "sha256": "a0c5eb447f33b476505e83f8ce2afcceaba4cefe74940088a33d7d1b081e4fc9",
+      "sha256": "7b81e8a68e1e8ff5d8d90447e6adbaa245a15fe2525ab6020fd58bc9f062f7f8",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },

@@ -15,7 +15,15 @@ import {
   type ProjectGateRequestAuthorityResolver,
 } from './project-gate-v2-transport';
 import { LeadSnapshotTransport } from './lead-snapshot-transport';
-import { LeadReadV2Transport } from './lead-read-v2-transport';
+import {
+  LeadReadV2Transport,
+  type LeadReadV2Admission,
+} from './lead-read-v2-transport';
+import { LeadCreateAdmissionTransport } from './lead-create-admission-transport';
+import {
+  LeadCreateTransport,
+  type LeadCreateRequestAuthorityResolver,
+} from './lead-create-transport';
 import {
   LeadEditTransport,
   type LeadEditRequestAuthorityResolver,
@@ -123,6 +131,33 @@ export function createLeadEditAdmissionTransport(parent: LeadReadAdmission) {
     requestId: randomUUID,
     lifecycle: admissionLifecycle,
   });
+}
+
+/** Explicit capture/directory observations within the existing read lifetime. */
+export function createLeadCreateAdmissionTransport(
+  parent: LeadReadV2Admission,
+) {
+  return new LeadCreateAdmissionTransport(
+    configuration,
+    authController,
+    parent,
+    {
+      requestId: randomUUID,
+      lifecycle: admissionLifecycle,
+    },
+  );
+}
+
+/** Fixed new-lead delivery and receipt paths on the same shared worker. */
+export function createLeadCreateTransport(
+  authorize: LeadCreateRequestAuthorityResolver,
+) {
+  return new LeadCreateTransport(
+    configuration,
+    authController,
+    admissionLifecycle,
+    authorize,
+  );
 }
 
 /** Explicit exact-project header/child admission; no request runs at construction. */

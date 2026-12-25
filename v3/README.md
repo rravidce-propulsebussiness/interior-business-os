@@ -29,6 +29,16 @@ draft discovery, explicit offline queueing and receipt-only recovery. The
 identity, retirement and failed-input recovery. Its finite live admission does
 not provide persistent offline authorization after restart or expiry.
 
+The new-lead route now composes the complete construction/interior intake,
+company-configured questions, private raw drafts and explicit canonical create
+delivery in the same workspace. Lead editing and creation share one installed
+command registry and worker. Saved-draft discovery and attempted-submission
+discovery expose IDs only; exact capture access is required to open input or
+check a receipt. The [capture contract](../docs/v3-lead-create-workspace.md)
+describes atomic raw-image correlation, fixed local retry identities and
+receipt-detail lifetime. This initial lane creates unassigned branch-null leads;
+it does not establish all lead actions or long-lived offline authorization.
+
 - Expo SDK 58, the root frozen pnpm lockfile, shared UI, local company workspaces,
   forms and domain calculations are connected to the existing repository.
 - The existing quotation engine and extracted cutlist engine serve the universal
@@ -161,11 +171,11 @@ company separation, shared decimal quotation calculations, cutlist draft
 preservation, attachment persistence, offline custom-panel CSV downloads, explicit settings/regeneration replacement, seven-page label PDF generation and unconfigured auth/update gates. They do
 not establish all-module behavioral parity.
 
-The project-gate transport now retains its captured session epoch, foreground
+The earlier project-gate transport correction retains its captured session epoch, foreground
 lifetime and deadline through its public return. A retired request cannot return
 a receipt after logout or a background/resume transition. This adds no project
-editing authority; exact-project admission and shared-store integration remain
-implementation work.
+editing authority by itself; the later exact-project admission and shared-store
+integration described above supplies that separate workflow.
 
 Six register regressions exercise failed local reads, retries, first-render
 verified freshness and old-owner/old-attempt results. The 17-case register harness
@@ -184,11 +194,48 @@ retaining the app assertions. Offline acceptance requires no active default and
 no current Internet-capable network; online acceptance requires a validated
 Internet-capable default. Only bounded sanitized transport/count evidence leaves
 the observer. Its 57 Python cases and 19 native build guards passed locally, and
-its published data and three-export/browser jobs subsequently passed. Actual
-emulator outcome remains source-specific. These are point-in-time observations,
-not proof of continuous network isolation.
+its published data and three-export/browser jobs subsequently passed. The exact
+c2cc emulator run also passed: offline observations had no default network and
+zero current internet-capable networks; the app recovered its draft and local
+quotation/BOQ work after restart and retained presentation across reconnect.
+Those are point-in-time observations, not proof of continuous network isolation,
+physical-device behavior or native execution of the later project/create UI.
+
+The c991 functional native-encryption harness adds wrong-workspace-key and
+missing-key acceptance with opaque on-device restoration. Its 84 Python guards
+passed. The c991 APK also compiled and passed independent artifact verification,
+but its emulator run was obstructed by a Pixel Launcher ANR before the encryption
+scenarios began; no native encryption result is accepted from that run. The 8959 Gradle
+cache policy permits cache writes only on trusted `business-os-v3` pushes after
+an observed Maven Central HTTP 429 failure. Dependency pins, TLS and artifact
+acceptance remain unchanged.
 
 ## Parity and retained work
+
+The integrated new-lead slice has passed 603 universal auth/domain tests,
+1,050 directly relevant canonical/server regressions, all 341 data/platform Node
+cases and 114 actual Chromium cases, with no skips. The auth/backend window
+retained 2,850 unchanged source/config inputs; the data/browser window retained
+349 unchanged source/config/test fingerprints. The browser scope includes the actual workspace navigation frame,
+complete raw intake, saved-draft discovery, offline queue recovery and receipt
+visibility under its exact access lifetime. A fresh PostgreSQL 17.7 database with
+both gate and create migrations passed all 15 lead-create proof groups and all
+13 retained project-gate groups. Database sources were unchanged and the
+loopback server was stopped after verification. These local results do not
+establish hosted enrollment, native execution of this feature, full-module
+parity or persistent offline authorization.
+
+All three JavaScript exports and the 13 exported-app Playwright cases also passed,
+with 386 unchanged input hashes and 97 unchanged exported files during the browser
+run. A final lint correction replaces unused metadata omission bindings with
+comparison of the same five strict-schema scalar proof fields; wire and original
+serialization are unchanged. The affected six rendered lead-create cases and
+zero-warning lint over all 55 changed TS/TSX/MJS paths passed afterward. The
+correction also passed 69 affected auth/workflow cases and both TypeScript 6.0.3
+programs with 2,850 unchanged inputs. Its final web, Android and iOS exports also passed with all 386 original input
+hashes unchanged. A separately recorded parser-probe interruption added only
+three generated Python cache files; it changed no original input. The earlier
+full-suite source windows are preserved without relabeling them.
 
 The exact-project workspace integration has passed the app's TypeScript 6.0.3
 runtime/test projects, 534 authentication/domain tests, 322 data/platform Node
@@ -208,7 +255,7 @@ again online after restart or expiry.
 
 [module-parity.json](module-parity.json) is the current generated inventory of the
 canonical Business application. At this checkpoint it discovers 139 screens,
-117 route handlers, 273 exported server actions, 73 module feeds, 67 editor
+120 route handlers, 273 exported server actions, 73 module feeds, 67 editor
 kinds and 13 simple editors. Every route and action keeps its unverified or
 pending status until a corresponding workflow has been exercised. Navigation
 entries, generic forms, registered feeds and passing fixtures do not constitute

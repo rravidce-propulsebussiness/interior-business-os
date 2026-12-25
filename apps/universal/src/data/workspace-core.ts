@@ -1,5 +1,10 @@
 import { sameScope } from './outbox.ts';
 import {
+  LEAD_CREATE_DRAFT_MODULE,
+  LEAD_CREATE_SUBMISSION_MODULE,
+  assertLeadCreateDraftData,
+} from './lead-create-draft-data.ts';
+import {
   PROJECT_GATE_DRAFT_MODULE,
   PROJECT_GATE_SUBMISSION_MODULE,
   assertProjectGateDraftData,
@@ -49,6 +54,10 @@ import type {
   WorkspaceProjectGateDraftHandle,
   WorkspaceProjectGateDraftScopeAdmission,
   WorkspaceProjectGateDraftDirectory,
+  WorkspaceLeadCreateDraftAdmission,
+  WorkspaceLeadCreateDraftHandle,
+  WorkspaceLeadCreateDraftDirectoryAdmission,
+  WorkspaceLeadCreateDraftDirectory,
 } from './workspace-types.ts';
 
 const identity = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,199}$/;
@@ -78,10 +87,14 @@ function sameDraftAuthorization(
     left.edit.enrollmentGeneration === right.edit.enrollmentGeneration &&
     (left.edit.kind === 'lead-edit-v1' && right.edit.kind === 'lead-edit-v1'
       ? left.edit.baseVersion === right.edit.baseVersion
-      : left.edit.kind === 'project-gate-v1' &&
-        right.edit.kind === 'project-gate-v1' &&
-        left.edit.authorizationEpoch === right.edit.authorizationEpoch &&
-        left.edit.projectIncarnation === right.edit.projectIncarnation)
+      : left.edit.kind === 'lead-create-v1' &&
+          right.edit.kind === 'lead-create-v1'
+        ? left.edit.authorizationEpoch === right.edit.authorizationEpoch &&
+          left.edit.catalogEpoch === right.edit.catalogEpoch
+        : left.edit.kind === 'project-gate-v1' &&
+          right.edit.kind === 'project-gate-v1' &&
+          left.edit.authorizationEpoch === right.edit.authorizationEpoch &&
+          left.edit.projectIncarnation === right.edit.projectIncarnation)
   );
 }
 
@@ -109,7 +122,8 @@ export function assertWorkspaceOptions(options: WorkspaceOptions): void {
 function assertIdentity(module: string, id?: string): void {
   if (
     module === 'workspace-commands' ||
-    module === PROJECT_GATE_SUBMISSION_MODULE
+    module === PROJECT_GATE_SUBMISSION_MODULE ||
+    module === LEAD_CREATE_SUBMISSION_MODULE
   )
     throw new WorkspaceAccessDeniedError();
   if (
@@ -305,7 +319,11 @@ export function createWorkspaceStore(
       throw error;
     }
   }
-  function track<T>(identity: string, result: Promise<T>): Promise<T> {
+  function track<T>(
+    identity: string,
+    result: Promise<T>,
+    nonDurableValidation?: (error: unknown) => boolean,
+  ): Promise<T> {
     // Tracking extends only the drain/failure barrier. It must not change tail:
     // a tracked preparation can later enqueue its durable work through write.
     pendingWrites.add(result);
@@ -323,7 +341,15 @@ export function createWorkspaceStore(
       (error) => {
         pendingWrites.delete(result);
         pendingWriteIdentities.delete(result);
-        failedWrites.set(identity, error);
+        // A classified pre-commit intake validation is not a failed durable
+        // command. Do not delete a previous failure with this identity either.
+        let validationOnly = false;
+        try {
+          validationOnly = nonDurableValidation?.(error) === true;
+        } catch {
+          // Classification is private and conservative if its caller fails.
+        }
+        if (!validationOnly) failedWrites.set(identity, error);
         failAuthority(error);
       },
     );
@@ -361,6 +387,7 @@ export function createWorkspaceStore(
     identity: string,
     operation: (check: () => void) => Promise<T>,
     extraGuard?: () => void,
+    nonDurableValidation?: (error: unknown) => boolean,
   ): Promise<T> {
     // Serialize per instance; backend transactions arbitrate other connections/tabs.
     const result = tail.then(async () => {
@@ -375,7 +402,7 @@ export function createWorkspaceStore(
       check();
       return value;
     });
-    track(identity, result);
+    track(identity, result, nonDurableValidation);
     tail = result.catch(() => undefined);
     return result;
   }
@@ -422,7 +449,9 @@ export function createWorkspaceStore(
     id: string,
   ): DraftGrant | undefined {
     if (
-      (module !== 'leads' && module !== PROJECT_GATE_DRAFT_MODULE) ||
+      (module !== 'leads' &&
+        module !== PROJECT_GATE_DRAFT_MODULE &&
+        module !== LEAD_CREATE_DRAFT_MODULE) ||
       access.kind !== 'verified'
     )
       return undefined;
@@ -442,7 +471,9 @@ export function createWorkspaceStore(
   ): boolean {
     if (
       (action !== 'draft:read' && action !== 'draft:write') ||
-      (module !== 'leads' && module !== PROJECT_GATE_DRAFT_MODULE)
+      (module !== 'leads' &&
+        module !== PROJECT_GATE_DRAFT_MODULE &&
+        module !== LEAD_CREATE_DRAFT_MODULE)
     )
       return false;
     if (target) {
@@ -501,7 +532,9 @@ export function createWorkspaceStore(
   }
   function prepareDraftAdmission(
     input:
-      WorkspaceLeadDraftAdmission | WorkspaceProjectGateDraftScopeAdmission,
+      | WorkspaceLeadDraftAdmission
+      | WorkspaceProjectGateDraftScopeAdmission
+      | WorkspaceLeadCreateDraftAdmission,
     module: string,
     projectId?: string,
   ) {
@@ -533,14 +566,19 @@ export function createWorkspaceStore(
       !authorization.edit ||
       (module === 'leads'
         ? authorization.edit.kind !== 'lead-edit-v1'
-        : module !== PROJECT_GATE_DRAFT_MODULE ||
-          authorization.edit.kind !== 'project-gate-v1')
+        : module === LEAD_CREATE_DRAFT_MODULE
+          ? authorization.edit.kind !== 'lead-create-v1'
+          : module !== PROJECT_GATE_DRAFT_MODULE ||
+            authorization.edit.kind !== 'project-gate-v1')
     )
       throw new WorkspaceAccessDeniedError();
     return { authorization, assertAdmission, subscribeRetirement };
   }
   function installDraftGrant(
-    input: WorkspaceLeadDraftAdmission | WorkspaceProjectGateDraftAdmission,
+    input:
+      | WorkspaceLeadDraftAdmission
+      | WorkspaceProjectGateDraftAdmission
+      | WorkspaceLeadCreateDraftAdmission,
     module: string,
     id: string,
     projectId?: string,
@@ -749,6 +787,178 @@ export function createWorkspaceStore(
       },
     });
   }
+  function admitLeadCreateDraft(
+    input: WorkspaceLeadCreateDraftAdmission,
+  ): WorkspaceLeadCreateDraftHandle {
+    guard();
+    // An empty internal resource ID matches only the organization capability.
+    authority.assert('record:read', 'leads', {
+      id: '',
+      projection: 'lead-root-v1',
+    });
+    authority.assert('projection:replace', 'leads', {
+      id: '',
+      projection: 'lead-root-v1',
+    });
+    if (input?.branchId !== null) throw new WorkspaceAccessDeniedError();
+    const grant = installDraftGrant(
+      input,
+      LEAD_CREATE_DRAFT_MODULE,
+      input?.draftId,
+    );
+    if (grant.authorization.edit?.kind !== 'lead-create-v1')
+      throw new WorkspaceAccessDeniedError();
+    return Object.freeze({
+      draftId: grant.id,
+      metadata: grant.authorization.edit,
+      assertCurrent: grant.assertCurrent,
+      close: () => grant.retire(),
+    });
+  }
+  function discoverLeadCreateDrafts(
+    input: WorkspaceLeadCreateDraftDirectoryAdmission,
+  ): WorkspaceLeadCreateDraftDirectory {
+    guard();
+    if (
+      access.kind !== 'verified' ||
+      input?.readOptions?.access.kind !== 'verified' ||
+      input.readOptions.access.getAuthority !== access.getAuthority ||
+      input.readOptions.access.fingerprint !== access.fingerprint ||
+      input.readOptions.now !== options.now ||
+      !sameScope(input.readOptions.scope, scope) ||
+      typeof input.assertCurrent !== 'function' ||
+      typeof input.subscribeRetirement !== 'function' ||
+      !/^[a-f0-9]{64}$/.test(input.authorizationEpoch) ||
+      !/^[a-f0-9]{64}$/.test(input.catalogEpoch) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
+        input.enrollmentGeneration,
+      )
+    )
+      throw new WorkspaceAccessDeniedError();
+    const assertAdmission = input.assertCurrent.bind(input);
+    const subscribeRetirement = input.subscribeRetirement.bind(input);
+    const captured = Object.freeze({
+      fingerprint: access.fingerprint,
+      authorizationEpoch: input.authorizationEpoch,
+      catalogEpoch: input.catalogEpoch,
+      enrollmentGeneration: input.enrollmentGeneration,
+    });
+    let closed = false;
+    let stop = () => {};
+    let after: string | undefined;
+    let done = false;
+    let pageTail: Promise<unknown> = Promise.resolve();
+    const closeDirectory = () => {
+      if (closed) return;
+      closed = true;
+      gateDraftDirectories.delete(closeDirectory);
+      stop();
+    };
+    const assertCurrent = () => {
+      try {
+        guard();
+        if (closed) throw new WorkspaceAccessDeniedError();
+        assertAdmission();
+        authority.assert('record:read', 'leads', {
+          id: '',
+          projection: 'lead-root-v1',
+        });
+        authority.assert('projection:replace', 'leads', {
+          id: '',
+          projection: 'lead-root-v1',
+        });
+        guard();
+        if (closed) throw new WorkspaceAccessDeniedError();
+      } catch {
+        closeDirectory();
+        throw new WorkspaceAccessDeniedError();
+      }
+    };
+    assertCurrent();
+    gateDraftDirectories.add(closeDirectory);
+    try {
+      const unsubscribe = subscribeRetirement(closeDirectory);
+      if (closed) {
+        unsubscribe();
+        throw new WorkspaceAccessDeniedError();
+      }
+      stop = unsubscribe;
+      assertCurrent();
+    } catch (error) {
+      closeDirectory();
+      throw error;
+    }
+    return Object.freeze({
+      assertCurrent,
+      close: closeDirectory,
+      nextPage() {
+        const pending = pageTail
+          .then(() =>
+            read(async () => {
+              assertCurrent();
+              if (done)
+                return Object.freeze({
+                  ids: Object.freeze([] as string[]),
+                  done: true,
+                });
+              const rows = await persistence.list(
+                'draft',
+                LEAD_CREATE_DRAFT_MODULE,
+                {
+                  limit: 64,
+                  offset: 0,
+                  ...(after === undefined ? {} : { after }),
+                },
+              );
+              assertCurrent();
+              if (rows.length > 64)
+                throw new Error('Invalid lead capture discovery page');
+              let previous = after ?? '';
+              const ids: string[] = [];
+              for (const row of rows) {
+                if (
+                  row.kind !== 'draft' ||
+                  row.module !== LEAD_CREATE_DRAFT_MODULE ||
+                  row.deleted !== 0 ||
+                  row.id <= previous ||
+                  !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
+                    row.id,
+                  )
+                )
+                  throw new Error('Invalid lead capture discovery page');
+                previous = row.id;
+                const auth = row.authorization;
+                // Directory authority permits IDs under this current stable tuple,
+                // not raw access under another capture's purpose fingerprint.
+                if (
+                  auth?.fingerprint === captured.fingerprint &&
+                  auth.projection === undefined &&
+                  auth.branchId === undefined &&
+                  auth.projectId === undefined &&
+                  auth.edit?.kind === 'lead-create-v1' &&
+                  auth.edit.authorizationEpoch ===
+                    captured.authorizationEpoch &&
+                  auth.edit.catalogEpoch === captured.catalogEpoch &&
+                  auth.edit.enrollmentGeneration ===
+                    captured.enrollmentGeneration
+                )
+                  ids.push(row.id);
+              }
+              assertCurrent();
+              if (rows.length) after = previous;
+              done = rows.length < 64;
+              return Object.freeze({ ids: Object.freeze(ids), done });
+            }, assertCurrent),
+          )
+          .then((page) => {
+            assertCurrent();
+            return page;
+          });
+        pageTail = pending.catch(() => undefined);
+        return pending;
+      },
+    });
+  }
   function mayReadRow(row: WorkspaceRow, used?: Set<DraftGrant>): boolean {
     guard();
     if (access.kind === 'fixture') return true;
@@ -932,6 +1142,8 @@ export function createWorkspaceStore(
         validateLeadDraftData(data);
       else if (grant?.authorization.edit?.kind === 'project-gate-v1')
         assertProjectGateDraftData(data);
+      else if (grant?.authorization.edit?.kind === 'lead-create-v1')
+        assertLeadCreateDraftData(data);
       json = encodeData(data);
       validateDraftWrite(expected(), json);
     } catch (error) {
@@ -1241,6 +1453,8 @@ export function createWorkspaceStore(
       return everAdmittedEdit;
     },
     admitLeadDraft,
+    admitLeadCreateDraft,
+    discoverLeadCreateDrafts,
     admitProjectGateDraft,
     discoverProjectGateDrafts,
     can(action, module, target) {
@@ -1248,7 +1462,8 @@ export function createWorkspaceStore(
         guard();
         if (
           module === 'workspace-commands' ||
-          module === PROJECT_GATE_SUBMISSION_MODULE
+          module === PROJECT_GATE_SUBMISSION_MODULE ||
+          module === LEAD_CREATE_SUBMISSION_MODULE
         )
           return false;
         if (access.kind === 'fixture') return true;

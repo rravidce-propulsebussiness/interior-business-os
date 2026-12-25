@@ -14843,6 +14843,30 @@ export interface Database {
         Returns: Json;
       };
       universal_lead_authority: { Args: { p_org: string }; Returns: Json };
+      universal_lead_create_admission: {
+        Args: { p_org: string; p_draft: string | null; p_purpose: string };
+        Returns: Json;
+      };
+      universal_lead_create_commit: {
+        Args: {
+          p_org: string;
+          p_submission: string;
+          p_original: string;
+          p_origin: Json;
+          p_expected: Json;
+        };
+        Returns: Json;
+      };
+      universal_lead_create_receipt_read: {
+        Args: {
+          p_org: string;
+          p_submission: string;
+          p_original: string;
+          p_origin: Json;
+          p_expected: Json;
+        };
+        Returns: Json;
+      };
       universal_lead_edit_admission: {
         Args: { p_org: string; p_lead: string; p_purpose: string };
         Returns: Json;

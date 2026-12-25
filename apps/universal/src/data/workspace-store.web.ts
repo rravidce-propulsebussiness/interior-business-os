@@ -24,6 +24,7 @@ import {
   WorkspaceDraftCompletionSuppressed,
 } from './workspace-draft-completion.ts';
 import { PROJECT_GATE_DRAFT_MODULE } from './project-gate-draft-data.ts';
+import { LEAD_CREATE_DRAFT_MODULE } from './lead-create-draft-data.ts';
 import {
   createWorkspaceAuthorityBoundary,
   nextAuthorityBinding,
@@ -46,7 +47,7 @@ export type {
 } from './workspace-types.ts';
 
 type EncryptedRow = Omit<WorkspaceRow, 'json'> & {
-  envelopeVersion?: 2 | 3 | 4 | 5;
+  envelopeVersion?: 2 | 3 | 4 | 5 | 6;
   iv: Uint8Array<ArrayBuffer>;
   ciphertext: ArrayBuffer;
 };
@@ -298,7 +299,7 @@ export async function openWorkspaceStore(
       openingGuard();
     }
     function associatedData(
-      row: Omit<WorkspaceRow, 'json'> & { envelopeVersion?: 2 | 3 | 4 | 5 },
+      row: Omit<WorkspaceRow, 'json'> & { envelopeVersion?: 2 | 3 | 4 | 5 | 6 },
     ): Uint8Array<ArrayBuffer> {
       const legacy = [
         scopeIdentity,
@@ -319,7 +320,8 @@ export async function openWorkspaceStore(
         row.envelopeVersion !== 2 &&
         row.envelopeVersion !== 3 &&
         row.envelopeVersion !== 4 &&
-        row.envelopeVersion !== 5
+        row.envelopeVersion !== 5 &&
+        row.envelopeVersion !== 6
       )
         throw new Error('Unsupported workspace encryption envelope');
       if (row.envelopeVersion === 2 && row.authorization !== undefined)
@@ -339,7 +341,8 @@ export async function openWorkspaceStore(
       if (
         (row.envelopeVersion === 3 ||
           row.envelopeVersion === 4 ||
-          row.envelopeVersion === 5) &&
+          row.envelopeVersion === 5 ||
+          row.envelopeVersion === 6) &&
         !authorization
       )
         throw new Error('Missing workspace authority metadata');
@@ -367,6 +370,18 @@ export async function openWorkspaceStore(
         authorization?.edit?.kind !== 'project-gate-v1'
       )
         throw new Error('Missing gate draft admission metadata');
+      if (
+        authorization?.edit?.kind === 'lead-create-v1' &&
+        (row.envelopeVersion !== 6 ||
+          row.kind !== 'draft' ||
+          row.module !== LEAD_CREATE_DRAFT_MODULE)
+      )
+        throw new Error('Unauthenticated lead capture admission metadata');
+      if (
+        row.envelopeVersion === 6 &&
+        authorization?.edit?.kind !== 'lead-create-v1'
+      )
+        throw new Error('Missing lead capture admission metadata');
       return new TextEncoder().encode(
         JSON.stringify([
           ...legacy,
@@ -375,7 +390,8 @@ export async function openWorkspaceStore(
           row.feed?.revision ?? null,
           ...(row.envelopeVersion === 3 ||
           row.envelopeVersion === 4 ||
-          row.envelopeVersion === 5
+          row.envelopeVersion === 5 ||
+          row.envelopeVersion === 6
             ? [
                 authorization!.fingerprint,
                 authorization!.projection ?? null,
@@ -404,6 +420,18 @@ export async function openWorkspaceStore(
                 authorization.submission?.revision ?? null,
               ]
             : []),
+          ...(row.envelopeVersion === 6 &&
+          authorization?.edit?.kind === 'lead-create-v1'
+            ? [
+                authorization.edit.kind,
+                authorization.edit.fingerprint,
+                authorization.edit.enrollmentGeneration,
+                authorization.edit.authorizationEpoch,
+                authorization.edit.catalogEpoch,
+                authorization.submission?.id ?? null,
+                authorization.submission?.revision ?? null,
+              ]
+            : []),
         ]),
       );
     }
@@ -411,13 +439,15 @@ export async function openWorkspaceStore(
       const { json, ...fields } = row;
       const metadata = {
         ...fields,
-        envelopeVersion: (row.authorization?.edit?.kind === 'project-gate-v1'
-          ? 5
-          : row.authorization?.edit
-            ? 4
-            : row.authorization
-              ? 3
-              : 2) as 2 | 3 | 4 | 5,
+        envelopeVersion: (row.authorization?.edit?.kind === 'lead-create-v1'
+          ? 6
+          : row.authorization?.edit?.kind === 'project-gate-v1'
+            ? 5
+            : row.authorization?.edit
+              ? 4
+              : row.authorization
+                ? 3
+                : 2) as 2 | 3 | 4 | 5 | 6,
       };
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const ciphertext = await crypto.subtle.encrypt(

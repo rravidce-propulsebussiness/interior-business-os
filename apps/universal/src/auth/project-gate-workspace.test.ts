@@ -58,6 +58,7 @@ describe('one project capture through the actual SQLite workspace and authentica
     expect(canOpenWorkspaceRoute(owner.store, '/modules')).toBe(true);
     expect(canOpenWorkspaceRoute(owner.store, '/modules/projects')).toBe(true);
     expect(canOpenWorkspaceRoute(owner.store, '/modules/leads')).toBe(false);
+    expect(canOpenWorkspaceRoute(owner.store, '/lead-create')).toBe(false);
     expect(canOpenWorkspaceRoute(owner.store, '/quotations')).toBe(false);
     expect(
       (await owner.store.getDraft('project-gate-drafts', owner.editor.draftId))

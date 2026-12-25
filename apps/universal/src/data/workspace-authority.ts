@@ -64,8 +64,17 @@ export type WorkspaceProjectGateDraftMetadata = Readonly<{
   authorizationEpoch: string;
   projectIncarnation: string;
 }>;
+export type WorkspaceLeadCreateDraftMetadata = Readonly<{
+  kind: 'lead-create-v1';
+  fingerprint: string;
+  enrollmentGeneration: string;
+  authorizationEpoch: string;
+  catalogEpoch: string;
+}>;
 export type WorkspaceDraftMetadata =
-  WorkspaceLeadDraftMetadata | WorkspaceProjectGateDraftMetadata;
+  | WorkspaceLeadDraftMetadata
+  | WorkspaceProjectGateDraftMetadata
+  | WorkspaceLeadCreateDraftMetadata;
 export type WorkspaceProjectGateSubmission = Readonly<{
   id: string;
   revision: number;
@@ -205,12 +214,31 @@ export function storedWorkspaceAuthorization(
         metadata.projectId === undefined
       )
         invalid();
+    } else if (edit.kind === 'lead-create-v1') {
+      if (
+        Object.keys(edit).length !== 5 ||
+        Object.keys(edit).some(
+          (key) =>
+            ![
+              'kind',
+              'fingerprint',
+              'enrollmentGeneration',
+              'authorizationEpoch',
+              'catalogEpoch',
+            ].includes(key),
+        ) ||
+        !fingerprint.test(edit.authorizationEpoch) ||
+        !fingerprint.test(edit.catalogEpoch) ||
+        metadata.branchId !== undefined ||
+        metadata.projectId !== undefined
+      )
+        invalid();
     } else invalid();
   }
   const submission = metadata.submission;
   if (
     submission !== undefined &&
-    (edit?.kind !== 'project-gate-v1' ||
+    ((edit?.kind !== 'project-gate-v1' && edit?.kind !== 'lead-create-v1') ||
       !submission ||
       typeof submission !== 'object' ||
       Array.isArray(submission) ||

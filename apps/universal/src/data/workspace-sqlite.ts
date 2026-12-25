@@ -18,6 +18,7 @@ import {
   WorkspaceDraftCompletionSuppressed,
 } from './workspace-draft-completion.ts';
 import { PROJECT_GATE_DRAFT_MODULE } from './project-gate-draft-data.ts';
+import { LEAD_CREATE_DRAFT_MODULE } from './lead-create-draft-data.ts';
 import {
   createWorkspaceAuthorityBoundary,
   nextAuthorityBinding,
@@ -92,7 +93,9 @@ function decode(row: SqlRow): WorkspaceRow {
       row.module !==
         (authorization.edit.kind === 'lead-edit-v1'
           ? 'leads'
-          : PROJECT_GATE_DRAFT_MODULE))
+          : authorization.edit.kind === 'lead-create-v1'
+            ? LEAD_CREATE_DRAFT_MODULE
+            : PROJECT_GATE_DRAFT_MODULE))
   )
     throw new Error('Invalid scoped draft metadata');
   if (

@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
+  validateLeadIntakeRequirements,
+  leadIntakeInputSchema,
+} from '@business-os/core/lead-intake';
+import {
   mapRequirementField,
   requirementKey,
   quickRequirementFields,
@@ -37,14 +41,51 @@ describe('Removed lead field settings preserve existing Leads functionality', ()
     expect(lead).toMatch(
       /quickRequirementFields\(requirementFields,\s*service\)/,
     );
-    expect(lead).toMatch(/extraRequirements:\s*Object\.fromEntries/);
+    expect(lead).toMatch(/extraRequirements:\s*prepareLeadIntakeRawAnswers/);
     expect(action).toContain('s.crm.search(');
     expect(action).toMatch(
       /'crm_requirement_fields',\s*\{\s*active:\s*true\s*\}/,
     );
-    expect(action).toMatch(/if\s*\(field.required\)\s*return/);
-    expect(action).toContain('field.options.includes(answer)');
-    expect(action).toMatch(/Object\.assign\(requirements,\s*validExtra\)/);
+    expect(action).toContain('validateLeadIntakeRequirements(data, allowed)');
+    expect(action).toContain('buildLeadIntakePayload(');
+    const data = leadIntakeInputSchema.parse({
+      name: 'Customer',
+      phone: '123',
+      email: '',
+      location: '',
+      pincode: '',
+      notes: '',
+      service: 'construction',
+      sourceId: '11111111-1111-4111-8111-111111111111',
+      stageId: '22222222-2222-4222-8222-222222222222',
+      extraRequirements: {},
+    });
+    const field: QuickRequirementField = {
+      id: 'field',
+      version: 1,
+      name: 'Material',
+      key: 'material',
+      sortOrder: 1,
+      active: true,
+      required: true,
+      industryId: null,
+      fieldType: 'select',
+      options: ['Wood'],
+      service: null,
+    };
+    expect(validateLeadIntakeRequirements(data, [field]).ok).toBe(false);
+    expect(
+      validateLeadIntakeRequirements(
+        { ...data, extraRequirements: { material: 'Unconfigured' } },
+        [field],
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateLeadIntakeRequirements(
+        { ...data, extraRequirements: { material: 'Wood' } },
+        [field],
+      ),
+    ).toEqual({ ok: true, values: { material: 'Wood' } });
   });
   it('never repeats questions the original Add Lead form already contains', () => {
     const base = {

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "checkpointDate": "2026-12-25",
-  "scope": "Exact-project shared gate admission, encrypted drafts, immutable delivery and receipt recovery, plus retained lead workflows. Local and published CI evidence is source-specific; production, all-module, hosted and physical-device acceptance remain false.",
+  "scope": "Shared new-lead capture, canonical create receipts, existing lead editing and exact-project gate workflow on one installed workspace engine. Local and published CI evidence is source-specific; production, all-module, hosted and physical-device acceptance remain false.",
   "productionReleaseAccepted": false,
   "allModuleParityAccepted": false,
   "hostedStagingAccepted": false,
@@ -1283,6 +1283,166 @@
       "exportFilesVerified": 43,
       "sourceDriftObserved": false,
       "exportDriftObserved": false
+    },
+    {
+      "id": "lead-create-server-focused-local",
+      "status": "passed",
+      "testsPassed": 123,
+      "testFiles": 5,
+      "sourceBase": "c2cc7d323916a61927066d103c6b3e7f00a4fa02",
+      "evidenceFile": "Business_OS_3_Lead_Create_Server_Validation_2026-12-25.json",
+      "scope": "Frozen 23-file shared intake, HTTP/SQL600 and retained Next helper stage; root integration separately runs combined500/600 and broader regressions.",
+      "limitation": "Synthetic issuer/provider HTTP and local SQL, no hosted enrollment or native execution."
+    },
+    {
+      "id": "lead-create-workflow-local",
+      "status": "passed",
+      "testsPassed": 22,
+      "testFiles": 1,
+      "compiler": "TypeScript 6.0.3 runtime/tests",
+      "evidenceFile": "Business_OS_3_Lead_Create_Workflow_Validation_2026-12-25.json",
+      "scope": "Actual SQLite with production client transports/policies/coordinator and synthetic HTTP; includes one-worker family isolation, atomic raw capture, uncertain recovery, exact target pair and exact recovery child display lifetime.",
+      "limitation": "Overlaps integrated auth/domain suite; not device SQLCipher, production or long-lived offline authority."
+    },
+    {
+      "id": "lead-create-storage-local",
+      "status": "passed",
+      "nodeTestsPassed": 208,
+      "chromiumTestsPassed": 59,
+      "evidenceFile": "Business_OS_3_Lead_Create_Data_Validation_2026-12-25.json",
+      "scope": "19 new SQLite and 9 new Chromium cases with retained common-engine regressions, 17 owned sources and 181 inputs unchanged.",
+      "limitation": "Overlaps integrated foundation/browser suites; finite runtime grants, no native encryption claim."
+    },
+    {
+      "id": "lead-create-integrated-data-platform-local",
+      "status": "passed",
+      "nodeTestsPassed": 341,
+      "nodeTestFiles": 34,
+      "chromiumTestsPassed": 114,
+      "chromiumTestFiles": 12,
+      "skipped": 0,
+      "sourceFingerprintsUnchanged": 349,
+      "evidenceFile": "Business_OS_3_Lead_Create_Integrated_Data_Platform_Validation_2026-12-25.json",
+      "scope": "Integrated existing SQLite/IndexedDB workspace and shared rendered UI, including new-lead capture and retained gate/edit behavior. Script guards are separate.",
+      "limitation": "Synthetic HTTP/platform services; this frozen source window precedes the separately recorded final transport lint correction and is not hosted/native acceptance."
+    },
+    {
+      "id": "lead-create-project-gate-combined-postgresql-local",
+      "status": "passed",
+      "runtime": "PostgreSQL 17.7",
+      "client": "psql 17.12 Debian",
+      "leadCreateProofGroups": 15,
+      "leadCreateSeconds": 76.05,
+      "projectGateProofGroups": 13,
+      "projectGateSeconds": 85.83,
+      "productionAccess": false,
+      "serverStopped": true,
+      "sourceFilesChanged": [],
+      "evidenceFile": "isolated-postgresql-universal-lead-create-root-integration-results.json",
+      "scope": "Fresh loopback database with both universal gate migration500 and lead-create migration600, canonical retained writer/receipt and concurrency/authority checks.",
+      "limitation": "Actual isolated SQL transactions; no hosted deployment or tenant enrollment."
+    },
+    {
+      "id": "lead-create-integrated-auth-backend-local",
+      "status": "passed",
+      "universalAuthDomainTests": 603,
+      "universalTestFiles": 33,
+      "canonicalRegressionTests": 1050,
+      "canonicalTestFiles": 24,
+      "compilerPrograms": [
+        "universal runtime TypeScript 6.0.3",
+        "universal test TypeScript 6.0.3",
+        "core TypeScript 5.9.3",
+        "database TypeScript 5.9.3",
+        "business-app TypeScript 5.9.3"
+      ],
+      "sourceFingerprintsUnchanged": 2850,
+      "evidenceFile": "Business_OS_3_Lead_Create_Integrated_Validation_2026-12-25.json",
+      "scope": "Full universal auth/domain and directly relevant canonical lead/gate/server selection, plus five strict noEmit compiler programs.",
+      "limitation": "Frozen window precedes the separately checked five-scalar transport lint correction; focused counts overlap these totals. No hosted/native acceptance or new Next production build is claimed."
+    },
+    {
+      "id": "lead-create-integrated-exported-web-local",
+      "status": "passed",
+      "playwrightTestsPassed": 13,
+      "skipped": 0,
+      "flaky": 0,
+      "sourceFingerprintsUnchanged": 386,
+      "exportedFileHashesUnchanged": 97,
+      "evidenceFile": "lead-create-exported-acceptance-result.json",
+      "scope": "Three platform JavaScript exports and exported-app desktop/mobile/offline regression suite on the captured pre-correction source.",
+      "limitation": "The sole later transport comparison correction has its own final export and affected-workflow supplement. These 13 presentation cases were not repeated for that internal comparison-only change."
+    },
+    {
+      "id": "lead-create-final-owned-lint-local",
+      "status": "passed",
+      "sourceFiles": 55,
+      "warnings": 0,
+      "seconds": 17.918,
+      "evidenceFile": "lead-create-changed-lint-final.json",
+      "scope": "All changed TypeScript, TSX and MJS files, including retained quick-add helpers and generated database types, after the fixed scalar proof comparison.",
+      "limitation": "Static lint does not establish runtime acceptance."
+    },
+    {
+      "id": "lead-create-final-rendered-supplement-local",
+      "status": "passed",
+      "chromiumTestsPassed": 6,
+      "skipped": 0,
+      "durationMs": 22773.422251,
+      "evidenceFile": "lead-create-final-transport-rendered.log",
+      "transportSha256": "50294e117641a2df218de2739a46877fea90f735bdac2cd215139108c919d48b",
+      "scope": "Actual WorkspaceFrame/navigation and new-lead UI, real IndexedDB/WebCrypto, production transports/controller and synthetic HTTP after the sole scalar-comparison correction.",
+      "limitation": "Overlaps the prior 114-case full browser suite; this is affected-feature revalidation, not six additional distinct coverage cases."
+    },
+    {
+      "id": "lead-create-final-correlation-supplement-local",
+      "status": "passed",
+      "testsPassed": 69,
+      "testFiles": 3,
+      "counts": {
+        "admission": 24,
+        "transport": 23,
+        "workflow": 22
+      },
+      "compiler": "TypeScript 6.0.3 runtime and tests",
+      "sourceFingerprintsUnchanged": 2850,
+      "onlyDeltaFromBroadWindow": "apps/universal/src/auth/lead-create-transport.ts",
+      "transportSha256": "50294e117641a2df218de2739a46877fea90f735bdac2cd215139108c919d48b",
+      "lintWarnings": 0,
+      "formatPassed": true,
+      "evidenceFile": "Business_OS_3_Lead_Create_Correlation_Supplement_2026-12-25.json",
+      "scope": "Independent review and affected auth/workflow/compiler revalidation after replacing unused metadata omission bindings with the same five strict-schema scalar equality checks.",
+      "limitation": "Overlaps the 603-test full universal suite; original and wire serialization unchanged; no hosted/native acceptance."
+    },
+    {
+      "id": "lead-create-final-three-exports-local",
+      "status": "passed",
+      "platforms": ["web", "android", "ios"],
+      "seconds": {
+        "web": 12.365,
+        "android": 59.243,
+        "ios": 46.513
+      },
+      "originalInputHashesUnchanged": 386,
+      "finalExportedFiles": 97,
+      "evidenceFile": "lead-create-post-lint-exports-acceptance-result.json",
+      "scope": "Final frozen source after the independently reviewed scalar proof comparison; JavaScript bundles for all three platforms.",
+      "generatedArtifactInterruption": "A parser probe added three Python bytecode cache files during Android export. All 386 original hashes were unchanged; raw 389-file snapshot and exact created-cache hashes are preserved; only those agent-created caches were removed before iOS.",
+      "limitation": "No repeated 13-case presentation run is claimed on these final bundle bytes; affected 69 auth/workflow and 6 rendered cases passed separately. JavaScript export is not APK/IPA compilation."
+    },
+    {
+      "id": "native-c991-runtime-attempt",
+      "status": "failed",
+      "sourceCommit": "c99174cfbcc4a0064937a5838c5ffd577f6352d7",
+      "runId": 51804368418,
+      "jobId": 160161132016,
+      "evidenceFile": "github-c991-emulator-failure.json",
+      "androidArtifactIndependentVerification": "passed separately",
+      "observedFailureUi": "Android-owned Pixel Launcher is not responding dialog; existing handler recognizes this exact dialog.",
+      "failedStage": "First lead register return after typing a synthetic draft, before process recovery, reconnect or encryption scenarios.",
+      "nativeEncryptionAttempted": false,
+      "nativeEncryptionAccepted": false,
+      "limitation": "Evidence does not identify a storage defect or prove a particular UI recovery fix. No speculative retry or acceptance relaxation."
     }
   ],
   "unverifiedCapabilities": [
@@ -1298,10 +1458,10 @@
     "Complete normalized-domain local storage and all command-family delivery"
   ],
   "publishedCiCheckpoint": {
-    "commit": "c2cc7d323916a61927066d103c6b3e7f00a4fa02",
-    "tree": "6b75ed500b2c30f9fb17541873552f2c0ab61ad3",
+    "commit": "8959bc46ac4106e22751bdf13388fb11cbb3c05c",
+    "tree": "acb92d2fdd7093f657a9a779a74bd76dc5a959ce",
     "productionDeployment": false,
-    "scope": "Latest published checkpoint before the local project-gate integration adds the independently reviewed Android default-network observer. Earlier 8fec data/three-export/browser and 2de3 Android runtime/iOS compile results remain attributed to their original sources; c2cc CI and later integration have separate gates."
+    "scope": "Published base before this new-lead integration. Exact c2cc Android artifact/network-runtime acceptance, c991 functional encryption harness and 8959 trusted-branch Gradle-cache policy remain tied to their source commits. This new feature requires its own CI after publication."
   },
   "databaseEvidenceArtifacts": [
     {
@@ -1439,5 +1599,22 @@
     "group": "v3-universal-${{ github.ref }}-${{ github.sha }}",
     "cancelInProgress": true,
     "scope": "Duplicate runs of the same ref and commit only; separate commits retain their native validation jobs. Validation has no deployment."
+  },
+  "leadCreateReceiptIdentity": {
+    "canonicalDatabaseBinding": [
+      "actorId",
+      "organizationId",
+      "submissionId",
+      "exact serialized original body",
+      "exact retained origin including draftId"
+    ],
+    "generatedIdentity": ["leadId", "leadNumber", "committedVersion"],
+    "serializedJsonLexicalBytesStoredBySql": true,
+    "unknownMeansUncommitted": false,
+    "automaticReplay": false,
+    "localCommandEnvelopeVersion": 4,
+    "browserDraftEnvelopeVersion": 6,
+    "secondPersistenceOrSyncEngine": false,
+    "offlineAuthority": "Finite foreground parent and purpose-specific child observations; not a persisted offline issuer ticket."
   }
 }

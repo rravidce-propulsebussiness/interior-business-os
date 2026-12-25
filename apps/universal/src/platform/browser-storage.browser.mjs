@@ -36,6 +36,10 @@ const files = new Map([
     new URL('../data/workspace-command-codec.ts', import.meta.url),
   ],
   [
+    'data/lead-create-draft-data.ts',
+    new URL('../data/lead-create-draft-data.ts', import.meta.url),
+  ],
+  [
     'data/project-gate-draft-data.ts',
     new URL('../data/project-gate-draft-data.ts', import.meta.url),
   ],
