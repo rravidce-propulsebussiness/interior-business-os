@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { authController } from '../auth/client';
 import {
@@ -34,8 +34,6 @@ export function StagingAndroidRegistration({
   disabled: boolean;
 }) {
   const [owner] = useState(() => ({
-    active: false,
-    pending: false,
     scope: authController.scope.capture(),
     workflow: new AndroidRegistrationWorkflow(
       authController.scope,
@@ -46,17 +44,19 @@ export function StagingAndroidRegistration({
       ),
     ),
   }));
+  const active = useRef(false);
+  const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   useLayoutEffect(() => {
-    owner.active = true;
+    active.current = true;
     return () => {
-      owner.active = false;
+      active.current = false;
     };
-  }, [owner]);
+  }, []);
   const configuration = authController.configuration;
   const current = () =>
-    owner.active && authController.scope.isCurrent(owner.scope);
+    active.current && authController.scope.isCurrent(owner.scope);
   if (
     !configuration.enabled ||
     configuration.config.environment !== 'staging' ||
@@ -66,15 +66,15 @@ export function StagingAndroidRegistration({
     return null;
 
   async function act(action: AndroidRegistrationAction) {
-    if (!current() || disabled || !online || owner.pending) return;
-    owner.pending = true;
+    if (!current() || disabled || !online || pending.current) return;
+    pending.current = true;
     setBusy(true);
     setMessage('');
     try {
       const result = await owner.workflow.run(action, current);
       if (current()) setMessage(observationText(result));
     } finally {
-      owner.pending = false;
+      pending.current = false;
       if (current()) setBusy(false);
     }
   }
