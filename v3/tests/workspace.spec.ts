@@ -452,6 +452,13 @@ test('attachments persist and remain isolated between workspaces', async ({
   await expect(
     page.getByRole('button', { name: 'Share site-note.txt' }),
   ).toBeVisible();
+  const search = page.getByRole('textbox', { name: 'Search local documents' });
+  await search.fill('unmatched-document');
+  await expect(page.getByText('No documents on this page')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Share site-note.txt' }),
+  ).toHaveCount(0);
+  await search.fill('SITE-NOTE');
   await page.getByRole('button', { name: 'Remove site-note.txt' }).click();
   await page.getByRole('button', { name: 'Keep file' }).click();
   await page.reload();

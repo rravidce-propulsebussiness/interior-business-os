@@ -1,8 +1,17 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
+import { documentFile } from '../data/document-file';
 import { useLocalRows, useWorkspace } from '../data/WorkspaceProvider';
 import type { LocalAttachment } from '../platform/device-types';
-import { Button, Card, Empty, Notice, Screen, ui } from '../ui/components';
+import {
+  Button,
+  Card,
+  Empty,
+  Field,
+  Notice,
+  Screen,
+  ui,
+} from '../ui/components';
 import { useAttachmentCapture } from '../ui/useAttachmentCapture';
 
 export default function Documents() {
@@ -12,18 +21,28 @@ export default function Documents() {
     id: string;
     revision: number;
   } | null>(null);
-  const [pagination, setPagination] = useState({ store, page: 0 });
+  const [pagination, setPagination] = useState({
+    store,
+    page: 0,
+    search: '',
+  });
+  const search = pagination.store === store ? pagination.search : '';
+  const find = (value: string) => {
+    setRemoval(null);
+    setPagination({ store, search: value.slice(0, 500), page: 0 });
+  };
   const page = pagination.store === store ? pagination.page : 0;
   const setPage = (next: (page: number) => number) => {
     setRemoval(null);
     setPagination((previous) => ({
       store,
+      search,
       page: next(previous.store === store ? previous.page : 0),
     }));
   };
   const { drafts, loading, error, moreDrafts } = useLocalRows(
     'attachments',
-    '',
+    search,
     page * 25,
   );
   const { task, capture } = useAttachmentCapture();
@@ -90,22 +109,47 @@ export default function Documents() {
           connected in this development build.
         </Text>
       </Card>
+      <Field
+        label="Search local documents"
+        placeholder="File, project or milestone"
+        value={search}
+        onChange={find}
+      />
+      {!!search && (
+        <Button title="Clear search" secondary onPress={() => find('')} />
+      )}
       {!!task.message && <Notice>{task.message}</Notice>}
       {!!error && <Notice error>{error}</Notice>}
       {loading ? (
         <Text style={ui.muted}>Opening local documents…</Text>
       ) : (
+        !error &&
         !drafts.length && (
           <Empty
-            title="No saved documents"
-            detail="Choose a file, capture a photo, or save a PDF from a quotation, BOQ or cutlist."
+            title={
+              page || search.trim()
+                ? 'No documents on this page'
+                : 'No saved documents'
+            }
+            detail={
+              page
+                ? 'Return to the previous page.'
+                : search.trim()
+                  ? 'Try a different search or clear the filter.'
+                  : 'Choose a file, capture a photo, or save a PDF from a quotation, BOQ or cutlist.'
+            }
           />
         )
       )}
       {drafts.map((draft) => {
-        const attachment = draft.data.attachment as unknown as
-          LocalAttachment | undefined;
-        if (!attachment || attachment.id !== draft.id) return null;
+        if (!store) return null;
+        const attachment = documentFile(draft.data.attachment, draft.id, store);
+        if (!attachment)
+          return (
+            <Notice key={draft.id} error>
+              This file’s details could not be verified in this workspace.
+            </Notice>
+          );
         return (
           <Card key={draft.id} title={attachment.name}>
             {typeof draft.data.evidenceMilestoneName === 'string' && (
