@@ -77,7 +77,9 @@ function start(sql, applicationName, open = false) {
   });
   const done = new Promise((resolve, reject) => {
     child.once('error', reject);
-    child.once('exit', (code) =>
+    // Process exit may precede the last psql diagnostic on stderr.
+    // Wait for both output streams before checking the exact SQLSTATE.
+    child.once('close', (code) =>
       resolve({ code, stdout: stdout.trim(), stderr }),
     );
   });

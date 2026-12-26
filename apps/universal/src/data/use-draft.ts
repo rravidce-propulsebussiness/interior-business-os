@@ -194,14 +194,15 @@ export function useDraft(
       };
       show();
       if (recovery) void recovery.settled.then(show);
-    })().catch((error: unknown) => {
+    })().catch(() => {
       if (active && committed.current === identity)
         setSnapshot({
           identity,
           data: identity.template,
           ready: false,
           status: 'error',
-          ...saveError(error),
+          error: 'Could not load the draft. Retry when storage is available.',
+          conflict: false,
         });
     });
     return () => {
@@ -321,9 +322,14 @@ export function useDraft(
         data: current.data,
         ready: current.ready && owner.isActive(),
         status: 'error',
-        ...(error || !recovery
-          ? saveError(error)
-          : { error: recovery.error, conflict: recovery.conflict }),
+        ...(!current.ready
+          ? {
+              error: 'Could not reload the draft. Retry loading.',
+              conflict: false,
+            }
+          : error || !recovery
+            ? saveError(error)
+            : { error: recovery.error, conflict: recovery.conflict }),
       });
     };
     try {

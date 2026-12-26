@@ -683,3 +683,31 @@ test('offline quotation floors replace BOQ inputs only after confirmation', asyn
   await expect(page.getByText(/Generated from 2 floor/)).toHaveCount(0);
   await context.setOffline(false);
 });
+
+test('a conflicting quotation keeps unsaved edits until confirmed discard', async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage();
+  const title = (tab: Page) =>
+    tab.getByRole('textbox', { name: 'Quotation title', exact: true });
+  await page.goto('/quotations');
+  await expect(title(page)).toBeVisible();
+  await other.goto('/quotations');
+  await expect(title(other)).toBeVisible();
+  await title(page).fill('Saved quotation');
+  await expect(page.getByText('Draft saved on this device')).toBeVisible();
+  await title(other).fill('Unsaved quotation');
+  await expect(other.getByText(/Another editor saved/)).toBeVisible();
+  const discard = other.getByRole('button', {
+    name: 'Discard my unsaved edits and reload saved draft',
+  });
+  await discard.click();
+  await other.getByRole('button', { name: 'Keep my changes' }).click();
+  await expect(title(other)).toHaveValue('Unsaved quotation');
+  await discard.click();
+  await other.getByRole('button', { name: 'Confirm discard' }).click();
+  await expect(title(other)).toHaveValue('Saved quotation');
+  await expect(other.getByText('Draft saved on this device')).toBeVisible();
+  await other.close();
+});
