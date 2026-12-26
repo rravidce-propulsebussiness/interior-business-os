@@ -542,3 +542,31 @@ test('SQLite v1 migration preserves rows, raw draft data and cursor while introd
   assert.equal(await second.store.getCursor(), 'cursor-1');
   assert.equal(second.raw.prepare('PRAGMA user_version').get().user_version, 3);
 });
+
+test('only the exact fixture navigation draft has a navigation notification', async (t) => {
+  const { store } = await fixture(t)();
+  const changes = [];
+  const unsubscribe = store.subscribe((change) => changes.push(change));
+  await store.saveDraft(
+    'preferences',
+    'last-navigation',
+    { path: '/quotations' },
+    null,
+  );
+  const editor = store.createDraftEditor('preferences', 'last-navigation', 1);
+  await editor.save({ path: '/boq' });
+  editor.close();
+  await store.saveDraft('preferences', 'other', { path: '/boq' }, null);
+  await store.saveDraft('leads', 'last-navigation', { name: 'Test' }, null);
+  assert.deepEqual(changes, [
+    'navigation-preference',
+    'navigation-preference',
+    undefined,
+    undefined,
+  ]);
+  unsubscribe();
+  assert.equal(
+    (await store.getDraft('preferences', 'last-navigation')).data.path,
+    '/boq',
+  );
+});

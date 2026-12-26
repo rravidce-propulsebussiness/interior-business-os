@@ -114,6 +114,9 @@ function fixture(t) {
           listeners.add(listener);
           return () => listeners.delete(listener);
         },
+        emitChange(change) {
+          for (const callback of [...listeners]) callback(change);
+        },
         async flush() {
           calls.push(['flush', store]);
         },
@@ -766,4 +769,19 @@ test('offline storage initialization failure reports only its stage and retries 
     f.calls.some(([name]) => name === 'admission'),
     false,
   );
+});
+
+test('navigation preferences do not invalidate fixture business data', async (t) => {
+  const f = fixture(t);
+  await f.session.start();
+  const owner = f.session.getSnapshot().store;
+  const generation = f.session.getSnapshot().generation;
+  owner.emitChange('navigation-preference');
+  assert.equal(f.session.getSnapshot().generation, generation);
+  owner.emitChange();
+  assert.equal(f.session.getSnapshot().generation, generation + 1);
+  await f.session.openStaging();
+  const staging = f.session.getSnapshot();
+  staging.store.emitChange('navigation-preference');
+  assert.equal(f.session.getSnapshot().generation, staging.generation + 1);
 });

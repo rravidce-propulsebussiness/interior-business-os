@@ -166,6 +166,9 @@ export type WorkspaceScopedDraftHandle =
   | WorkspaceDraftAdmissionHandle
   | WorkspaceProjectGateDraftHandle
   | WorkspaceLeadCreateDraftHandle;
+// Local navigation metadata never changes business records or authority.
+export type WorkspaceStoreChange = 'navigation-preference';
+
 export interface ScopedWorkspaceStore extends ProjectionStore {
   readonly scope: Scope;
   readonly mode: WorkspaceAccess['kind'];
@@ -223,7 +226,7 @@ export interface ScopedWorkspaceStore extends ProjectionStore {
   getCursor(): Promise<string | null>;
   getSettings(): Promise<WorkspaceSettings>;
   setSyncEnabled(enabled: boolean): Promise<void>;
-  subscribe(listener: () => void): () => void;
+  subscribe(listener: (change?: WorkspaceStoreChange) => void): () => void;
   isActive(): boolean;
   // Drain accepted writes. Unresolved earlier write failures reject until that same item is saved
   // or explicitly discarded successfully. Caller must stop new edits before starting the drain.

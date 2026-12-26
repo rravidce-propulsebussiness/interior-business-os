@@ -381,9 +381,12 @@ export class WorkspaceSession {
       stopAdmission: () => {},
       release: null,
     };
-    owner.stopStore = store.subscribe(() => {
+    owner.stopStore = store.subscribe((change) => {
       if (!store.isActive()) this.retire(owner);
-      else if (this.owner === owner)
+      else if (
+        this.owner === owner &&
+        !(store.mode === 'fixture' && change === 'navigation-preference')
+      )
         this.publish({ generation: this.state.generation + 1 });
     });
     if (admission)

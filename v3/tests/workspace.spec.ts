@@ -794,7 +794,19 @@ test('a local project pins its customer and quotation amount offline', async ({
     mimeType: 'text/plain',
     buffer: Buffer.from('Synthetic milestone evidence'),
   });
-  await expect(page.getByText('inspection-note.txt')).toBeVisible();
+  await expect(
+    page.getByText('inspection-note.txt', { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole('textbox', { name: 'Actual completion date (YYYY-MM-DD)' })
+    .fill('2026-01-01');
+  await click('Record completion with inspection-note.txt');
+  await expect(
+    page.getByText('Completion draft · Pending QC', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Saved on this device', { exact: true }),
+  ).toBeVisible();
   await page.goto('/modules/projects');
   await click('Open East villa');
   await expect(page.getByRole('button', { name: '1. Site' })).toBeVisible();
@@ -812,10 +824,12 @@ test('a local project pins its customer and quotation amount offline', async ({
   ).toBeVisible();
   await click('Close daily plan');
   await click('1. Site');
-  await expect(page.getByText('inspection-note.txt')).toBeVisible();
+  await expect(
+    page.getByText('inspection-note.txt · Selected evidence', { exact: true }),
+  ).toBeVisible();
   await page.reload();
   await click('1. Site');
-  await expect(page.getByText('inspection-note.txt')).toBeVisible();
+  await expect(page.getByText('inspection-note.txt', { exact: true })).toBeVisible();
   await click('Open daily report');
   await page.getByRole('textbox', { name: 'Report date' }).fill('2028-02-29');
   const curing = page.getByRole('textbox', { name: 'Curing areas and times' });

@@ -40,6 +40,7 @@ import type {
   JsonValue,
   ScopedWorkspaceStore,
   WorkspaceData,
+  WorkspaceStoreChange,
   WorkspaceDraft,
   WorkspaceOptions,
   WorkspacePersistence,
@@ -217,7 +218,7 @@ export function createWorkspaceStore(
   let everAdmittedEdit = false;
   const draftGrants = new Map<string, DraftGrant>();
   const gateDraftDirectories = new Set<() => void>();
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(change?: WorkspaceStoreChange) => void>();
   const pendingWrites = new Set<Promise<unknown>>();
   const pendingWriteIdentities = new Map<Promise<unknown>, string>();
   const failedWrites = new Map<string, unknown>();
@@ -266,10 +267,10 @@ export function createWorkspaceStore(
       );
     };
   }
-  function notify(): void {
+  function notify(change?: WorkspaceStoreChange): void {
     for (const listener of listeners) {
       try {
-        listener();
+        listener(change);
       } catch {
         /* Isolated observer. */
       }
@@ -398,7 +399,12 @@ export function createWorkspaceStore(
       check();
       const value = await operation(check);
       check();
-      notify();
+      notify(
+        access.kind === 'fixture' &&
+          inputIdentity(identity) === draftKey('preferences', 'last-navigation')
+          ? 'navigation-preference'
+          : undefined,
+      );
       check();
       return value;
     });
