@@ -16,15 +16,7 @@ import { DraftRecovery } from './DraftRecovery';
 
 const moduleId = 'site_journals';
 
-function Entry({
-  id,
-  day,
-  name,
-}: {
-  id: string;
-  day: string;
-  name: string;
-}) {
+function Entry({ id, day, name }: { id: string; day: string; name: string }) {
   const draft = useDraft(moduleId, id, {});
   const { data, ready, status, update } = draft;
   const { document, issues } = diaryReview(data, day, name);

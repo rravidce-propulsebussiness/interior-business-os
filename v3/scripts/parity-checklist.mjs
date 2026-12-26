@@ -95,7 +95,10 @@ export function currentInventory() {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   const rows = checklist(currentInventory());
   console.log(JSON.stringify(rows, null, 2));
 }
