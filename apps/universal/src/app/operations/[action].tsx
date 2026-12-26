@@ -2,9 +2,7 @@ import { checklistIssues, frozenChecklist } from '../../data/checklist-review';
 import {
   missingReferences,
   readOperationSource,
-  requestNeedsSeparateDraft,
-  snagNeedsSeparateDraft,
-  workNeedsSeparateDraft,
+  sourceNeedsSeparateDraft,
 } from '../../data/operation-source';
 import * as Crypto from 'expo-crypto';
 import { stockPatch } from '../../data/stock-draft';
@@ -99,41 +97,19 @@ export default function OperationDraft() {
         );
         const same = data.id === key && data.version === row.link.version;
         if (selected) {
-          if (
-            source === 'project_snags' &&
-            snagNeedsSeparateDraft(data, row.link)
-          ) {
+          if (sourceNeedsSeparateDraft(data, row.link)) {
+            let subject = 'source record';
+            if (checklist) subject = 'checklist';
+            else if (source === 'project_snags') subject = 'snag';
+            else if (definition?.group === 'work_order') subject = 'work record';
+            else if (definition?.group === 'issue_request') subject = 'request';
             show(false, {
-              id: 'Use a separate draft for another snag or version.',
-            });
-            return;
-          }
-          if (
-            definition?.group === 'work_order' &&
-            workNeedsSeparateDraft(data, row.link)
-          ) {
-            show(false, {
-              id: 'Use a separate draft for another work record or version.',
-            });
-            return;
-          }
-          if (
-            definition?.group === 'issue_request' &&
-            requestNeedsSeparateDraft(data, row.link)
-          ) {
-            show(false, {
-              id: 'Use a separate draft for another request or version.',
+              id: 'Use a separate draft for another ' + subject + ' or version.',
             });
             return;
           }
           if (checklist) {
-            if (Array.isArray(data.results) && data.results.length) {
-              if (!same)
-                show(false, {
-                  id: 'Use a separate draft for another checklist or version.',
-                });
-              return;
-            }
+            if (Array.isArray(data.results) && data.results.length) return;
             const results = [...frozenChecklist(row.data).keys()].map(
               (key) => ({ key, result: 'not_checked', note: '' }),
             );

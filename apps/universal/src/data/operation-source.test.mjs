@@ -5,6 +5,7 @@ import {
   operationSource,
   requestNeedsSeparateDraft,
   snagNeedsSeparateDraft,
+  sourceNeedsSeparateDraft,
   workNeedsSeparateDraft,
   verifyOperationSource,
 } from './operation-source.ts';
@@ -159,4 +160,44 @@ test('material decisions stay with their request and revision', () => {
     assert.equal(requestNeedsSeparateDraft(draft, revised), true);
     assert.equal(requestNeedsSeparateDraft(draft, other), true);
   }
+});
+
+test('all versioned operation families preserve entered raw fields', () => {
+  const link = { id: 'source-a', version: '2' };
+  const other = { ...link, id: 'source-b' };
+  const revised = { ...link, version: '3' };
+  const inputs = [
+    { note: 'Check the entrance' },
+    { notes: 'Prepare next revision' },
+    { status: 'on_hold' },
+    { completion_percentage: '0' },
+    { predecessor_id: 'task-b' },
+    { customer_notes: 'Retained handover note' },
+    { warranty_end: '2028-02-29' },
+    { results: [{ key: 'wall', result: 'not_checked', note: '' }] },
+    { resolution: ' ' },
+    { unexpected: 0 },
+  ];
+  for (const input of inputs) {
+    const data = { ...link, ...input };
+    assert.equal(sourceNeedsSeparateDraft(data, link), false);
+    assert.equal(sourceNeedsSeparateDraft(data, revised), true);
+    assert.equal(sourceNeedsSeparateDraft(data, other), true);
+    assert.equal(sourceNeedsSeparateDraft(input, other), false);
+  }
+});
+
+test('an untouched source selection can be corrected without another draft', () => {
+  const data = {
+    id: 'source-a',
+    version: '2',
+    note: '',
+    results: [],
+    optional: null,
+    active: false,
+  };
+  assert.equal(
+    sourceNeedsSeparateDraft(data, { id: 'source-b', version: '3' }),
+    false,
+  );
 });

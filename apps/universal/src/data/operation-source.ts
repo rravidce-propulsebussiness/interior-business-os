@@ -111,42 +111,24 @@ export async function missingReferences(
   return issues;
 }
 
-// Reassigning a draft must not copy another defect's repair or sign-off.
-export function snagNeedsSeparateDraft(
+// A versioned draft is bound to its reviewed source as soon as it contains
+// raw user input. All operation families share the same preservation rule.
+export function sourceNeedsSeparateDraft(
   data: Readonly<Record<string, unknown>>,
   next: { id: string; version: string },
 ) {
   if (!data.id || (data.id === next.id && data.version === next.version))
     return false;
-  return ['assigned_to', 'vendor_id', 'resolution', 'verification'].some(
-    (key) => !!data[key],
-  );
+  return Object.entries(data).some(([key, value]) => {
+    if (key === 'id' || key === 'version') return false;
+    if (Array.isArray(value)) return value.length > 0;
+    return (
+      value !== undefined && value !== null && value !== '' && value !== false
+    );
+  });
 }
 
-export function workNeedsSeparateDraft(
-  data: Readonly<Record<string, unknown>>,
-  next: { id: string; version: string },
-) {
-  if (!data.id || (data.id === next.id && data.version === next.version))
-    return false;
-  return [
-    'quantity',
-    'area_id',
-    'measurement_date',
-    'note',
-    'reason',
-    'completed_percentage',
-    'accepted_percentage',
-  ].some((key) => !!data[key]);
-}
-
-export function requestNeedsSeparateDraft(
-  data: Readonly<Record<string, unknown>>,
-  next: { id: string; version: string },
-) {
-  return (
-    !!data.id &&
-    (data.id !== next.id || data.version !== next.version) &&
-    (!!data.reason || (Array.isArray(data.items) && data.items.length > 0))
-  );
-}
+// Retain the original exports for existing callers while sharing one policy.
+export const snagNeedsSeparateDraft = sourceNeedsSeparateDraft;
+export const workNeedsSeparateDraft = sourceNeedsSeparateDraft;
+export const requestNeedsSeparateDraft = sourceNeedsSeparateDraft;
