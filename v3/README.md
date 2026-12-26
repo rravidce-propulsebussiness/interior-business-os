@@ -138,6 +138,43 @@ The validation concurrency group includes the commit SHA so distinct commits
 can finish their native gates. Duplicate runs of the same ref and commit may
 still cancel each other. This changes no deployment gate.
 
+## Integration checkpoint on 26 December 2026
+
+[Draft migration PR #760](https://github.com/rravidce-propulsebussiness/interior-business-os/pull/760)
+is the single review location for the existing `business-os-v3` branch.
+The machine-readable record remains
+[acceptance-evidence.json](acceptance-evidence.json). Evidence below is tied
+to its source commit; full module parity, hosted staging, physical-device and
+production-release acceptance remain false.
+
+The repository refresh enumerated all 765 branches, 756 pull requests,
+four tags, four releases and 4,517 Actions artifacts at the recorded c7f5e733
+snapshot. Branch classification is a review result, not deletion approval.
+The full refreshed inventory and verified Git recovery bundle remain in the
+offline execution workspace. Their Library upload failed with
+`environment_offline`; durable external retention has not been verified.
+No cleanup deletion or production deployment followed this snapshot.
+
+At c7f5e733, the Android development build and independently verified APK passed
+the offline/emulator and functional wrong-key/missing-key recovery checks.
+The iOS simulator application compiled and passed package-identity validation,
+but its launch/recovery test failed. These outcomes do not establish
+physical-device, live synchronization, production signing or upgrade acceptance.
+The new iOS CI summary emits only bounded status fields while preserving the
+runtime failure result and original artifacts.
+
+Useful migration-filename and webhook fixes from PRs #705 and #703 were
+integrated, with additional retry and partial-receipt regressions.
+The PR #552 adaptation moves package-height defaults into shared core and
+preserves saved heights, explicit clears and exact legacy package identity
+through quotation draft/save and BOQ recovery. Numerical SFT/BOQ calculations
+remain unchanged. Current integration validation is linked from PR #760.
+
+Independent source gates now continue after an earlier failure while every
+failed gate still fails the job. Formatting diagnostics leave checked-out
+source unchanged. Locally tested daily-report changes are still uncommitted
+in the offline workspace and are not part of the published implementation.
+
 ## Verified evidence at the 25 December 2026 checkpoint
 
 The machine-readable record is [acceptance-evidence.json](acceptance-evidence.json).

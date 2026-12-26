@@ -1,12 +1,13 @@
 {
   "version": 1,
-  "checkpointDate": "2026-12-25",
-  "scope": "Shared new-lead capture, canonical create receipts, existing lead editing and exact-project gate workflow on one installed workspace engine. Local and published CI evidence is source-specific; production, all-module, hosted and physical-device acceptance remain false.",
+  "checkpointDate": "2026-12-26",
+  "scope": "Universal migration with source-specific local, GitHub CI and native-development evidence. The 26 December repository refresh, uncommitted offline-workspace changes and published integration remain distinct. Production release, full module parity, hosted staging and physical-device acceptance remain false.",
   "productionReleaseAccepted": false,
   "allModuleParityAccepted": false,
   "hostedStagingAccepted": false,
   "physicalDeviceAccepted": false,
   "repositorySnapshot": {
+    "snapshotDate": "2026-12-25",
     "main": "2162fc05c75f2950621a34c6f14dd3403b1cb20d",
     "businessOsV3": "2341858e4ba062f25f7caa4aee96cb2a6c9d7d2a",
     "branches": 765,
@@ -29,7 +30,167 @@
     "exactRefsVerified": 770,
     "scope": "Captured Git refs and reachable history only; later commits, uncommitted work and external database/provider state are excluded."
   },
+  "repositoryAudit20261226": {
+    "observedDate": "2026-12-26",
+    "sourceCommit": "c7f5e733754ccd0594d977c4e61a3bc7200bb384",
+    "mainCommit": "2162fc05c75f2950621a34c6f14dd3403b1cb20d",
+    "scope": "Complete repository enumeration at this source checkpoint. Later source commits and CI runs are recorded separately; these counts are not a continuously refreshed live inventory.",
+    "enumeration": {
+      "branches": 765,
+      "branchPages": [100, 100, 100, 100, 100, 100, 100, 65, 0],
+      "pullRequests": 756,
+      "mergedPullRequests": 677,
+      "closedUnmergedPullRequests": 31,
+      "openPullRequests": 48,
+      "tags": 4,
+      "releases": 4,
+      "releaseAssets": 5,
+      "actionsArtifacts": 4517,
+      "actionsArtifactPages": 47,
+      "actionsArtifactDeclaredBytes": 73739831072,
+      "registeredWorkflows": 222,
+      "currentLiveHeadWorkflowPaths": 30,
+      "liveHeadWorkflowBlobVariants": 92,
+      "registeredWorkflowPathsAbsentFromLiveHeads": 192,
+      "githubDeploymentObjects": 0,
+      "externalDeploymentReferencesVerified": false,
+      "repositoryRulesetsReturned": 0,
+      "branchesReportingProtection": 0
+    },
+    "branchDisposition": {
+      "postReleaseMergedCleanupCandidates": 645,
+      "openPullRequestHolds": 48,
+      "uniqueWorkReview": 61,
+      "requiredReferences": 7,
+      "requiredPullRequestBases": 2,
+      "additionalPatchEquivalentCandidates": 2
+    },
+    "recovery": {
+      "filename": "Business_OS_Repository_Recovery_2026-12-26.bundle",
+      "sizeBytes": 305258772,
+      "sha256": "da88b026c0c4c5c50f46bd2fb328e0a012be6a050044e7e85b48944ffd35023f",
+      "localBundleVerification": "passed",
+      "emptyRepositoryRestore": "passed",
+      "restoredFullFsck": "passed",
+      "exactReferenceObjectPairs": 771,
+      "libraryRetentionVerified": false,
+      "librarySaveStatus": "failed_environment_offline",
+      "scope": "Captured Git history and refs only. Excludes later commits, uncommitted source and external database or provider state."
+    },
+    "auditArchive": {
+      "filename": "Business_OS_Repository_Audit_2026-12-26.zip",
+      "sizeBytes": 2709085,
+      "sha256": "4a51d0481c8dd7c9daff6eeb92f9a241e71fae540967704592b7009996edc1e3",
+      "entries": 34,
+      "localIntegrityCheck": "passed",
+      "libraryRetentionVerified": false,
+      "librarySaveStatus": "failed_environment_offline"
+    },
+    "secretScan": {
+      "selectedTextBlobs": 23097,
+      "selectedTextBytes": 800962156,
+      "confirmedSecretExposures": 0,
+      "unresolvedPatternHits": 0,
+      "privateKeyMarkerFalsePositivesReviewed": 2,
+      "sensitiveKeyFilenameCandidates": 0,
+      "exhaustive": false,
+      "scope": "Selected repository text patterns and filenames. Does not establish that all history, binary artifacts, provider credentials or signing material are free of exposed secrets."
+    },
+    "repositorySize": {
+      "trackedFiles": 3951,
+      "trackedBytes": 42645108,
+      "packedGitMiB": 293.5,
+      "measuredAtSourceCommit": "c7f5e733754ccd0594d977c4e61a3bc7200bb384"
+    },
+    "cleanupExecuted": false,
+    "freshPerBranchDeletionChecksComplete": false,
+    "productionDeployment": false
+  },
   "checks": [
+    {
+      "id": "native-c7f-android-runtime",
+      "status": "passed",
+      "sourceCommit": "c7f5e733754ccd0594d977c4e61a3bc7200bb384",
+      "runId": 51970029614,
+      "compileJobId": 160683791389,
+      "runtimeJobId": 160691368764,
+      "compileArtifactId": 17922190071,
+      "runtimeArtifactId": 17922420907,
+      "apkSizeBytes": 70142535,
+      "apkSha256": "ae0c4ff324e32d88c622cb751f2a9bc34e138ff570bd6c433309c1802a470570",
+      "independentArtifactAndApkVerification": "passed",
+      "offlineNetworkStateObserved": true,
+      "nativeWrongKeyAndMissingKeyFailClosed": true,
+      "committedBytesPreservedDuringKeyChecks": true,
+      "restoredCanariesReopened": true,
+      "productionIdentity": false,
+      "physicalDevice": false,
+      "scope": "Actual Android emulator development artifact: offline standalone launch, local draft process recovery, retained quotation/BOQ results, connectivity transitions and functional encrypted-storage recovery.",
+      "limitation": "Specific c7f artifact only; does not establish later source, physical-device behavior, live providers/sync, production signing or upgrades."
+    },
+    {
+      "id": "native-c7f-ios-runtime",
+      "status": "failed",
+      "sourceCommit": "c7f5e733754ccd0594d977c4e61a3bc7200bb384",
+      "runId": 51970029614,
+      "jobId": 160683791328,
+      "compilation": "passed",
+      "packageIdentity": "passed",
+      "standaloneLaunchAndLocalRecovery": "failed",
+      "harnessFailurePhase": "unknown",
+      "artifactId": 17924797318,
+      "githubReportedArtifactSha256": "0248e1bf707d068524bd816d99176355b9cc89dd7ac1829aa292d1e4836f9602",
+      "artifactBytesIndependentlyVerified": false,
+      "limitation": "Job-step evidence confirms compilation and identity, not simulator acceptance. The preserved failure archive could not be extracted while the execution workspace was offline; full log retrieval failed."
+    },
+    {
+      "id": "native-b503-ios-runtime",
+      "status": "failed",
+      "sourceCommit": "b50365c32378b2885dbf242edb377fb929990b4b",
+      "runId": 51977160948,
+      "jobId": 160705659215,
+      "compilation": "passed",
+      "packageIdentity": "passed",
+      "standaloneLaunchAndLocalRecovery": "failed",
+      "harnessFailurePhase": "unknown",
+      "artifactId": 17925207524,
+      "githubReportedArtifactSha256": "8f1439f55a6dbb6d95b5aa51a6a251c8acab252bc913739f19d28c20247cdb07",
+      "artifactBytesIndependentlyVerified": false,
+      "limitation": "The prior bounded simulator-query retry is preserved. The current failure phase is not known; no speculative runtime fix or acceptance relaxation is claimed."
+    },
+    {
+      "id": "project-site-report-local-unpublished",
+      "status": "passed",
+      "published": false,
+      "sourceBase": "c7f5e733754ccd0594d977c4e61a3bc7200bb384",
+      "serverCoreTestsPassed": 406,
+      "serverCoreTestFiles": 13,
+      "universalTestsPassed": 695,
+      "universalTestFiles": 38,
+      "failed": 0,
+      "skipped": 0,
+      "strictTypes": ["core", "universal runtime", "universal tests"],
+      "changedSourceLintWarnings": 0,
+      "evidenceFile": "audit/report-boundary/evidence.json",
+      "scope": "Locally tested retained daily-report rules, canonical writer/receipt executor, staging bearer boundary, shared command transport and real SQLite fixture composition. Test counts overlap existing suites.",
+      "limitation": "Source remains uncommitted in the offline workspace. No published integration, full-app build, PostgreSQL report run, UI completion, offline authority, hosted or native report acceptance is claimed."
+    },
+    {
+      "id": "webhook-integration-business-app-build",
+      "status": "passed",
+      "sourceCommit": "29d5690117d9dd6478ae154d753a797da221ec8f",
+      "runId": 51984870318,
+      "scope": "Existing canonical API and business application typecheck/build at the initial webhook integration.",
+      "limitation": "Later source and tests need their own validation; not universal UI, hosted or production acceptance."
+    },
+    {
+      "id": "webhook-integration-chromium-smoke",
+      "status": "passed",
+      "sourceCommit": "29d5690117d9dd6478ae154d753a797da221ec8f",
+      "runId": 51984870321,
+      "scope": "Published Chromium Business OS smoke workflow at the initial webhook integration.",
+      "limitation": "Limited smoke coverage; not complete module parity, native runtime or live provider validation."
+    },
     {
       "id": "root-vitest",
       "status": "passed_with_skips",
@@ -1450,7 +1611,7 @@
     "Production write delivery and exact server receipt reconciliation",
     "Hosted acceptance and complete-domain coverage for incremental synchronization, deletion and reset handling",
     "Live staging auth/provider/RLS and tenant acceptance",
-    "Native SQLCipher, wrong-key, key-loss and device lifecycle acceptance",
+    "Physical-device encrypted storage, later-source native lifecycle and live synchronization acceptance",
     "Physical Android and iOS calling, notifications and background execution",
     "Production update channels, signing, hosted rollout and rollback",
     "External deployment reference ownership and deletion eligibility",
@@ -1458,10 +1619,20 @@
     "Complete normalized-domain local storage and all command-family delivery"
   ],
   "publishedCiCheckpoint": {
-    "commit": "8959bc46ac4106e22751bdf13388fb11cbb3c05c",
-    "tree": "acb92d2fdd7093f657a9a779a74bd76dc5a959ce",
+    "commit": "b1234a69aa33c5f00c8fd78a45d06601a178e4ec",
+    "tree": "39683e76d361faf56a782e28bd29f2b3821bf957",
+    "migrationPullRequest": 760,
     "productionDeployment": false,
-    "scope": "Published base before this new-lead integration. Exact c2cc Android artifact/network-runtime acceptance, c991 functional encryption harness and 8959 trusted-branch Gradle-cache policy remain tied to their source commits. This new feature requires its own CI after publication."
+    "validationPendingAtPublication": true,
+    "scope": "Focused migration filename and webhook fixes, shared quotation height snapshot recovery, preserved concurrent queue/dialer work and independent CI gates. Source-specific current CI is linked from draft PR760; no completed production acceptance is claimed.",
+    "executionWorkspace": {
+      "status": "offline",
+      "errorCode": "environment_offline",
+      "httpStatus": 409,
+      "localDailyReportSourcePublished": false,
+      "refreshedInventorySourcePublished": false,
+      "recoveryArchiveLibraryRetentionVerified": false
+    }
   },
   "databaseEvidenceArtifacts": [
     {
@@ -1596,9 +1767,18 @@
     }
   ],
   "ciConcurrency": {
-    "group": "v3-universal-${{ github.ref }}-${{ github.sha }}",
-    "cancelInProgress": true,
-    "scope": "Duplicate runs of the same ref and commit only; separate commits retain their native validation jobs. Validation has no deployment."
+    "development": {
+      "group": "v3-development-${{ github.ref }}",
+      "cancelInProgress": true,
+      "scope": "Ordinary V3 pushes; superseded development runs can be cancelled."
+    },
+    "fullCheckpoint": {
+      "group": "v3-universal-${{ github.ref }}-${{ github.sha }}",
+      "cancelInProgress": true,
+      "scope": "Explicit checkpoint and PR validation; only duplicate runs of the same ref and commit are cancelled."
+    },
+    "sourceGateFailurePolicy": "Independent gates continue when an earlier gate fails and the job is not cancelled. Every failed gate still fails the job. Formatting diagnostics do not mutate the checkout.",
+    "productionDeployment": false
   },
   "leadCreateReceiptIdentity": {
     "canonicalDatabaseBinding": [
