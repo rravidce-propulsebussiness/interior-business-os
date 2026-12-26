@@ -72,6 +72,30 @@ export async function seedDemoWorkspace(store: ScopedWorkspaceStore) {
         version: 1,
       },
     },
+    {
+      kind: 'upsert',
+      module: 'inventory_locations',
+      id: '00000000-0000-4000-8000-000000000105',
+      revision: 1,
+      status: 'active',
+      data: { name: second ? 'Office store' : 'Villa store' },
+    },
+    {
+      kind: 'upsert',
+      module: 'inventory_locations',
+      id: '00000000-0000-4000-8000-000000000106',
+      revision: 1,
+      status: 'active',
+      data: { name: second ? 'Office annex' : 'Villa annex' },
+    },
+    {
+      kind: 'upsert',
+      module: 'inventory_lots',
+      id: '00000000-0000-4000-8000-000000000107',
+      revision: 1,
+      status: 'active',
+      data: { lot_number: second ? 'OFFICE-LOT-01' : 'VILLA-LOT-01' },
+    },
   ];
   await store.applyChangeBatch({
     scope: store.scope,

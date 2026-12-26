@@ -74,7 +74,7 @@ function ReferenceField({
             hasMore: rows.length > 25,
             options: rows.slice(0, 25).map((row) => ({
               id: row.id,
-              title: recordTitle(row.data),
+              title: recordTitle(row.data, 'Unnamed record', reference),
             })),
           });
       })
@@ -115,7 +115,7 @@ function ReferenceField({
     if (store && isCurrentScope(store, undefined, generation)) change(id);
   };
   return (
-    <View style={s.field}>
+    <View style={s.field} testID={`reference-${field.key}`}>
       <Text style={s.label}>
         {field.label}
         {field.required ? ' *' : ''}

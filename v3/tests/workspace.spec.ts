@@ -1015,3 +1015,37 @@ test('site notes retain their source version offline', async ({
   ).toBeVisible();
   await context.setOffline(false);
 });
+
+test('offline transfers require distinct stores after reload', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/operations/stock_transfer');
+  await offlineReady(page);
+  await context.setOffline(true);
+  const choose = (field: string, name: string) =>
+    page
+      .getByTestId('reference-' + field)
+      .getByRole('button', { name, exact: true })
+      .click();
+  const validate = () =>
+    page.getByRole('button', { name: 'Validate draft' }).click();
+  await choose('lot_id', 'VILLA-LOT-01');
+  await choose('source_location_id', 'Villa store');
+  await choose('destination_location_id', 'Villa store');
+  await page.getByRole('textbox', { name: 'Quantity *' }).fill('2.5');
+  await page.getByRole('textbox', { name: 'Reason *' }).fill('Site transfer');
+  await saved(page);
+  await page.reload();
+  await validate();
+  await expect(
+    page.getByText(/Choose a destination different from the source/).first(),
+  ).toBeVisible();
+  await choose('destination_location_id', 'Villa annex');
+  await saved(page);
+  await validate();
+  await expect(
+    page.getByText(/The draft passes the existing business schema/),
+  ).toBeVisible();
+  await context.setOffline(false);
+});
