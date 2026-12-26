@@ -10,6 +10,12 @@ const observations = {
     'apps/universal/src/data/site-quantities.test.mjs',
     'Verify approvals and stock movement receipts on staging',
   ],
+  material_issue_requests: [
+    'Draft approvals reject repeated items and negative quantities',
+    'local',
+    'apps/universal/src/data/site-quantities.test.mjs',
+    'Verify request versions, approval authority and stock receipts on staging',
+  ],
   'operation-work-order-workspaces': [
     'Local work measurements and accepted percentage checks',
     'local',

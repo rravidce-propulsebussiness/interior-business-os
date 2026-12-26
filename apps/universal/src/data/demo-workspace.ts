@@ -243,6 +243,39 @@ export async function seedDemoWorkspace(store: ScopedWorkspaceStore) {
         version: 1,
       },
     },
+    {
+      kind: 'upsert',
+      module: 'material_issue_requests',
+      id: '00000000-0000-4000-8000-000000000121',
+      revision: 1,
+      status: 'submitted',
+      data: {
+        name: second ? 'Office timber request' : 'Villa timber request',
+        version: 1,
+      },
+    },
+    {
+      kind: 'upsert',
+      module: 'material_issue_requests',
+      id: '00000000-0000-4000-8000-000000000122',
+      revision: 1,
+      status: 'submitted',
+      data: {
+        name: second ? 'Office paint request' : 'Villa paint request',
+        version: 1,
+      },
+    },
+    {
+      kind: 'upsert',
+      module: 'material_issue_request_items',
+      id: '00000000-0000-4000-8000-000000000123',
+      revision: 1,
+      status: 'submitted',
+      data: {
+        name: second ? 'Office timber line' : 'Villa timber line',
+        version: 1,
+      },
+    },
   ];
   await store.applyChangeBatch({
     scope: store.scope,

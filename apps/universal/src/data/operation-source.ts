@@ -139,3 +139,14 @@ export function workNeedsSeparateDraft(
     'accepted_percentage',
   ].some((key) => !!data[key]);
 }
+
+export function requestNeedsSeparateDraft(
+  data: Readonly<Record<string, unknown>>,
+  next: { id: string; version: string },
+) {
+  return (
+    !!data.id &&
+    (data.id !== next.id || data.version !== next.version) &&
+    (!!data.reason || (Array.isArray(data.items) && data.items.length > 0))
+  );
+}

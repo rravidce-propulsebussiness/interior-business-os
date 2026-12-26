@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   missingReferences,
   operationSource,
+  requestNeedsSeparateDraft,
   snagNeedsSeparateDraft,
   workNeedsSeparateDraft,
   verifyOperationSource,
@@ -141,5 +142,21 @@ test('work edits cannot follow a new order or measurement version', () => {
     assert.equal(workNeedsSeparateDraft(data, link), false);
     assert.equal(workNeedsSeparateDraft(data, other), true);
     assert.equal(workNeedsSeparateDraft(data, revised), true);
+  }
+});
+
+test('material decisions stay with their request and revision', () => {
+  const link = { id: 'request-a', version: '2' };
+  const other = { ...link, id: 'request-b' };
+  const revised = { ...link, version: '3' };
+  assert.equal(requestNeedsSeparateDraft({ ...link, items: [] }, other), false);
+  for (const fields of [
+    { items: [{ id: 'item-a', approved_quantity: '0' }] },
+    { reason: 'Site work deferred' },
+  ]) {
+    const draft = { ...link, ...fields };
+    assert.equal(requestNeedsSeparateDraft(draft, link), false);
+    assert.equal(requestNeedsSeparateDraft(draft, revised), true);
+    assert.equal(requestNeedsSeparateDraft(draft, other), true);
   }
 });

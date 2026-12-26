@@ -2,6 +2,7 @@ import { checklistIssues, frozenChecklist } from '../../data/checklist-review';
 import {
   missingReferences,
   readOperationSource,
+  requestNeedsSeparateDraft,
   snagNeedsSeparateDraft,
   workNeedsSeparateDraft,
 } from '../../data/operation-source';
@@ -113,6 +114,15 @@ export default function OperationDraft() {
           ) {
             show(false, {
               id: 'Use a separate draft for another work record or version.',
+            });
+            return;
+          }
+          if (
+            definition?.group === 'issue_request' &&
+            requestNeedsSeparateDraft(data, row.link)
+          ) {
+            show(false, {
+              id: 'Use a separate draft for another request or version.',
             });
             return;
           }

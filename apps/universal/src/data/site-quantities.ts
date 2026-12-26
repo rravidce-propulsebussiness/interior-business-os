@@ -35,6 +35,25 @@ export function siteQuantityIssues(
         positive('items.' + index + '.quantity', item?.quantity),
       );
   }
+  if (action === 'request_approve' && Array.isArray(input.items)) {
+    const seen = new Set<string>();
+    input.items.forEach((item, index) => {
+      const path = 'items.' + index + '.';
+      const id = typeof item?.id === 'string' ? item.id.toLowerCase() : '';
+      if (id && seen.has(id))
+        issues.push({
+          path: path + 'id',
+          message: 'Include each requested item only once.',
+        });
+      if (id) seen.add(id);
+      const quantity = units(item?.approved_quantity);
+      if (quantity !== null && quantity < 0n)
+        issues.push({
+          path: path + 'approved_quantity',
+          message: 'The approved quantity cannot be negative.',
+        });
+    });
+  }
   if (action === 'work_order_create' || action === 'work_order_measure')
     positive('quantity', input.quantity);
   if (action === 'work_order_create') {

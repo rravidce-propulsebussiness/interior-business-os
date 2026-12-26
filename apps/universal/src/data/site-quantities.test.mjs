@@ -41,3 +41,18 @@ test('agreed amounts reject negative fractions without rounding', () => {
   assert.deepEqual(check('0'), []);
   assert.deepEqual(check('9999999999999999999.999999'), []);
 });
+
+test('approvals allow zero and reject duplicate or negative rows', () => {
+  const items = [
+    { id: 'item-a', approved_quantity: '0' },
+    { id: 'ITEM-A', approved_quantity: '-0.000001' },
+    { id: 'item-b', approved_quantity: '9999999999999999999.999999' },
+  ];
+  const review = (rows) =>
+    siteQuantityIssues('request_approve', { items: rows });
+  assert.deepEqual(review([items[0], items[2]]), []);
+  assert.deepEqual(
+    review(items).map((issue) => issue.path),
+    ['items.1.id', 'items.1.approved_quantity'],
+  );
+});

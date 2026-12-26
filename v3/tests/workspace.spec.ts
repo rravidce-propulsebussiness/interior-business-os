@@ -1374,3 +1374,39 @@ test('handover review retains an unchanged warranty boundary offline', async ({
   await expect(page.getByText(/draft passes the existing/)).toBeVisible();
   await context.setOffline(false);
 });
+
+test('offline material approvals stay with the chosen request', async ({
+  page,
+  context,
+}) => {
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).click();
+  await page.goto('/operations/request_approve');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await click('Villa timber request');
+  await expect(page.getByText('Selected version 1')).toBeVisible();
+  await click('Add approvals row');
+  await click('Villa timber line');
+  const quantity = page.getByRole('textbox', {
+    name: 'Total approved quantity *',
+    exact: true,
+  });
+  await quantity.fill('-0.000001');
+  await saved(page);
+  await click('Validate draft');
+  await expect(
+    page.getByText(/approved quantity cannot be negative/).first(),
+  ).toBeVisible();
+  await quantity.fill('0');
+  await saved(page);
+  await page.reload();
+  await click('Villa paint request');
+  await expect(
+    page.getByText(/Use a separate draft for another request/).first(),
+  ).toBeVisible();
+  await expect(quantity).toHaveValue('0');
+  await click('Validate draft');
+  await expect(page.getByText(/draft passes the existing/)).toBeVisible();
+  await context.setOffline(false);
+});
