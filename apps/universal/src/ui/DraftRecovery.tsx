@@ -59,12 +59,12 @@ export function DraftRecovery({
         {draft.error ?? 'The local draft could not be saved.'}
       </Notice>
       <View style={ui.row}>
-        {!draft.accessEnded && !draft.conflict && (
+        {!draft.accessEnded && (
           <Button
             title={
               draft.ready ? 'Retry saving my input' : 'Retry loading draft'
             }
-            disabled={switching || !store}
+            disabled={switching || !store || draft.conflict}
             onPress={draft.retry}
           />
         )}

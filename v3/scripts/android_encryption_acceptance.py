@@ -22,7 +22,19 @@ PRODUCTION_PACKAGE = 'com.propulse.businessos'
 APP_ROOT = '/data/user/0/' + PACKAGE
 APP_ALIAS = '/data/data/' + PACKAGE
 CANARIES = ('NativeCipherCanaryA147', 'NativeCipherCanaryB258')
-STORAGE_ERROR = 'The workspace could not be opened. Your saved drafts have not been replaced. Try again after access and storage are available.'
+STORAGE_PREFIX = 'The workspace could not be opened. Your saved drafts have not been replaced. Storage stage: '
+STORAGE_STAGES = {
+    'wrong-workspace-key': 'key-validation',
+    'missing-key': 'key-file-inspection',
+}
+
+
+def expected_storage_error(case):
+    return STORAGE_PREFIX + STORAGE_STAGES[case] + '.'
+
+
+# Keep the first case's exact label available to standalone fixture checks.
+STORAGE_ERROR = expected_storage_error('wrong-workspace-key')
 SCOPES = (
     ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002'),
     ('00000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000005'),
@@ -561,7 +573,7 @@ def run_acceptance(device, source, apk_digest, output, runtime):
             phase = 'negative-launch'
             device.launch_activity()
             phase = 'negative-storage-message'
-            device.wait(STORAGE_ERROR)
+            device.wait(expected_storage_error(case))
             phase = 'negative-offline-indicator'
             device.wait('Offline')
             phase = 'negative-canary-check'

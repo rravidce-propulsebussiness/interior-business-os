@@ -170,7 +170,10 @@ class FixedScopeAndProvenance(unittest.TestCase):
         source = (root / 'apps/universal/src/data/workspace-store.native.ts').read_text()
         fixture = (root / 'apps/universal/src/data/demo-workspace.ts').read_text()
         session = (root / 'apps/universal/src/data/workspace-session.ts').read_text()
-        self.assertIn(native.STORAGE_ERROR, session)
+        self.assertIn(native.STORAGE_PREFIX + '${error.stage}.', session)
+        self.assertEqual(set(native.STORAGE_STAGES), set(native.CASE_NAMES))
+        for stage in native.STORAGE_STAGES.values():
+            self.assertIn("stage = '" + stage + "'", source)
         # Check the exact scope fields and their order, independent of indentation.
         self.assertIn('JSON.stringify([options.access.kind,options.scope.userId,options.scope.organizationId,])', ''.join(source.split()))
         self.assertIn('`business-os-v3-${options.access.kind}-${digest}.sqlite`', source)
@@ -592,6 +595,9 @@ class OrchestrationChecks(unittest.TestCase):
             self.assertEqual(verify.call_count, 7)
             self.assertEqual([f.restore_calls for f in instances], [1, 1])
             self.assertEqual(device.uid, '2000')
+            labels = [call.args[0] for call in device.wait.call_args_list]
+            self.assertIn(native.STORAGE_PREFIX + 'key-validation.', labels)
+            self.assertIn(native.STORAGE_PREFIX + 'key-file-inspection.', labels)
             self.assertEqual(device.launch_activity.call_count, 2)
             self.assertEqual(device.launch.call_count, 2)
             self.assertEqual(device.observe_default_network.call_count, 5)
