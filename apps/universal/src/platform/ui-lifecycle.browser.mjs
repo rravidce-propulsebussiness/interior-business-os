@@ -241,9 +241,9 @@ async function resolveDashboardCounts(page, owner, count) {
         );
         call.resolve(
           Array.from({ length: count }, (_, index) => ({
-            module: 'projects',
-          confirmation: 'server',
-          id: String(index).padStart(4, '0'),
+            module: moduleKey,
+            confirmation: 'server',
+            id: String(index).padStart(4, '0'),
           })),
         );
       },
