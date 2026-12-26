@@ -12,8 +12,8 @@ const draft = {
 };
 
 test('invoice and expense previews add exact paise and exclude private keys', () => {
-  for (const module of ['finance', 'expenses']) {
-    const result = reviewFinance(module, { ...draft, secret: 'private' });
+  for (const moduleKey of ['finance', 'expenses']) {
+    const result = reviewFinance(moduleKey, { ...draft, secret: 'private' });
     assert.equal(result.total, 'INR 1,00,000.00');
     assert.ok(result.document.title.endsWith('draft'));
     assert.ok(!JSON.stringify(result.document).includes('private'));

@@ -24,26 +24,26 @@ export async function financeReport(store: Source, current: () => boolean) {
     Outgoing: { count: 0, amount: 0 },
   };
   let excluded = 0;
-  for (const module of modules) {
+  for (const moduleKey of modules) {
     const seen = new Set<string>();
     let after: string | undefined;
     for (;;) {
       check();
-      const page = await store.listDrafts(module, { limit: 50, after });
+      const page = await store.listDrafts(moduleKey, { limit: 50, after });
       check();
       if (page.length > 50) throw Error('Invalid report page');
       for (const { id, data } of page) {
         if (!id || seen.has(id)) throw Error('Invalid report cursor');
         seen.add(id);
-        const amount = reviewFinance(module, data)?.paise;
+        const amount = reviewFinance(moduleKey, data)?.paise;
         if (!id.startsWith('financial-') || amount == null) {
           excluded++;
           continue;
         }
         const group =
-          module === 'finance'
+          moduleKey === 'finance'
             ? totals.Invoices
-            : module === 'expenses'
+            : moduleKey === 'expenses'
               ? totals.Expenses
               : String(data.direction).trim() === 'Incoming'
                 ? totals.Incoming
