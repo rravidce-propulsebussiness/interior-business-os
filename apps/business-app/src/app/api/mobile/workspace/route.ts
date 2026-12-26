@@ -1,3 +1,4 @@
+import { whatsappAccess } from '@/lib/whatsapp-access';
 import { mobileCommands } from '../../../../lib/mobile-commands';
 import { projectAddressFields } from '../../../../lib/mobile-address';
 import {
@@ -104,13 +105,18 @@ export async function GET() {
         .limit(150),
       read(
         'WhatsApp',
-        () =>
-          client
+        async () => {
+          const access = await whatsappAccess(org);
+          if (!access.manager && !access.line) return { data: [], error: null };
+          const lines = client
             .from('whatsapp_business_connections')
             .select('id,business_name,display_phone_number')
             .eq('organization_id', org)
-            .eq('status', 'connected')
-            .limit(20),
+            .eq('status', 'connected');
+          return (access.manager ? lines : lines.eq('id', access.line!)).limit(
+            20,
+          );
+        },
         (r) => ({
           title: line(r.business_name, r.display_phone_number),
           connection: r.id,

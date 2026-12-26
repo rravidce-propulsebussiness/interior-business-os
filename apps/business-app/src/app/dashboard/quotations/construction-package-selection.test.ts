@@ -6,8 +6,8 @@ import {
 } from './construction-package-selection';
 
 const packages = [
-  { id: 'standard-id', code: 'STANDARD' },
-  { id: 'premium-id', code: 'PREMIUM' },
+  { id: 'standard-id', code: 'STANDARD', name: 'Standard' },
+  { id: 'premium-id', code: 'PREMIUM', name: 'Premium' },
 ];
 
 describe('quotation studio saved-package recovery', () => {
@@ -84,4 +84,87 @@ it('allows saving only the exact historical package captured by the current quot
   expect(
     isSavedConstructionPackage({ package: { code: 'BASIC' } }, undefined),
   ).toBe(false);
+});
+
+describe('legacy quotation package identity', () => {
+  it('resolves a unique exact code and name without confusing another package using the code', () => {
+    expect(
+      initialConstructionPackageSelection(
+        [
+          ...packages,
+          {
+            id: 'other-premium-id',
+            code: 'PREMIUM',
+            name: 'Different premium package',
+          },
+        ],
+        { package: { code: 'PREMIUM', name: 'Premium' } },
+        false,
+        'sft',
+      ),
+    ).toBe('premium-id');
+  });
+
+  it('keeps a historical package visible when its code is reused with a different name', () => {
+    expect(
+      initialConstructionPackageSelection(
+        packages,
+        { package: { code: 'PREMIUM', name: 'Historical premium package' } },
+        false,
+        'sft',
+        'standard-id',
+      ),
+    ).toBe(SAVED_PACKAGE_OPTION);
+  });
+
+  it('does not choose among duplicate legacy code and name matches', () => {
+    expect(
+      initialConstructionPackageSelection(
+        [
+          ...packages,
+          {
+            id: 'duplicate-premium-id',
+            code: 'PREMIUM',
+            name: 'Premium',
+          },
+        ],
+        { package: { code: 'PREMIUM', name: 'Premium' } },
+        false,
+        'sft',
+      ),
+    ).toBe(SAVED_PACKAGE_OPTION);
+  });
+
+  it('does not infer legacy identity when the saved package name is absent or empty', () => {
+    for (const snapshot of [
+      { code: 'PREMIUM' },
+      { code: 'PREMIUM', name: '' },
+    ]) {
+      expect(
+        initialConstructionPackageSelection(
+          packages,
+          { package: snapshot },
+          false,
+          'sft',
+        ),
+      ).toBe(SAVED_PACKAGE_OPTION);
+    }
+  });
+
+  it('continues to prefer the exact saved ID when package labels change', () => {
+    expect(
+      initialConstructionPackageSelection(
+        packages,
+        {
+          package: {
+            id: 'premium-id',
+            code: 'HISTORICAL-CODE',
+            name: 'Historical name',
+          },
+        },
+        false,
+        'sft',
+      ),
+    ).toBe('premium-id');
+  });
 });

@@ -1,0 +1,104 @@
+name: V3 shared source validation
+description: Validate source, storage, authentication, canonical rules and platform policy
+runs:
+  using: composite
+  steps:
+    # Run independent gates after an earlier failure; each failure still fails the job.
+    # Formatting diagnostics never modify the checked-out source.
+    - name: Check formatting
+      id: source_style
+      shell: bash
+      run: pnpm format:check
+    - name: Report exact formatting corrections
+      if: failure() && steps.source_style.outcome == 'failure'
+      shell: bash
+      run: |
+        mapfile -t files < <(pnpm exec prettier --list-different .)
+        format_preview="$(mktemp)"
+        trap 'rm -f -- "$format_preview"' EXIT
+        for file in "${files[@]}"; do
+          pnpm exec prettier --stdin-filepath "$file" < "$file" > "$format_preview"
+          diff -u --label "a/$file" --label "b/$file" -- "$file" "$format_preview" || test "$?" -eq 1
+        done
+    - name: Check lint
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: pnpm lint
+    - name: Verify migration filename integrity
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: node --test packages/database/scripts/check-migration-filenames.test.mjs
+    - name: Verify canonical module discovery is current
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: node v3/scripts/extract-module-catalog.mjs --check
+    - name: Exercise durable queues, storage and platform policy
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: >-
+        node --experimental-strip-types --test
+        apps/universal/src/data/*.test.mjs
+        apps/universal/src/platform/*.test.mjs
+        v3/scripts/*.test.mjs
+    - name: Exercise native offline smoke harness guards
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: python3 -m unittest discover -s v3/scripts -p 'test_android*.py'
+    - name: Exercise isolated iOS simulator harness guards
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: python3 -m unittest discover -s v3/scripts -p 'test_ios*.py'
+    - name: Check universal and shared-engine strict types
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: |
+        pnpm --filter @business-os/universal typecheck
+        pnpm --filter @business-os/core typecheck
+        pnpm --filter @business-os/quotation-engine typecheck
+        pnpm --filter @business-os/cutlist-engine typecheck
+        pnpm --filter @business-os/database typecheck
+    - name: Test universal domain and native authentication boundaries
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: pnpm exec vitest run --config apps/universal/vitest.config.ts
+    - name: Test canonical calculations and server authorization regressions
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: >-
+        pnpm exec vitest run
+        packages/core/src
+        packages/quotation-engine/src
+        packages/auth/src/service.test.ts
+        packages/auth/src/origin.test.ts
+        packages/database/src/bearer-server.test.ts
+        packages/database/src/auth-errors.test.ts
+        apps/business-app/src/app/api/universal
+        apps/business-app/src/lib/android-push-registration.test.ts
+        apps/business-app/src/lib/mobile-quotation-authoring-actions.test.ts
+        apps/business-app/src/app/dashboard/pricing/construction/floor-rate-rules.test.ts
+        apps/business-app/src/app/dashboard/quotations/construction-package-selection.test.ts
+        apps/business-app/src/lib/whatsapp-calling-route.test.ts
+        apps/business-app/src/lib/whatsapp-incoming.test.ts
+        apps/business-app/src/app/auth/android/password/route.test.ts
+        apps/business-app/src/app/auth/android/google/route.test.ts
+        apps/business-app/src/lib/mobile-project-gate-delivery.test.ts
+        apps/business-app/src/lib/mobile-project-gate-form.test.ts
+        apps/business-app/src/lib/mobile-project-gate-data.test.ts
+        apps/business-app/src/lib/mobile-project-gate-protocol.test.ts
+        apps/business-app/src/app/dashboard/execution/interior-cutlist.test.ts
+        apps/business-app/src/app/dashboard/execution/cutlist-csv.test.ts
+    - name: Test durable webhook receipts and retryable provider errors
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: >-
+        pnpm exec vitest run
+        apps/business-app/src/lib/meta-lead-webhook.test.ts
+        apps/business-app/src/lib/whatsapp-webhook-reliability.test.ts
+    - name: Check canonical API and existing business workspace types
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: pnpm --filter @business-os/business-app typecheck
+    - name: Check public dependency hardening
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: pnpm security:dependency

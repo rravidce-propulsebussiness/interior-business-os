@@ -46,13 +46,15 @@ export type ProtectedEmployeeDocument = {
   verification: string;
 };
 export function employeeRepository(client: Client) {
-  const rpc = client.rpc.bind(client) as unknown as (
-    name: string,
-    args: Record<string, unknown>,
-  ) => Promise<{
-    data: unknown;
-    error: { code?: string; message?: string } | null;
-  }>;
+  const rpc = (
+    client.rpc as unknown as (
+      name: string,
+      args: Record<string, unknown>,
+    ) => Promise<{
+      data: unknown;
+      error: { code?: string; message?: string } | null;
+    }>
+  ).bind(client);
   async function call<T>(
     name: string,
     args: Record<string, unknown>,
@@ -87,8 +89,10 @@ export function employeeRepository(client: Client) {
       date: string,
       status: string,
       notes: string,
+      replace = true,
     ) =>
-      call<void>('company_employee_attendance_save', {
+      call<boolean>('company_employee_attendance_commit', {
+        p_replace: replace,
         p_org: org,
         p_employee: employee,
         p_date: date,

@@ -1,5 +1,6 @@
 'use client';
 import { useState, useTransition } from 'react';
+import { preferenceDraft } from './preference-draft';
 import { categories, preferenceSchema } from '@business-os/core/automation';
 import { markNotification, savePreferences } from './actions';
 export function NotificationControls({
@@ -53,11 +54,21 @@ const categoryLabels: Record<string, string> = {
 export function Preferences({
   initial,
   version: initialVersion,
+  retain,
+  submitPreferences = savePreferences,
 }: {
   initial: unknown;
+  retain?: (configuration: ReturnType<typeof preferenceSchema.parse>) => void;
+  submitPreferences?: typeof savePreferences;
   version: number;
 }) {
-  const [value, setValue] = useState(() => preferenceSchema.parse(initial));
+  const [value, change] = useState(() =>
+    (retain ? preferenceDraft : preferenceSchema).parse(initial),
+  );
+  function setValue(next: typeof value) {
+    change(next);
+    retain?.(next);
+  }
   const [version, setVersion] = useState(initialVersion),
     [message, setMessage] = useState(''),
     [pending, start] = useTransition();
@@ -67,7 +78,7 @@ export function Preferences({
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const result = await savePreferences(value, version);
+          const result = await submitPreferences(value, version);
           setMessage(result.message);
           if ('version' in result && result.version !== undefined)
             setVersion(result.version);
@@ -82,7 +93,10 @@ export function Preferences({
           </p>
         </div>
       </div>
-      <div className="bos-panel-body bos-stack">
+      <fieldset
+        disabled={pending}
+        className="bos-plain-fieldset bos-panel-body bos-stack"
+      >
         <fieldset className="bos-plain-fieldset">
           <legend>Channels</legend>
           <div className="bos-choice-grid">
@@ -131,6 +145,7 @@ export function Preferences({
             Timezone
             <input
               value={value.timezone}
+              maxLength={100}
               required
               onChange={(e) => setValue({ ...value, timezone: e.target.value })}
             />
@@ -162,7 +177,7 @@ export function Preferences({
           Set both quiet-hour boundaries. Delayed notifications are checked
           again when quiet hours end.
         </p>
-      </div>
+      </fieldset>
       <div className="bos-panel-foot">
         <p role="status">{message}</p>
         <button disabled={pending} className="bos-btn bos-btn-primary">

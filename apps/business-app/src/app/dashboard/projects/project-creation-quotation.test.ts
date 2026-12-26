@@ -8,14 +8,14 @@ const file = (path: string) =>
 
 describe('delivery project creation starts from a customer quotation', () => {
   const projectStart = file('./new-project-for-customer.tsx');
-  const projectsPage = file('./page.tsx');
+  const projectsPage = file('./workspace-data.ts');
   const quoteStart = file('../quotations/studio-start.tsx');
-  const quotePage = file('../quotations/new/page.tsx');
+  const quotePage = file('../quotations/new/choices.ts');
   const quoteAction = file('../quotations/studio-actions.ts');
   const migration = file(
     '../../../../../../packages/database/supabase/migrations/20261112190531_projects_require_quotation_20261112.sql',
   );
-  const projectView = file('./project-v2-view.tsx');
+  const projectView = file('./project-workspace-view.tsx');
   const linkAction = file('./project-quotation-link-action.ts');
   const workspace = file('./project-v2-data.ts');
 

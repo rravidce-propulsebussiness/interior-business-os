@@ -1,0 +1,195 @@
+import { reviewSalary, salaryDraftId } from '../../../data/salary-draft';
+import { contactIssues } from '../../../data/contact-review';
+import { financeKind, reviewFinance } from '../../../data/finance-draft';
+import { DocumentActions } from '../../../ui/DocumentActions';
+import { projectQuotationId } from '../../../data/project-source';
+import { ProjectDraft } from '../../../ui/ProjectDraft';
+import { isEstimateDraft } from '../../../data/estimate-drafts';
+import { BoqEditor } from '../../../ui/BoqEditor';
+import { QuotationEditor } from '../../../ui/QuotationEditor';
+import { DraftRecovery } from '../../../ui/DraftRecovery';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Text } from 'react-native';
+import { useWorkspace } from '../../../data/WorkspaceProvider';
+import { useDraft } from '../../../data/use-draft';
+import { workspaceModule } from '../../../domain/workspace-modules';
+import {
+  Badge,
+  Button,
+  Card,
+  Empty,
+  Notice,
+  Screen,
+  ui,
+} from '../../../ui/components';
+import { NativeFields } from '../../../ui/NativeFields';
+import { LocalRecordDetails } from '../../../ui/LocalRecordDetails';
+import { VerifiedLeadRecord } from '../../../ui/VerifiedLeadRecord';
+import { VerifiedProjectGate } from '../../../ui/VerifiedProjectGate';
+
+export default function Record() {
+  const params = useLocalSearchParams<{ module: string; id: string }>();
+  const moduleId =
+    typeof params.module === 'string' ? params.module : 'unknown';
+  const id = typeof params.id === 'string' ? params.id : 'unknown';
+  const { store } = useWorkspace();
+  if (store?.mode === 'verified' && moduleId === 'leads')
+    return <VerifiedLeadRecord id={id} />;
+  if (store?.mode === 'verified' && moduleId === 'projects')
+    return <VerifiedProjectGate id={id} />;
+  if (moduleId === 'employees')
+    return <ReadOnlyRecord moduleId={moduleId} id={id} />;
+  if (moduleId === 'salaries' && !salaryDraftId(id))
+    return <ReadOnlyRecord moduleId={moduleId} id={id} />;
+  if (financeKind(moduleId) && !id.startsWith('financial-'))
+    return <ReadOnlyRecord moduleId={moduleId} id={id} />;
+  const quoteId = projectQuotationId(id);
+  if (
+    store?.mode === 'fixture' &&
+    moduleId === 'projects' &&
+    quoteId &&
+    store.can('draft:read', moduleId, { id }) &&
+    store.can('draft:write', moduleId, { id })
+  )
+    return <ProjectDraft key={id} quoteId={quoteId} />;
+  if (
+    store?.mode === 'fixture' &&
+    isEstimateDraft(id) &&
+    store.can('draft:read', moduleId, { id }) &&
+    store.can('draft:write', moduleId, { id })
+  ) {
+    if (moduleId === 'quotations') return <QuotationEditor key={id} id={id} />;
+    if (moduleId === 'boq') return <BoqEditor key={id} id={id} />;
+  }
+  return store?.mode === 'fixture' &&
+    store.can('draft:read', moduleId, { id }) &&
+    store.can('draft:write', moduleId, { id }) ? (
+    <RecordEditor moduleId={moduleId} id={id} />
+  ) : (
+    <ReadOnlyRecord moduleId={moduleId} id={id} />
+  );
+}
+
+function ReadOnlyRecord({ moduleId, id }: { moduleId: string; id: string }) {
+  const definition = workspaceModule(moduleId);
+  return (
+    <Screen
+      title={definition?.title ?? 'Record'}
+      subtitle="View the authorized record saved on this device."
+      actions={
+        <Button
+          title="Back to register"
+          secondary
+          onPress={() => router.back()}
+        />
+      }
+    >
+      <Badge>Read only</Badge>
+      <LocalRecordDetails moduleId={moduleId} id={id} />
+    </Screen>
+  );
+}
+
+function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
+  const definition = workspaceModule(moduleId);
+  const defaults = Object.fromEntries(
+    (definition?.fields ?? []).map((field) => [
+      field.key,
+      field.children ? [] : field.type === 'boolean' ? false : '',
+    ]),
+  );
+  const draft = useDraft(moduleId, id, defaults);
+  const { data, update, ready, status } = draft;
+  const totalLabel = moduleId === 'salaries' ? 'Net pay' : 'Total';
+  const review = !ready
+    ? null
+    : moduleId === 'salaries'
+      ? reviewSalary(data)
+      : reviewFinance(moduleId, data);
+  return (
+    <Screen
+      title={definition?.title ?? 'Record'}
+      subtitle="Draft edits are saved on this device as you work."
+      actions={
+        <Button
+          title="Back to register"
+          secondary
+          onPress={() => router.back()}
+        />
+      }
+    >
+      <Badge
+        tone={
+          status === 'error'
+            ? 'danger'
+            : status === 'saved'
+              ? 'success'
+              : 'warning'
+        }
+      >
+        {status === 'loading'
+          ? 'Opening local draft…'
+          : status === 'saving'
+            ? 'Saving locally…'
+            : status === 'error'
+              ? 'Save failed · keep this screen open'
+              : 'Saved locally · not submitted'}
+      </Badge>
+      <DraftRecovery draft={draft} />
+      {ready && (
+        <Card>
+          {definition?.fields.length ? (
+            <NativeFields
+              fields={definition.fields}
+              values={data}
+              issues={review?.issues ?? contactIssues(moduleId, data)}
+              onChange={update}
+            />
+          ) : Object.keys(data).length ? (
+            Object.entries(data).map(([key, value]) => (
+              <Text key={key} style={ui.body}>
+                {key.replaceAll('_', ' ')}:{' '}
+                {typeof value === 'object'
+                  ? JSON.stringify(value)
+                  : String(value ?? '')}
+              </Text>
+            ))
+          ) : (
+            <Empty
+              title="No record is available"
+              detail="Return to the register and synchronize authorized records."
+            />
+          )}
+        </Card>
+      )}
+      {review && (
+        <Card title="Draft review">
+          {review.document ? (
+            <>
+              <Text style={ui.body}>
+                {totalLabel} · {review.total}
+              </Text>
+              <DocumentActions
+                disabled={status !== 'saved'}
+                document={review.document}
+              />
+            </>
+          ) : (
+            <Notice>
+              Complete the highlighted fields to preview the draft.
+            </Notice>
+          )}
+          <Notice>
+            For review only. This draft cannot confirm a payment or post to the
+            ledger.
+          </Notice>
+        </Card>
+      )}
+      <Notice>
+        These changes are a local draft. They have not changed a server record.
+        Live submission requires the module’s authorized, idempotent server
+        writer and receipt verification.
+      </Notice>
+    </Screen>
+  );
+}

@@ -5,6 +5,8 @@ import {
   phoneOffline,
   phoneRows,
   storeEstimate,
+  savePricingDraft,
+  saveSavedSftDraft,
   hasPhone,
 } from '../phone-editor';
 import { isSavedConstructionPackage } from './construction-package-selection';
@@ -13,7 +15,7 @@ import { quotedSteelSpecification } from '@business-os/core/construction-boq';
 
 import { STEEL_GRADES } from '@business-os/core/construction-boq';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   calculateSftEstimate,
@@ -27,6 +29,7 @@ import {
   FLOOR_RATE_TITLE,
   readFloorRateDefaults,
   readPackageFloorHeight,
+  resolveSnapshotFloorHeight,
 } from '../pricing/construction/floor-rate-rules';
 import {
   propagateFloorChanges,
@@ -211,6 +214,10 @@ export function PremiumSftBuilder({
   selectedPackageId,
   quoteNumber,
   canSharePdf,
+  recoverSavedDraft = false,
+  recoveredDraft = null,
+  recoveryReady = true,
+  recoveryBlocked = false,
 }: {
   rates: ConstructionRate[];
   packages: ConstructionPackage[];
@@ -221,15 +228,22 @@ export function PremiumSftBuilder({
   selectedPackageId?: string;
   quoteNumber: string;
   canSharePdf: boolean;
+  recoverSavedDraft?: boolean;
+  recoveredDraft?: Record<string, unknown> | null;
+  recoveryReady?: boolean;
+  recoveryBlocked?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const activePackages = packages.filter((p) => p.status === 'active');
-  const previous = activePackages.find((p) =>
+  const previousMatches = activePackages.filter((p) =>
     initialSchedule?.package?.id
       ? p.id === initialSchedule.package.id
-      : p.code === initialSchedule?.package?.code,
+      : p.code === initialSchedule?.package?.code &&
+        p.name === initialSchedule?.package?.name,
   );
+  const previous =
+    previousMatches.length === 1 ? previousMatches[0] : undefined;
   const selectedPackage =
     activePackages.find((p) => p.id === selectedPackageId) ?? previous;
   const changedPackage = Boolean(
@@ -239,8 +253,12 @@ export function PremiumSftBuilder({
   const floorRateDefaults = readFloorRateDefaults(
     selectedPackage?.specSections ?? [],
   );
-  const packageFloorHeight = readPackageFloorHeight(
-    selectedPackage?.specSections ?? [],
+  const [packageFloorHeight, setPackageFloorHeight] = useState(() =>
+    resolveSnapshotFloorHeight(
+      changedPackage ? [] : (initialSchedule?.sections ?? []),
+      readPackageFloorHeight(selectedPackage?.specSections ?? []),
+      changedPackage ? undefined : initialSchedule?.packageFloorHeightFeet,
+    ),
   );
   const activeRates = rates.filter((r) => r.status === 'active');
   const [rows, setRows] = useState<Work[]>(() => {
@@ -372,7 +390,7 @@ export function PremiumSftBuilder({
   const [saved, setSaved] = useState(Boolean(initialSchedule));
   // An older quote with newly populated package heights must be savable
   // without forcing the user to make an unrelated edit.
-  const [dirty, setDirty] = useState(() =>
+  const [dirty, setDirtyState] = useState(() =>
     Boolean(
       packageFloorHeight &&
       initialSchedule?.rows.some(
@@ -384,48 +402,116 @@ export function PremiumSftBuilder({
   // Switching package is an unsaved change even before any row is edited.
   const unsaved = dirty || changedPackage;
   const [savedVersion, setSavedVersion] = useState(version);
+  const touched = useRef(false);
+  const draftSubmitting = useRef(false);
+  const setDirty = (value: boolean) => {
+    touched.current = value;
+    if (value) draftSubmitting.current = false;
+    setDirtyState(value);
+  };
   const [phoneCopy, setPhoneCopy] = useState(false);
   useEffect(() => {
-    if (!hasPhone()) return;
+    if (!hasPhone() || recoverSavedDraft) return;
     let live = true;
     void phoneRows()
       .then((records) => {
         const local = records.find(
           (row) => row.key === revisionId && row.state !== 'done',
         );
-        if (!live || !local) return;
-        const value = (local.estimate ??
+        if (!live || !local || touched.current) return;
+        const scratch =
+          local.state === 'draft' ? local.pricingDraft : undefined;
+        const value = (scratch ??
+          local.estimate ??
           (local.kind === 'sft' ? local.input.input : null)) as {
           rows: Work[];
           packageId?: string;
           materialIds: string[];
           slabThicknessIn?: string;
+          packageFloorHeightFeet?: unknown;
           sections: Material[];
         } | null;
         if (
           !value ||
-          value.packageId !== selectedPackageId ||
+          (value.packageId ?? '') !== (selectedPackageId ?? '') ||
           !Array.isArray(value.rows)
         )
           return;
         setRows(value.rows);
         setSections(value.sections);
+        setPackageFloorHeight((current) =>
+          resolveSnapshotFloorHeight(
+            value.sections ?? [],
+            current,
+            value.packageFloorHeightFeet,
+          ),
+        );
         setMaterialIds(value.materialIds);
         setSlabThicknessIn(value.slabThicknessIn ?? '');
-        setPhoneCopy(true);
+        setPhoneCopy(!scratch);
         setSaved(false);
-        setDirty(false);
-        setMessage(local.error || 'Saved on this phone. Pending sync.');
+        setDirtyState(Boolean(scratch));
+        setMessage(
+          scratch
+            ? 'Restored an unfinished quotation. Review and save to queue it.'
+            : local.error || 'Saved on this phone. Pending sync.',
+        );
       })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [revisionId, selectedPackageId]);
+  }, [revisionId, selectedPackageId, recoverSavedDraft]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- This effect synchronizes browser, server, or event state with the component.
     setSavedVersion(version);
   }, [version]);
+  useEffect(() => {
+    if (
+      !recoverSavedDraft ||
+      !recoveryReady ||
+      recoveryBlocked ||
+      !recoveredDraft ||
+      touched.current
+    )
+      return;
+    const draft = recoveredDraft;
+    if (
+      (draft.packageId ?? '') !== (selectedPackageId ?? '') ||
+      !Array.isArray(draft.rows) ||
+      !Array.isArray(draft.sections) ||
+      !Array.isArray(draft.materialIds)
+    )
+      return;
+    // The native/helper boundary already binds this unfinished draft to the
+    // exact saved revision version. It remains unqueued until explicit Save.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Restore the authorized native draft after its asynchronous read.
+    setRows(draft.rows as Work[]);
+    setSections(draft.sections as Material[]);
+    setPackageFloorHeight((current) =>
+      resolveSnapshotFloorHeight(
+        draft.sections as Material[],
+        current,
+        draft.packageFloorHeightFeet,
+      ),
+    );
+    setMaterialIds(draft.materialIds as string[]);
+    setSlabThicknessIn(
+      typeof draft.slabThicknessIn === 'string' ? draft.slabThicknessIn : '',
+    );
+    setPhoneCopy(false);
+    setSaved(false);
+    setDirtyState(true);
+    setMessage(
+      'Restored unfinished measurements. Review and save to queue this quotation.',
+    );
+  }, [
+    recoverSavedDraft,
+    recoveryReady,
+    recoveryBlocked,
+    recoveredDraft,
+    selectedPackageId,
+  ]);
   const floors = rows.filter((r) => r.kind === 'floor');
   const extras = rows.filter((r) => r.kind === 'additional');
   const levels = names
@@ -466,6 +552,7 @@ export function PremiumSftBuilder({
   const savePayload = {
     rows,
     materialIds,
+    packageFloorHeightFeet: packageFloorHeight,
     // Reuse only the package identifier from this same saved quote when the
     // source package was archived; the server verifies it against the snapshot.
     packageId:
@@ -483,6 +570,65 @@ export function PremiumSftBuilder({
         nonempty(s.allowanceValue),
     ),
   };
+  useEffect(() => {
+    if (
+      !hasPhone() ||
+      (!recoverSavedDraft && quoteNumber !== 'Phone quotation') ||
+      (recoverSavedDraft && (!recoveryReady || recoveryBlocked)) ||
+      !dirty ||
+      !touched.current ||
+      phoneCopy
+    )
+      return;
+    let written = false;
+    const flush = () => {
+      if (written || draftSubmitting.current) return;
+      written = true;
+      const input = {
+        rows,
+        sections,
+        materialIds,
+        slabThicknessIn,
+        packageFloorHeightFeet: packageFloorHeight,
+        packageId: selectedPackageId ?? '',
+      };
+      const write = recoverSavedDraft
+        ? saveSavedSftDraft(revisionId, version, quoteNumber, input)
+        : savePricingDraft(revisionId, input);
+      void write.catch(() => {
+        setMessage(
+          'Automatic recovery failed. Save this quotation before leaving.',
+        );
+      });
+    };
+    const hide = () => {
+      if (document.hidden) flush();
+    };
+    const timer = window.setTimeout(flush, 200);
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      window.clearTimeout(timer);
+      if (recoverSavedDraft) flush();
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', hide);
+    };
+  }, [
+    dirty,
+    phoneCopy,
+    quoteNumber,
+    revisionId,
+    rows,
+    sections,
+    materialIds,
+    slabThicknessIn,
+    packageFloorHeight,
+    selectedPackageId,
+    recoverSavedDraft,
+    recoveryReady,
+    recoveryBlocked,
+    version,
+  ]);
   const estimate = (() => {
     try {
       return calculateSftEstimate(savePayload, usedMaterials);
@@ -667,6 +813,9 @@ export function PremiumSftBuilder({
           })),
         ),
       );
+      setPackageFloorHeight(
+        readPackageFloorHeight(selectedPackage.specSections),
+      );
       setMaterialIds([]);
       touch();
       setMessage(
@@ -727,6 +876,9 @@ export function PremiumSftBuilder({
       try {
         if (phoneOffline() || phoneCopy || quoteNumber === 'Phone quotation') {
           try {
+            // A queued explicit save owns this draft; a pending recovery timer
+            // must not race it back into an unfinished state.
+            draftSubmitting.current = true;
             await storeEstimate(
               revisionId,
               quoteNumber,

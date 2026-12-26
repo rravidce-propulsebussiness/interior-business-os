@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import type { WardrobeControls } from './phone-cutlist-session';
 import { withUnitFinish, type UnitFinish } from './interior-cutlist';
 import { UnitFinishFields } from './unit-finish-fields';
 import type {
@@ -105,6 +106,8 @@ export function WardrobeUnitForm({
   canCreate,
   onChange,
   onGenerate,
+  initialDraft,
+  onDraft,
 }: {
   item: CutlistItem;
   options: CutlistBuildOptions;
@@ -112,10 +115,19 @@ export function WardrobeUnitForm({
   canCreate: boolean;
   onChange: () => void;
   onGenerate: (panels: CutlistPanel[]) => void;
+  initialDraft?: WardrobeControls | undefined;
+  onDraft?: ((draft: WardrobeControls) => void) | undefined;
 }) {
-  const [entry, setEntry] = useState(() => wardrobeDefaults(item, options));
-  const [finish, setFinish] = useState<UnitFinish>({});
-  const [shelfType, setShelfType] = useState<keyof typeof shelfTypes>('none');
+  const [entry, setEntry] = useState(
+    () => initialDraft?.entry ?? wardrobeDefaults(item, options),
+  );
+  const [finish, setFinish] = useState<UnitFinish>(initialDraft?.finish ?? {});
+  const [shelfType, setShelfType] = useState<keyof typeof shelfTypes>(
+    initialDraft?.shelfType ?? 'none',
+  );
+  useEffect(() => {
+    onDraft?.({ entry, finish, shelfType });
+  }, [entry, finish, shelfType, onDraft]);
   const [error, setError] = useState('');
   const update = <K extends keyof WardrobeEntry>(
     key: K,

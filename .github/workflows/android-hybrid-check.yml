@@ -4,12 +4,15 @@ on:
     paths:
       - '.github/workflows/android-hybrid-check.yml'
       - 'apps/android-app/**'
-      - 'apps/business-app/src/app/api/mobile/**'
-      - 'apps/business-app/src/app/dashboard/commercial/master-form.tsx'
-      - 'apps/business-app/src/app/dashboard/crm/leads/**'
-      - 'apps/business-app/src/app/dashboard/operations/**'
-      - 'apps/business-app/src/app/dashboard/quotations/**'
-      - 'apps/business-app/src/lib/mobile-*.ts'
+      - 'apps/business-app/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.node-version'
+      - 'tsconfig*.json'
+      - 'vitest.config.ts'
+      - '.github/workflows/native-release.yml'
 permissions:
   contents: read
 jobs:
@@ -28,6 +31,7 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: node --test apps/android-app/tests/*.mjs
+      - run: node --test apps/android-app/checks/*.test.mjs
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec vitest run apps/business-app/src/lib/mobile-sync.test.ts apps/business-app/src/lib/mobile-workspace.test.ts apps/business-app/src/lib/mobile-commands.test.ts
       - name: Check phone form and sync test formatting
@@ -46,3 +50,110 @@ jobs:
           )
           pnpm exec prettier --write "${files[@]}"
           git diff --exit-code -- "${files[@]}"
+      - name: Validate packaged React screens with synthetic records
+        run: |
+          node apps/android-app/runtime/build.mjs
+          pnpm exec playwright install --with-deps chromium
+          node apps/android-app/runtime/check.mjs
+          node apps/android-app/runtime/check-workspace.mjs
+  device-storage:
+    name: Emulator encrypted storage and in-place upgrades
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0 emulator system-images;android-34;default;x86_64'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Run isolated Android storage rehearsal
+        working-directory: apps/android-app
+        run: |
+          set -euo pipefail
+          python3 checks/test_workspace_release.py
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          adb start-server
+          df -h "$RUNNER_TEMP"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          echo no | avdmanager create avd -n workspace -k 'system-images;android-34;default;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -avd workspace -no-window -no-audio -no-boot-anim -no-snapshot -gpu off -memory 2048 -cores 2 -partition-size 2048 -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          trap 'tail -100 "$RUNNER_TEMP/emulator.log"; adb devices' ERR
+          for attempt in {1..120}; do
+            kill -0 "$emulator_pid"
+            if [[ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; then break; fi
+            sleep 2
+          done
+          [[ "$(timeout 10 adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]
+          fixture=$(cat /proc/sys/kernel/random/uuid)
+          # Synthetic files survive two hosted installations, the existing
+          # three workspace checks and a hosted recovery installation.
+          for code in 31 36 37 38 39 40; do
+            hosted=false
+            phase=verify
+            case "$code" in
+              31|36) hosted=true; phase=legacy ;;
+              37) phase=seed ;;
+              40) hosted=true; phase=recovery ;;
+            esac
+            gradle -PbusinessOsCompileOnly=true -PbusinessOsValidationHosted="$hosted" -PbusinessOsOrigin=https://workspace.invalid -PbusinessOsVersionCode="$code" :hybrid:assembleDebug :hybrid:assembleDebugAndroidTest
+            adb install -r hybrid/build/outputs/apk/debug/hybrid-debug.apk
+            adb install -r hybrid/build/outputs/apk/androidTest/debug/hybrid-debug-androidTest.apk
+            adb shell am instrument -w -r -e expectedCode "$code" -e fixture "$fixture" -e phase "$phase" com.propulse.businessos.validation.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/instrument-$code.log"
+            grep -F 'OK (2 tests)' "$RUNNER_TEMP/instrument-$code.log"
+            grep -F "business_os_legacy=Checked code $code" "$RUNNER_TEMP/instrument-$code.log"
+            if (( code >= 38 )); then
+              grep -F "business_os_retirement=Retired draft stayed absent and pending draft survived code $code" "$RUNNER_TEMP/instrument-$code.log"
+            fi
+            # Reopen the same installed build, without reinstalling or reseeding,
+            # after actual process termination and loss of validated connectivity.
+            # 39 and 40 only read the earlier seeded upgrade fixtures.
+            if (( code == 39 || code == 40 )); then
+              package=com.propulse.businessos.validation
+              adb shell am force-stop "$package"
+              if adb shell pidof "$package" | grep -q '[0-9]'; then
+                echo "Validation process did not stop" >&2
+                exit 1
+              fi
+              adb shell cmd connectivity airplane-mode enable
+              adb shell svc wifi disable
+              adb shell svc data disable
+              adb shell am instrument -w -r -e expectedCode "$code" -e fixture "$fixture" -e phase "$phase" -e offlineRestart true "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/instrument-$code-offline.log"
+              grep -F 'OK (2 tests)' "$RUNNER_TEMP/instrument-$code-offline.log"
+              grep -F "business_os_offline_restart=Retained work, attachments and receipts verified offline after force-stop on code $code" "$RUNNER_TEMP/instrument-$code-offline.log"
+              adb shell am force-stop "$package"
+              adb shell cmd connectivity airplane-mode disable
+              adb shell svc wifi enable
+              adb shell svc data enable
+            fi
+          done
+      - name: Preserve isolated emulator rehearsal evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolated-android-storage-rehearsal
+          path: |
+            ${{ runner.temp }}/instrument-*.log
+            ${{ runner.temp }}/emulator.log
+          if-no-files-found: warn
+          retention-days: 7

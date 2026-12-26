@@ -12,6 +12,17 @@ internal object PhoneOutbox {
         if(id.isNotEmpty())data.put("replyToId",id)
     }
 
+    // A receipt is scoped to a single client operation, never to the text alone.
+    // Do not retain a second copy of the message, phone number or quoted text.
+    fun receiptKey(row:JSONObject)="reply-receipt:"+LocalWork.digest(
+        JSONArray().put(row.getString("scope")).put(row.getString("id").lowercase()).toString()
+    )
+
+    fun fingerprint(row:JSONObject)=LocalWork.digest(
+        JSONArray().put(row.getString("line")).put(row.getString("to"))
+            .put(row.getString("body")).put(row.optString("replyToId")).toString()
+    ).toByteArray(Charsets.US_ASCII)
+
     fun rows(queue:JSONArray,scope:String,line:String,to:String,inFlight:String):JSONArray {
         val result=JSONArray()
         for(i in 0 until queue.length()) {

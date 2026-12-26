@@ -14,7 +14,9 @@
     "./company-construction-defaults": "./src/company-construction-defaults.ts",
     "./quotation-terms": "./src/quotation-terms.ts",
     "./sft-quotation": "./src/sft-quotation.ts",
+    "./floor-rate-rules": "./src/floor-rate-rules.ts",
     "./custom-brand-quote": "./src/custom-brand-quote.ts",
+    "./interior-quotation": "./src/interior-quotation.ts",
     "./crm": "./src/crm.ts",
     "./quotation-sharing": "./src/quotation-sharing.ts",
     "./finance": "./src/finance.ts",
@@ -31,7 +33,22 @@
     "./report-document": "./src/report-document.ts",
     "./construction-payment-schedule": "./src/construction-payment-schedule.ts",
     "./construction-floor-code": "./src/construction-floor-code.ts",
-    "./construction-boq": "./src/construction-boq.ts"
+    "./construction-boq": "./src/construction-boq.ts",
+    "./column-bbs": "./src/column-bbs.ts",
+    "./footing-takeoff": "./src/footing-takeoff.ts",
+    "./steel-stock-procurement": "./src/steel-stock-procurement.ts",
+    "./structural-concrete": "./src/structural-concrete.ts",
+    "./project-gate": "./src/project-gate.ts",
+    "./universal-lead-snapshot": "./src/universal-lead-snapshot.ts",
+    "./universal-calling-read": "./src/universal-calling-read.ts",
+    "./universal-whatsapp-read": "./src/universal-whatsapp-read.ts",
+    "./universal-lead-read-v2": "./src/universal-lead-read-v2.ts",
+    "./universal-lead-edit": "./src/universal-lead-edit.ts",
+    "./universal-lead-edit-admission": "./src/universal-lead-edit-admission.ts",
+    "./universal-project-gate-admission": "./src/universal-project-gate-admission.ts",
+    "./lead-intake": "./src/lead-intake.ts",
+    "./universal-lead-create": "./src/universal-lead-create.ts",
+    "./universal-lead-create-admission": "./src/universal-lead-create-admission.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

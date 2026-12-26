@@ -105,7 +105,7 @@ export async function saveMasterQuotationPackage(
     await authorization.requirePlatformPermission(
       'platform.entitlements.manage',
     );
-    const rpc = client.rpc.bind(client) as unknown as Rpc;
+    const rpc = (client.rpc as unknown as Rpc).bind(client);
     const { data, error } = await rpc('platform_master_quotation_save', {
       p_input: input,
     });
@@ -140,7 +140,7 @@ export async function setMasterQuotationPackageStatus(input: {
     await authorization.requirePlatformPermission(
       'platform.entitlements.manage',
     );
-    const rpc = client.rpc.bind(client) as unknown as Rpc;
+    const rpc = (client.rpc as unknown as Rpc).bind(client);
     const { data, error } = await rpc('platform_master_quotation_status', {
       p_id: fields.id,
       p_version: fields.version,

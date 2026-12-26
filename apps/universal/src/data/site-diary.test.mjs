@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { diaryDays, diaryKey, diaryReview } from './site-diary.ts';
+
+const project = 'project-working-quotation';
+const second = 'project-estimate-00000000-0000-4000-8000-000000000001';
+const day = '2028-02-29';
+
+test('history keeps exact project and date identities across renames', () => {
+  assert.equal(diaryKey(project, '2027-02-29'), null);
+  assert.equal(diaryKey('unknown', day), null);
+  const rows = [
+    { id: diaryKey(project, day) },
+    { id: diaryKey(second, day) },
+    { id: project + ':2028-02-31' },
+    { id: diaryKey(project, '2028-03-01') },
+  ];
+  assert.deepEqual(diaryDays(project, rows), ['2028-03-01', day]);
+  assert.deepEqual(diaryDays(second, rows), [day]);
+});
+
+test('diary PDF includes only recorded fields, including zero crew', () => {
+  const data = { curing: 'Slab at 8 am', crew: '0', unrelated: 'secret' };
+  const { document } = diaryReview(data, day, 'Villa');
+  assert.deepEqual(document.sections[0].rows, [
+    ['People on site', '0'],
+    ['Curing areas and times', 'Slab at 8 am'],
+  ]);
+  for (const invalid of [{}, { work: ' ' }, { crew: '-1' }, { crew: '2.5' }])
+    assert.equal(diaryReview(invalid, day, 'Villa').document, null);
+});
+
+test('current schedule remains separate from recorded daily work', () => {
+  const day = '2028-02-29';
+  const task = { id: 'a', name: 'Site', planned_start: day, planned_end: day };
+  const schedule = [task, { id: 'b' }];
+  const review = (data) => diaryReview(data, day, 'Villa', schedule);
+  assert.equal(review({}).document, null);
+  const { document, plan } = review({ work: 'Survey completed' });
+  assert.equal(plan.incomplete, 1);
+  assert.deepEqual(document.sections[0].rows, [['Site', day, day]]);
+  assert.equal(document.sections[1].rows[0][1], 'Survey completed');
+  assert.match(document.footer, /Incomplete schedule/);
+});

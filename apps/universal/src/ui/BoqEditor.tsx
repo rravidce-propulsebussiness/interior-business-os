@@ -1,0 +1,386 @@
+import { boqSections, readableBoq } from '../data/boq-report';
+import { sourceQuotationId } from '../data/estimate-drafts';
+import {
+  appendFloor,
+  boqSlab,
+  matchesFloorPreview,
+  maxFloors,
+  quotationFloors,
+  removeFloor,
+} from '../data/floor-rows';
+import { DraftRecovery } from '../ui/DraftRecovery';
+import * as Crypto from 'expo-crypto';
+import { useState } from 'react';
+import { Text, View } from 'react-native';
+import { useWorkspace } from '../data/WorkspaceProvider';
+import { useDraft } from '../data/use-draft';
+import {
+  calculationError,
+  constructionBoq,
+  constructionQuote,
+  serializableData,
+} from '../domain/calculators';
+import type {
+  ScopedWorkspaceStore,
+  WorkspaceData,
+} from '../data/workspace-types';
+import { DocumentActions } from '../ui/DocumentActions';
+import { useScopedTask } from './useScopedTask';
+import {
+  Badge,
+  Button,
+  Card,
+  Field,
+  Notice,
+  Screen,
+  ui,
+} from '../ui/components';
+
+const defaults: WorkspaceData = {
+  rows: [{ ...appendFloor([])[0], name: 'Ground floor' }],
+};
+function QuotationImport({
+  quotationId,
+  apply,
+}: {
+  quotationId: string;
+  apply(
+    rows: WorkspaceData[],
+    title: string,
+    slab: string,
+    revision: number,
+  ): void;
+}) {
+  const { store, isCurrentScope } = useWorkspace();
+  const [preview, setPreview] = useState<{
+    owner: ScopedWorkspaceStore;
+    quotationId: string;
+    rows: WorkspaceData[];
+    slab: string;
+    revision: number;
+    title: string;
+  } | null>(null);
+  const task = useScopedTask('boq-import:' + quotationId);
+  if (
+    !store ||
+    !isCurrentScope(store) ||
+    !store.can('draft:read', 'quotations') ||
+    !store.can('draft:write', 'boq')
+  )
+    return null;
+  const owner = store;
+  const permitted = () =>
+    isCurrentScope(owner) &&
+    owner.can('draft:read', 'quotations') &&
+    owner.can('draft:write', 'boq');
+
+  async function readQuote() {
+    const attempt = task.begin();
+    if (!attempt) return;
+    let message = '';
+    try {
+      if (attempt.store !== owner || !permitted()) return;
+      const quote = await owner.getDraft('quotations', quotationId);
+      attempt.assertCurrent();
+      if (!permitted()) return;
+      if (!quote || quote.data.mode !== 'construction') {
+        message = 'Save a construction quotation on this device first.';
+        return;
+      }
+      const rows = quotationFloors(quote.data);
+      let slab: string;
+      try {
+        slab = boqSlab(quote.data.slabThicknessIn);
+      } catch {
+        message = 'BOQ import supports slab thicknesses from 3 to 10 inches.';
+        return;
+      }
+      constructionQuote({ rows, slabThicknessIn: slab });
+      setPreview({
+        owner,
+        quotationId,
+        rows,
+        slab,
+        revision: quote.revision,
+        title: String(quote.data.title || 'Local quotation'),
+      });
+    } catch {
+      message = 'Check the saved construction quotation and its dimensions.';
+    } finally {
+      attempt.finish(message);
+    }
+  }
+
+  async function confirm() {
+    if (
+      !preview ||
+      preview.owner !== owner ||
+      preview.quotationId !== quotationId ||
+      !permitted()
+    )
+      return;
+    const attempt = task.begin();
+    if (!attempt) return;
+    let message = '';
+    try {
+      if (attempt.store !== owner) return;
+      const latest = await owner.getDraft('quotations', quotationId);
+      attempt.assertCurrent();
+      if (!permitted()) return;
+      if (!matchesFloorPreview(latest, preview)) {
+        message = 'The saved quotation changed. Preview its floors again.';
+        return;
+      }
+      apply(preview.rows, preview.title, preview.slab, preview.revision);
+    } catch {
+      message = 'Could not verify the quotation. Preview its floors again.';
+    } finally {
+      if (attempt.isCurrent()) setPreview(null);
+      attempt.finish(message);
+    }
+  }
+  if (preview?.owner === owner && preview.quotationId === quotationId)
+    return (
+      <Card title={`${preview.title} · revision ${preview.revision}`}>
+        <Text style={ui.body}>Slab thickness · {preview.slab} in</Text>
+        {preview.rows.map((row, index) => (
+          <Text key={index} style={ui.body}>
+            {String(row.name)} · {String(row.lengthFeet)} ×{' '}
+            {String(row.widthFeet)} ft · Height {String(row.heightFeet)} ft · ₹
+            {String(row.ratePerSqft)}/sqft
+          </Text>
+        ))}
+        <Notice>
+          This replaces the BOQ floors and slab thickness and clears quantities.
+          Later changes to the quotation will not change this copy.
+        </Notice>
+        <View style={ui.row}>
+          <Button
+            title="Replace BOQ floors"
+            busy={task.busy}
+            disabled={!task.available}
+            onPress={() => void confirm()}
+          />
+          <Button
+            title="Cancel"
+            secondary
+            disabled={task.busy}
+            onPress={() => setPreview(null)}
+          />
+        </View>
+      </Card>
+    );
+  return (
+    <View>
+      <Button
+        title="Preview saved quotation floors"
+        secondary
+        busy={task.busy}
+        disabled={!task.available}
+        onPress={() => void readQuote()}
+      />
+      {task.message && <Notice error>{task.message}</Notice>}
+    </View>
+  );
+}
+
+export function BoqEditor({ id }: { id: string }) {
+  const quotationId = sourceQuotationId(id);
+  const initial = id === 'working-boq' ? defaults : { rows: [] };
+  const draft = useDraft('boq', id, initial);
+  const { data, update, ready, status } = draft;
+  const [error, setError] = useState('');
+  const rows = (Array.isArray(data.rows) ? data.rows : []) as WorkspaceData[];
+  const result = readableBoq(data.result);
+  function changeFloors(
+    next: WorkspaceData[],
+    title?: string,
+    slab?: string,
+    revision?: number,
+  ) {
+    setError('');
+    update({
+      rows: next,
+      result: null,
+      ...(title ? { title } : {}),
+      ...(slab ? { slabThicknessIn: slab } : {}),
+      ...(revision ? { quotationRevision: revision } : {}),
+    });
+  }
+  function generate() {
+    setError('');
+    try {
+      // The canonical engine uses UUIDs for generated lines; Expo supplies secure native UUIDs.
+      if (!globalThis.crypto?.randomUUID) {
+        const existing = globalThis.crypto ?? {};
+        Object.defineProperty(existing, 'randomUUID', {
+          value: Crypto.randomUUID,
+          configurable: true,
+        });
+        if (!globalThis.crypto)
+          Object.defineProperty(globalThis, 'crypto', {
+            value: existing,
+            configurable: true,
+          });
+      }
+      update(serializableData({ result: constructionBoq(data) }));
+    } catch (cause) {
+      setError(calculationError(cause));
+    }
+  }
+  return (
+    <Screen
+      title="Construction BOQ"
+      subtitle="Generate quantities locally using the existing construction engine."
+      actions={
+        <Button
+          title="Generate quantities"
+          onPress={generate}
+          disabled={!ready || !rows.length}
+        />
+      }
+    >
+      <Badge tone="warning">
+        {status === 'saved' ? 'Local draft' : status}
+      </Badge>
+      <DraftRecovery draft={draft} />
+      {ready && status === 'saved' && !draft.hasUnsavedInput && (
+        <QuotationImport quotationId={quotationId} apply={changeFloors} />
+      )}
+      {typeof data.title === 'string' && (
+        <Text style={ui.body}>{data.title}</Text>
+      )}
+      {typeof data.quotationRevision === 'number' && (
+        <Text style={ui.muted}>
+          Last imported from quotation revision {data.quotationRevision}
+        </Text>
+      )}
+      <Card title="Floor dimensions">
+        <Field
+          label="Slab thickness (in)"
+          numeric
+          value={String(data.slabThicknessIn ?? '5')}
+          onChange={(slabThicknessIn) => {
+            setError('');
+            update({ slabThicknessIn, result: null });
+          }}
+        />
+        {rows.map((row, index) => (
+          <View key={index} style={ui.row}>
+            {[
+              { key: 'name', label: 'Floor name' },
+              { key: 'lengthFeet', label: 'Length (ft)' },
+              { key: 'widthFeet', label: 'Width (ft)' },
+              { key: 'heightFeet', label: 'Floor-to-floor height (ft)' },
+              { key: 'ratePerSqft', label: 'Quoted rate / sqft' },
+            ].map((field) => (
+              <Field
+                key={field.key}
+                label={`${field.label} · ${index + 1}`}
+                numeric={field.key !== 'name'}
+                value={String(row[field.key] ?? '')}
+                onChange={(value) =>
+                  changeFloors(
+                    rows.map((current, i) =>
+                      i === index
+                        ? { ...current, [field.key]: value }
+                        : current,
+                    ),
+                  )
+                }
+              />
+            ))}
+            <Button
+              title={`Copy floor ${index + 1}`}
+              secondary
+              disabled={!ready || rows.length >= maxFloors}
+              onPress={() => changeFloors(appendFloor(rows, index))}
+            />
+            {rows.length > 1 && (
+              <Button
+                title={`Remove floor ${index + 1}`}
+                secondary
+                disabled={!ready}
+                onPress={() => changeFloors(removeFloor(rows, index))}
+              />
+            )}
+          </View>
+        ))}
+        <Button
+          title="Add floor"
+          secondary
+          disabled={!ready || rows.length >= maxFloors}
+          onPress={() => changeFloors(appendFloor(rows))}
+        />
+      </Card>
+      {error && <Notice error>{error}</Notice>}
+      <Notice>
+        Structural allowances are preliminary estimates. A structural engineer’s
+        approved design and bar-bending schedule remain necessary for execution.
+      </Notice>
+      {data.result != null && !result && (
+        <Notice error>
+          Saved quantities are incomplete. Check the floor inputs and generate
+          quantities again.
+        </Notice>
+      )}
+      {result && (
+        <>
+          <Card title={`${result.lines.length} calculated work items`}>
+            <Text style={ui.muted}>
+              Generated from {result.floors.length} floor(s). Quantities and
+              units follow the shared Business OS calculation engine.
+            </Text>
+            {result.floors.map((floor, index) => (
+              <Text key={index} style={ui.body}>
+                {floor.name} · {floor.areaSqft} sqft · {floor.heightFeet} ft
+                {floor.heightAssumed ? ' (assumed)' : ''}
+              </Text>
+            ))}
+            {!!result.steel.length && (
+              <Text style={ui.section}>Steel by diameter</Text>
+            )}
+            {result.steel.map(({ diameter, kg, bars }) => (
+              <Text key={diameter} style={ui.body}>
+                {diameter} mm · {kg} kg · {bars} rods
+              </Text>
+            ))}
+            {result.warnings.map((warning, i) => (
+              <Text key={i} style={ui.muted}>
+                {warning}
+              </Text>
+            ))}
+            <DocumentActions
+              disabled={!ready || status !== 'saved'}
+              document={{
+                title: String(data.title || 'Construction BOQ draft'),
+                subtitle: `${result.floors.length} floor(s) · Slab ${String(data.slabThicknessIn ?? '5')} in · Preliminary quantities`,
+                sections: boqSections(result),
+                footer:
+                  'Local draft. Structural quantities require the approved design and bar-bending schedule before execution.',
+              }}
+            />
+          </Card>
+          {result.lines.map((line) => (
+            <Card key={line.id} title={line.name}>
+              <Text style={ui.muted}>{line.section}</Text>
+              {line.outputs.map((output, i) => (
+                <View key={i} style={ui.row}>
+                  <Text style={{ ...ui.body, flex: 1, minWidth: 160 }}>
+                    {output.name}
+                    {output.order ? ' · ' + output.order : ''}
+                  </Text>
+                  <Text style={ui.body}>
+                    {Number(output.quantity.toFixed(3)).toLocaleString('en-IN')}{' '}
+                    {output.unit}
+                  </Text>
+                </View>
+              ))}
+              {line.notes && <Text style={ui.muted}>{line.notes}</Text>}
+            </Card>
+          ))}
+        </>
+      )}
+    </Screen>
+  );
+}

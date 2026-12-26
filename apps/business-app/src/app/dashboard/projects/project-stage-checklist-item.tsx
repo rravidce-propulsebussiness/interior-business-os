@@ -1,5 +1,7 @@
 'use client';
 import { phoneSite } from '../phone-site';
+import { usesPhoneDraft } from '../phone-draft-mode';
+import { ProjectStageFieldEditor } from './project-stage-field-editor';
 
 import { useActionState, useState, useTransition, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
@@ -60,6 +62,7 @@ export function StageChecklistItem({
   baselineFinish?: string;
 }) {
   const router = useRouter();
+  const local = usesPhoneDraft();
   const [selectedPhotoId, setSelectedPhotoId] = useState(photoId);
   const [evidenceEdited, setEvidenceEdited] = useState(false);
   const [materialsOpen, setMaterialsOpen] = useState(false);
@@ -247,7 +250,28 @@ export function StageChecklistItem({
           </p>
         )}
         {notes && !skipped && <p className="pv2-hint">{notes}</p>}
-        {canEdit && !skipped ? (
+        {local ? (
+          <>
+            <ProjectStageFieldEditor
+              key={projectId + ':' + stageId + ':' + kind + ':' + index}
+              projectId={projectId}
+              stageId={stageId}
+              kind={kind === 'work' ? 'activity' : 'check'}
+              index={index}
+            />
+            {kind === 'work' && (canSkip || skipped) && (
+              <details>
+                <summary>Manage this work item</summary>
+                <ProjectStageFieldEditor
+                  projectId={projectId}
+                  stageId={stageId}
+                  kind="work"
+                  index={index}
+                />
+              </details>
+            )}
+          </>
+        ) : canEdit && !skipped ? (
           <form action={submit} className="pv2-form">
             <label>
               Result
@@ -364,7 +388,7 @@ export function StageChecklistItem({
             item.
           </p>
         ) : null}
-        {canSkip && kind === 'work' && status === 'pending' && (
+        {!local && canSkip && kind === 'work' && status === 'pending' && (
           <div className="pv2-item-skip">
             {!skipOpen ? (
               <button
@@ -420,7 +444,7 @@ export function StageChecklistItem({
             )}
           </div>
         )}
-        {canEdit && skipped && (
+        {!local && canEdit && skipped && (
           <div className="pv2-item-skip">
             <button
               type="button"

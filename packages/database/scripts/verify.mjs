@@ -1,7 +1,12 @@
 import { readdirSync } from 'node:fs';
 import { psql, file, ensureTooling } from './postgres.mjs';
 import './check-preserved-migrations.mjs';
+import { assertMigrationFilenames } from './check-migration-filenames.mjs';
 ensureTooling();
+const migrations = readdirSync(file('supabase/migrations'))
+  .filter((name) => name.endsWith('.sql'))
+  .sort();
+assertMigrationFilenames(migrations);
 // Race fixtures need the same fresh schema/seeds, not a nested copy of every regression.
 // The default db:verify command still executes the full canonical assertion suite.
 const initializeOnly = process.argv.includes('--initialize-only');
@@ -22,9 +27,7 @@ if (
     'Refusing to initialize a nonempty database. Create a new disposable database.',
   );
 psql(['-f', file('tests/bootstrap.sql')]);
-for (const migration of readdirSync(file('supabase/migrations'))
-  .filter((x) => x.endsWith('.sql'))
-  .sort()) {
+for (const migration of migrations) {
   psql(['-f', file(`supabase/migrations/${migration}`)]);
   console.log(`Applied ${migration}`);
 }
@@ -62,6 +65,7 @@ assertionFile('owner-admin-all-rounder');
 assertionFile('project-media-storage-budget');
 assertionFile('stage-guidance-flow-and-guides');
 assertionFile('project-site-media-discard');
+assertionFile('project-qc-media-integrity');
 assertionFile('project-material-marketplace-total');
 assertionFile('construction-project-workflows');
 assertionFile('construction-stage-record-links');
@@ -108,6 +112,34 @@ if (!initializeOnly) {
   assertionFile('whatsapp-incoming-content');
   assertionFile('meta-lead-ads');
   assertionFile('single-project-flow');
+  // The retained inspection race suite creates a second isolated local
+  // database. Its own --canonical entry point suppresses this nested import
+  // while the ordinary verifier executes it exactly once.
+  if (process.env.OPERATION_INSPECTION_HARNESS_RUNNING !== '1')
+    await import('./test-operation-inspections.mjs');
+  if (process.env.OPERATION_STOCK_HARNESS_RUNNING !== '1')
+    await import('./test-operation-stock.mjs');
+  if (process.env.OPERATION_SNAG_HARNESS_RUNNING !== '1')
+    await import('./test-operation-snags.mjs');
+  if (process.env.OPERATION_WORK_ORDER_HARNESS_RUNNING !== '1')
+    await import('./test-operation-work-orders.mjs');
+  if (process.env.OPERATION_ADMIN_HARNESS_RUNNING !== '1')
+    await import('./test-operation-admin.mjs');
+  // This proof creates its own fresh loopback database. Its nested verifier
+  // uses --initialize-only, so the real RLS/MVCC suite executes exactly once.
+  await import('./test-universal-lead-snapshot.mjs');
+  // Independent read-v2 authority, bounded deltas and real competing writers.
+  await import('./test-universal-lead-read-v2.mjs');
+  // The fixed edit wrapper reuses crm_save and proves exact receipts, unknown
+  // recovery, authorization waits and transaction rollback in its own new DB.
+  await import('./test-universal-lead-edit.mjs');
+  await import('./test-universal-lead-edit-admission.mjs');
+  // Exact-project site admission, current-incarnation gateway and transient
+  // reviewed picker use a fresh disposable DB; nested initialization skips it.
+  await import('./test-universal-project-gate-admission.mjs');
+  // New-lead creation has a distinct canonical payload, generated identity and
+  // receipt lifetime. Its fresh local harness retains the initialization guard.
+  await import('./test-universal-lead-create.mjs');
 } else {
   console.log(
     'Fresh schema/seed initialization only; no regression PASS is claimed.',

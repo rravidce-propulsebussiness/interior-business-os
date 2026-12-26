@@ -45,6 +45,20 @@ export function classifyWebsiteMediaSaveFailure(
       message:
         'Media upload permission was denied. Check the website membership, media permission and tenant ownership.',
     };
+  if (sqlState === '23514' && /website_assets_mime_check/i.test(reason))
+    return {
+      code: 'WEBSITE_MEDIA_MIME_SCHEMA',
+      status: 503,
+      message:
+        'This image format is not enabled in the website database. Ask an administrator to check the website image MIME migration.',
+    };
+  if (sqlState === '23514')
+    return {
+      code: 'WEBSITE_MEDIA_CONSTRAINT',
+      status: 422,
+      message:
+        'The website media data failed a database validation rule. An administrator should verify the website media migrations and review this request ID in server logs.',
+    };
   return {
     code: 'WEBSITE_MEDIA_REJECTED',
     status: 400,

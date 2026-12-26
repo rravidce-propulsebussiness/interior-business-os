@@ -12,7 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import org.json.JSONObject
 
-/** Read-only capability checks; settings open only after an explicit UI action. */
+/** System-owned permission settings, opened by foreground onboarding or an explicit action. */
 internal object CallNotificationSettings {
     fun status(context: Context): CallNotificationReadiness {
         val manager = context.getSystemService(NotificationManager::class.java)

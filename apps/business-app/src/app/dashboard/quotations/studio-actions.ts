@@ -243,10 +243,12 @@ export async function createStudioQuotation(input: unknown): Promise<{
 
     // Fail before creating customer records if the quote-only prospect SQL
     // is not installed or the signed-in actor lacks quotation permission.
-    const checkProspect = s.client.rpc.bind(s.client) as unknown as (
-      name: string,
-      args: Record<string, string>,
-    ) => Promise<{ data: boolean | null; error: { message: string } | null }>;
+    const checkProspect = (
+      s.client.rpc as unknown as (
+        name: string,
+        args: Record<string, string>,
+      ) => Promise<{ data: boolean | null; error: { message: string } | null }>
+    ).bind(s.client);
     const prospectReady = await checkProspect('quotation_prospect_ready', {
       p_organization_id: s.org,
     });
@@ -484,10 +486,12 @@ export async function createStudioQuotation(input: unknown): Promise<{
     if (!projectId) {
       // SQL inserts with is_sales_prospect=true atomically. It stays hidden
       // from Projects/Clients until conversion to a won execution project.
-      const createProspect = s.client.rpc.bind(s.client) as unknown as (
-        name: string,
-        args: Record<string, string | boolean>,
-      ) => Promise<{ data: string | null; error: { message: string } | null }>;
+      const createProspect = (
+        s.client.rpc as unknown as (
+          name: string,
+          args: Record<string, string | boolean>,
+        ) => Promise<{ data: string | null; error: { message: string } | null }>
+      ).bind(s.client);
       const { data: prospectId, error: prospectError } = await createProspect(
         'quotation_prospect_project_create',
         {
@@ -524,10 +528,12 @@ export async function createStudioQuotation(input: unknown): Promise<{
       // The migration installs this permission-checked, tenant-scoped RPC.
       // If deployment has not run the migration yet, never pretend the
       // association was saved; the quotation itself remains accessible.
-      const rpc = s.client.rpc.bind(s.client) as unknown as (
-        fn: string,
-        args: Record<string, string | boolean>,
-      ) => Promise<{ error: { message: string } | null }>;
+      const rpc = (
+        s.client.rpc as unknown as (
+          fn: string,
+          args: Record<string, string | boolean>,
+        ) => Promise<{ error: { message: string } | null }>
+      ).bind(s.client);
       const provisional = createdCustomer || createdProspect;
       const linked = await rpc(
         provisional ? 'lead_quotation_link_provisional' : 'lead_quotation_link',

@@ -14,9 +14,15 @@ import androidx.activity.OnBackPressedCallback
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 
 class WorkspaceActivity : ComponentActivity() {
     companion object { val nextPage = AtomicReference<String?>(null) }
+    private val updateScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val updates by lazy { StableUpdates(this, updateScope) }
     private lateinit var list: LinearLayout
     private lateinit var status: TextView
     private lateinit var heading: TextView
@@ -34,6 +40,12 @@ class WorkspaceActivity : ComponentActivity() {
     }
     private var session=""
     private var dialog: AlertDialog?=null
+    private var stockOriginal:OperationStockLegacyEdits.Inspection?=null
+    private var inspectionOriginal:OperationInspectionLegacyEdits.Inspection?=null
+    private var snagOriginal:OperationSnagLegacyEdits.Snag?=null
+    private var structureInspection:OperationStructureLegacyEdits.Inspection?=null
+    private var planInspection:OperationPlanLegacyEdits.Inspection?=null
+    private var handoverInspection:OperationHandoverLegacyEdits.Inspection?=null
     private val accent=Color.rgb(136,53,43)
     private val ink=Color.rgb(44,30,30)
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
@@ -120,9 +132,20 @@ class WorkspaceActivity : ComponentActivity() {
         pendingEdits(false)
         sync()
         connectivity.registerDefaultNetworkCallback(onConnected)
+        if (updates.supported) updates.check(false)
+    }
+    override fun onDestroy() {
+        updateScope.cancel()
+        super.onDestroy()
     }
     override fun onPause(){
         resumed=false
+        if(stockOriginal!=null){stockOriginal=null;dialog?.dismiss()}
+        if(inspectionOriginal!=null){inspectionOriginal=null;dialog?.dismiss()}
+        if(snagOriginal!=null){snagOriginal=null;dialog?.dismiss()}
+        if(structureInspection!=null){structureInspection=null;dialog?.dismiss()}
+        if(planInspection!=null){planInspection=null;dialog?.dismiss()}
+        if(handoverInspection!=null){handoverInspection=null;dialog?.dismiss()}
         Edits.listener=null
         connectivity.unregisterNetworkCallback(onConnected)
         ticket++
@@ -130,10 +153,11 @@ class WorkspaceActivity : ComponentActivity() {
     }
     private lateinit var tabs:LinearLayout
     private fun tools(){
-        val menu=data.optJSONArray("menu") ?: return full("/dashboard")
-        val active=(0 until menu.length()).map {menu.getJSONObject(it)}.find{it.getString("label")==section}
+        val menu=data.optJSONArray("menu")
+        val active=(0 until (menu?.length() ?: 0)).map {menu!!.getJSONObject(it)}.find{it.getString("label")==section}
         val actions=linkedMapOf<String,()->Unit>()
         actions["Sync now"]={sync()}
+        if (updates.supported) actions[updates.label] = { updates.check(true) }
         if(section.isNotBlank()){
             val current=section
             val scope=data.getString("scope")
@@ -156,8 +180,7 @@ class WorkspaceActivity : ComponentActivity() {
             val saved=getSharedPreferences("workspace_resume",MODE_PRIVATE).getString("connection",null)
             val line=lines?.let { rows->(0 until rows.length()).map{rows.getJSONObject(it).getString("connection")}.firstOrNull{it==saved||rows.length()==1} }
             if(line!=null){
-                startActivity(Intent(this,NativeChatsActivity::class.java).putExtra("connection",line))
-                return
+                WhatsAppRoute.open(this,line)?.let { startActivity(it); return }
             }
         }
         show(name)
@@ -278,12 +301,22 @@ class WorkspaceActivity : ComponentActivity() {
                     else->rows?.let{it.optJSONObject(0)?.optString("title").orEmpty()}.orEmpty()
                 }
                 card(title,detail){show(title)}
+
             }
             return
         }
         val scope=data.getString("scope")
         val current=section
         val children=module.optJSONArray("children")?:JSONArray()
+        if (NativeDashboardActivity.available(this)) {
+            val links = listOf(module) + (0 until children.length()).map { children.getJSONObject(it) }
+            for (link in links.distinctBy { it.optString("href") }) {
+                val href = link.optString("href")
+                if (ModuleRuntime.module(android.net.Uri.parse(href), true) != null) {
+                    card("Open " + link.optString("label"), "On this phone") { full(href) }
+                }
+            }
+        }
         val sections=listOf(current)+(0 until children.length()).map{children.getJSONObject(it).getString("label")}
         mine().filter { it.getJSONObject("body").optString("section") in sections }.forEach { pendingCard(it) }
         val drafts=data.optJSONArray("drafts")
@@ -308,7 +341,7 @@ class WorkspaceActivity : ComponentActivity() {
                 val row=items.getJSONObject(i)
                 if(row.has("connection"))card(row.optString("title"),"Open chats"){
                     getSharedPreferences("workspace_resume",MODE_PRIVATE).edit().putString("connection",row.getString("connection")).apply()
-                    startActivity(Intent(this,NativeChatsActivity::class.java).putExtra("connection",row.getString("connection")))
+                    WhatsAppRoute.open(this,row.getString("connection"))?.let { startActivity(it) }
                 } else if(row.has("edit")){
                     val edit=row.getJSONObject("edit")
                     val hint=when {
@@ -378,6 +411,12 @@ class WorkspaceActivity : ComponentActivity() {
         val scope=data.getString("scope")
         val pending=pendingFor(original)
         val edit=pending?.getJSONObject("body")?:original
+        if(OperationStockCommands.legacyEdit(edit.optString("kind"))){inspectLegacyStock(edit);return}
+        if(OperationInspectionCommands.legacyEdit(edit.optString("kind"))){inspectLegacyInspection(edit);return}
+        if(OperationSnagCommands.legacyEdit(edit.optString("kind"))){inspectLegacySnag(edit);return}
+        if(OperationStructureCommands.legacyEdit(edit.optString("kind"))){inspectLegacyStructure(edit);return}
+        if(OperationPlanCommands.legacyEdit(edit.optString("kind"))){inspectLegacyPlan(edit);return}
+        if(OperationHandoverCommands.legacyEdit(edit.optString("kind"))){inspectLegacyHandover(edit);return}
         val module=edit.getString("section")
         val draft=edit.getString("kind")=="draft"
         val fields=edit.getJSONObject("fields")
@@ -504,8 +543,224 @@ class WorkspaceActivity : ComponentActivity() {
                 .setNegativeButton("Keep",null).setPositiveButton("Discard"){_,_->commit(true)}.show()
         }
     }
+    private fun inspectLegacyStock(edit:JSONObject){
+        val owner=data.optString("scope");val key=owner+":"+Edits.key(edit)
+        LocalWork.io.execute {
+            val result=runCatching {OperationStockLegacyEdits.inspect(applicationContext,owner,key)}
+            runOnUiThread {
+                if(!resumed || isDestroyed || ChatFiles.scope(this)!=owner)return@runOnUiThread
+                val proof=result.getOrNull()?:return@runOnUiThread toast("Original stock movement retained. Its current inventory scope must be verified before inspection.")
+                if(LocalWork.session(this)!=proof.session || System.currentTimeMillis()>=proof.expires || getSharedPreferences("mobile_identity",MODE_PRIVATE).getString("menu",null)!=proof.menu)return@runOnUiThread
+                stockOriginal=proof
+                val original=proof.original
+                dialog=AlertDialog.Builder(this).setTitle("Earlier stock movement · read-only")
+                    .setMessage("Stored legacy evidence · outcome unconfirmed. This copy cannot be submitted, removed or converted to a new receipt.\n\n"+
+                        "Scope: "+(proof.project?:"Company")+"\nKind: "+original.kind+"\nSaved identity: "+original.id+"\nOriginal token: "+original.token+
+                        "\nStored status: "+original.raw.optString("error","No legacy acknowledgement stored")+"\n\nOriginal payload:\n"+original.payload)
+                    .setNegativeButton("Close",null).show().also {view->view.setOnDismissListener {if(stockOriginal===proof)stockOriginal=null}}
+                guardLegacyStock(proof)
+            }
+        }
+    }
+    private fun inspectLegacyInspection(edit:JSONObject){
+        val owner=data.optString("scope");val key=owner+":"+Edits.key(edit)
+        LocalWork.io.execute {
+            val result=runCatching {OperationInspectionLegacyEdits.inspect(applicationContext,owner,key)}
+            runOnUiThread {
+                if(!resumed || isDestroyed || ChatFiles.scope(this)!=owner)return@runOnUiThread
+                val proof=result.getOrNull()?:return@runOnUiThread toast("Original inspection retained. Its current project access must be verified before inspection.")
+                if(LocalWork.session(this)!=proof.session || System.currentTimeMillis()>=proof.expires || getSharedPreferences("mobile_identity",MODE_PRIVATE).getString("menu",null)!=proof.menu)return@runOnUiThread
+                inspectionOriginal=proof
+                val original=proof.original
+                dialog=AlertDialog.Builder(this).setTitle("Earlier inspection · read-only")
+                    .setMessage("Stored legacy evidence · outcome unconfirmed. This copy cannot be submitted, removed or converted to a new receipt.\n\n"+
+                        "Project: "+proof.project+"\nKind: "+original.kind+"\nSaved identity: "+original.id+"\nOriginal token: "+original.token+
+                        "\nStored status: "+original.raw.optString("error","No legacy acknowledgement stored")+"\n\nOriginal payload:\n"+original.payload)
+                    .setNegativeButton("Close",null).show().also {view->view.setOnDismissListener {if(inspectionOriginal===proof)inspectionOriginal=null}}
+                guardLegacyInspection(proof)
+            }
+        }
+    }
+    private fun inspectLegacySnag(edit:JSONObject){
+        val owner=data.optString("scope");val key=owner+":"+Edits.key(edit)
+        LocalWork.io.execute {
+            val result=runCatching {OperationSnagLegacyEdits.inspect(applicationContext,owner,key)}
+            runOnUiThread {
+                if(!resumed || isDestroyed || ChatFiles.scope(this)!=owner)return@runOnUiThread
+                val proof=result.getOrNull()?:return@runOnUiThread toast("Original snag retained. Its current project access must be verified before inspection.")
+                if(LocalWork.session(this)!=proof.session || System.currentTimeMillis()>=proof.expires || getSharedPreferences("mobile_identity",MODE_PRIVATE).getString("menu",null)!=proof.menu)return@runOnUiThread
+                snagOriginal=proof
+                val original=proof.original
+                dialog=AlertDialog.Builder(this).setTitle("Earlier snag · read-only")
+                    .setMessage("Stored legacy evidence · outcome unconfirmed. This copy cannot be submitted, removed or converted to a new receipt.\n\n"+
+                        "Project: "+proof.project+"\nKind: "+original.kind+"\nSaved identity: "+original.id+"\nOriginal token: "+original.token+
+                        "\nStored status: "+original.raw.optString("error","No legacy acknowledgement stored")+"\n\nOriginal payload:\n"+original.payload)
+                    .setNegativeButton("Close",null).show().also {view->view.setOnDismissListener {if(snagOriginal===proof)snagOriginal=null}}
+                guardLegacySnag(proof)
+            }
+        }
+    }
+    private fun inspectLegacyStructure(edit:JSONObject){
+        val owner=data.optString("scope");val key=owner+":"+Edits.key(edit)
+        LocalWork.io.execute {
+            val result=runCatching {OperationStructureLegacyEdits.inspect(applicationContext,owner,key)}
+            runOnUiThread {
+                if(!resumed || isDestroyed || ChatFiles.scope(this)!=owner)return@runOnUiThread
+                val proof=result.getOrNull()?:return@runOnUiThread toast("Original structure retained. Its current project access must be verified before inspection.")
+                if(LocalWork.session(this)!=proof.session || System.currentTimeMillis()>=proof.expires || getSharedPreferences("mobile_identity",MODE_PRIVATE).getString("menu",null)!=proof.menu)return@runOnUiThread
+                structureInspection=proof
+                val original=proof.original
+                dialog=AlertDialog.Builder(this).setTitle("Earlier structure · read-only")
+                    .setMessage("Stored legacy evidence · outcome unconfirmed. This copy cannot be submitted, removed or converted to a new receipt.\n\n"+
+                        "Project: "+proof.project+"\nKind: "+original.kind+"\nSaved identity: "+original.id+"\nOriginal token: "+original.token+
+                        "\nStored status: "+original.raw.optString("error","No legacy acknowledgement stored")+"\n\nOriginal payload:\n"+original.payload)
+                    .setNegativeButton("Close",null).show().also {view->view.setOnDismissListener {if(structureInspection===proof)structureInspection=null}}
+                guardLegacyStructure(proof)
+            }
+        }
+    }
+    private fun inspectLegacyPlan(edit:JSONObject){
+        val owner=data.optString("scope");val key=owner+":"+Edits.key(edit)
+        LocalWork.io.execute {
+            val result=runCatching {OperationPlanLegacyEdits.inspect(applicationContext,owner,key)}
+            runOnUiThread {
+                if(!resumed || isDestroyed || ChatFiles.scope(this)!=owner)return@runOnUiThread
+                val proof=result.getOrNull()?:return@runOnUiThread toast("Original plan retained. Its current project access must be verified before inspection.")
+                if(LocalWork.session(this)!=proof.session || System.currentTimeMillis()>=proof.expires || getSharedPreferences("mobile_identity",MODE_PRIVATE).getString("menu",null)!=proof.menu)return@runOnUiThread
+                planInspection=proof
+                val original=proof.original
+                dialog=AlertDialog.Builder(this).setTitle("Earlier plan · read-only")
+                    .setMessage("Stored legacy evidence · outcome unconfirmed. This copy cannot be submitted, removed or converted to a new receipt.\n\n"+
+                        "Project: "+proof.project+"\nKind: "+original.kind+"\nSaved identity: "+original.id+"\nOriginal token: "+original.token+
+                        "\nStored status: "+original.raw.optString("error","No legacy acknowledgement stored")+"\n\nOriginal payload:\n"+original.payload)
+                    .setNegativeButton("Close",null).show().also {view->view.setOnDismissListener {if(planInspection===proof)planInspection=null}}
+                guardLegacyPlan(proof)
+            }
+        }
+    }
+    private fun inspectLegacyHandover(edit:JSONObject){
+        val owner=data.optString("scope");val key=owner+":"+Edits.key(edit)
+        LocalWork.io.execute {
+            val result=runCatching {OperationHandoverLegacyEdits.inspect(applicationContext,owner,key)}
+            runOnUiThread {
+                if(!resumed || isDestroyed || ChatFiles.scope(this)!=owner)return@runOnUiThread
+                val proof=result.getOrNull()?:return@runOnUiThread toast("Original handover retained. Its current project access must be verified before inspection.")
+                if(LocalWork.session(this)!=proof.session || System.currentTimeMillis()>=proof.expires || getSharedPreferences("mobile_identity",MODE_PRIVATE).getString("menu",null)!=proof.menu)return@runOnUiThread
+                handoverInspection=proof
+                val original=proof.original
+                dialog=AlertDialog.Builder(this).setTitle("Earlier handover · read-only")
+                    .setMessage("Stored legacy evidence · outcome unconfirmed. This copy cannot be submitted, removed or converted to a new receipt.\n\n"+
+                        "Project: "+proof.project+"\nKind: "+original.kind+"\nSaved identity: "+original.id+"\nOriginal token: "+original.token+
+                        "\nStored status: "+original.raw.optString("error","No legacy acknowledgement stored")+"\n\nOriginal payload:\n"+original.payload)
+                    .setNegativeButton("Close",null).show().also {view->view.setOnDismissListener {if(handoverInspection===proof)handoverInspection=null}}
+                guardLegacyHandover(proof)
+            }
+        }
+    }
+    private fun guardLegacyStock(proof:OperationStockLegacyEdits.Inspection){
+        list.postDelayed({
+            if(resumed && stockOriginal===proof)LocalWork.io.execute {
+                val allowed=OperationStockLegacyEdits.current(applicationContext,proof)
+                runOnUiThread {
+                    if(stockOriginal===proof) {
+                        if(!resumed || !allowed){stockOriginal=null;dialog?.dismiss()}
+                        else guardLegacyStock(proof)
+                    }
+                }
+            }
+        },1000)
+    }
+    private fun guardLegacyInspection(proof:OperationInspectionLegacyEdits.Inspection){
+        list.postDelayed({
+            if(resumed && inspectionOriginal===proof)LocalWork.io.execute {
+                val allowed=OperationInspectionLegacyEdits.current(applicationContext,proof)
+                runOnUiThread {
+                    if(inspectionOriginal===proof) {
+                        if(!resumed || !allowed){inspectionOriginal=null;dialog?.dismiss()}
+                        else guardLegacyInspection(proof)
+                    }
+                }
+            }
+        },1000)
+    }
+    private fun guardLegacySnag(proof:OperationSnagLegacyEdits.Snag){
+        list.postDelayed({
+            if(resumed && snagOriginal===proof)LocalWork.io.execute {
+                val allowed=OperationSnagLegacyEdits.current(applicationContext,proof)
+                runOnUiThread {
+                    if(snagOriginal===proof) {
+                        if(!resumed || !allowed){snagOriginal=null;dialog?.dismiss()}
+                        else guardLegacySnag(proof)
+                    }
+                }
+            }
+        },1000)
+    }
+    private fun guardLegacyStructure(proof:OperationStructureLegacyEdits.Inspection){
+        list.postDelayed({
+            if(resumed && structureInspection===proof)LocalWork.io.execute {
+                val allowed=OperationStructureLegacyEdits.current(applicationContext,proof)
+                runOnUiThread {
+                    if(structureInspection===proof) {
+                        if(!resumed || !allowed){structureInspection=null;dialog?.dismiss()}
+                        else guardLegacyStructure(proof)
+                    }
+                }
+            }
+        },1000)
+    }
+    private fun guardLegacyPlan(proof:OperationPlanLegacyEdits.Inspection){
+        list.postDelayed({
+            if(resumed && planInspection===proof)LocalWork.io.execute {
+                val allowed=OperationPlanLegacyEdits.current(applicationContext,proof)
+                runOnUiThread {
+                    if(planInspection===proof) {
+                        if(!resumed || !allowed){planInspection=null;dialog?.dismiss()}
+                        else guardLegacyPlan(proof)
+                    }
+                }
+            }
+        },1000)
+    }
+    private fun guardLegacyHandover(proof:OperationHandoverLegacyEdits.Inspection){
+        list.postDelayed({
+            if(resumed && handoverInspection===proof)LocalWork.io.execute {
+                val allowed=OperationHandoverLegacyEdits.current(applicationContext,proof)
+                runOnUiThread {
+                    if(handoverInspection===proof) {
+                        if(!resumed || !allowed){handoverInspection=null;dialog?.dismiss()}
+                        else guardLegacyHandover(proof)
+                    }
+                }
+            }
+        },1000)
+    }
     private fun pendingCard(item:JSONObject){
         val edit=item.getJSONObject("body")
+        if(OperationStockCommands.legacyEdit(edit.optString("kind"))) {
+            card("Earlier stock movement · held","Open the original after current inventory scope access is verified"){inspectLegacyStock(edit)}
+            return
+        }
+        if(OperationInspectionCommands.legacyEdit(edit.optString("kind"))) {
+            card("Earlier inspection save · held","Open the original after current entity and project access is verified"){inspectLegacyInspection(edit)}
+            return
+        }
+        if(OperationSnagCommands.legacyEdit(edit.optString("kind"))) {
+            card("Earlier snag save · held","Open the original after current entity and project access is verified"){inspectLegacySnag(edit)}
+            return
+        }
+        if(OperationStructureCommands.legacyEdit(edit.optString("kind"))) {
+            card("Earlier structure save · held","Open the original after current entity and project access is verified"){inspectLegacyStructure(edit)}
+            return
+        }
+        if(OperationPlanCommands.legacyEdit(edit.optString("kind"))) {
+            card("Earlier plan save · held","Open the original after current project access is verified"){inspectLegacyPlan(edit)}
+            return
+        }
+        if(OperationHandoverCommands.legacyEdit(edit.optString("kind"))) {
+            card("Earlier handover save · held","Open the original after current project access is verified"){inspectLegacyHandover(edit)}
+            return
+        }
         val fields=edit.getJSONObject("fields")
         val kind=edit.optString("kind")
         if(kind.startsWith("cmd_")){

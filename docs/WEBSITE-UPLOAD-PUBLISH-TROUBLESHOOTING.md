@@ -8,11 +8,30 @@ In the browser Network panel, select the failed POST and read its **Response** J
 
 - `WEBSITE_BUILD_SIGNATURE_MISMATCH`: the Business App's private `WEBSITE_BUILD_SIGNING_KEY` and `WEBSITE_BUILD_KEY_ID` must match an active record in the **same** Supabase project's `private.website_build_keys` table. Do not log, paste, or check in key values.
 - `WEBSITE_MEDIA_RPC_MISSING`: the Business App is pointing at a database without the required `website_asset_save` RPC, or PostgREST needs its schema cache refreshed. Verify the **correct project URL** and apply the documented website migrations through the normal deployment process.
+- `WEBSITE_MEDIA_MIME_SCHEMA`: a check-violation response names the website MIME constraint. Review and apply `20261226205500_website_image_mime_alignment.sql` through the normal reviewed migration process for the correct project. It aligns website metadata with JPEG, PNG, WebP, AVIF, PDF and MP4; brochure uploads retain their independent WebP-only rule.
+- `WEBSITE_MEDIA_CONSTRAINT`: another database validation rule rejected the upload. Use the request ID and SQLSTATE to investigate; do not bypass the constraint.
 - `WEBSITE_MEDIA_QUOTA`: the tenant's website media allocation is full.
 - `WEBSITE_MEDIA_PERMISSION`: recheck website membership/ownership and the `website.media.manage` permission.
-- `WEBSITE_IMAGE_UNSUPPORTED`: use a valid JPEG, PNG, WebP or AVIF up to 10 MB; decoded images must be below 40 megapixels.
+- `WEBSITE_IMAGE_UNSUPPORTED`: use a valid JPEG, PNG, WebP or AVIF up to 10 MB. When the retained inspector can read dimensions, it rejects images above 40 megapixels.
 
 Do not bypass RLS or use a `service_role` browser key to fix these errors.
+
+## Media validation scope
+
+The website upload route distinguishes the six existing MP4 major brands from
+AVIF/AVIS before delegating image input to the shared validator. Multipart MIME
+claims and filename extensions do not choose the stored MIME. Compared format
+signature fields use exact bytes or byte-preserving decoding. These comparisons
+do not discard high bits.
+
+The shared image inspector preserves source bytes and reads limited format
+headers. It does not decode images or validate complete image/video containers.
+AVIF dimensions remain unknown, so its decoded 40 MP limit is unverified.
+Unknown-dimension handling and WebP dimension-chunk parsing are unchanged by
+this patch. Synthetic header tests establish classification and rejection
+behavior; signed PostgreSQL fixtures establish metadata, authorization and
+persistence behavior. Neither constitutes real-file decoding or hosted upload
+acceptance. Keep those acceptance checks separate before production rollout.
 
 ## Diagnosing publishing
 

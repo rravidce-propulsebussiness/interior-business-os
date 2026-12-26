@@ -29,7 +29,7 @@ internal object HybridSync {
 
     // A validated Wi-Fi/mobile transition may produce several callbacks.
     fun refresh(c: Context, page: Uri, agent: String, reconnect: Boolean,
-                active: () -> Boolean = { true }, done: (Boolean) -> Unit = {}) {
+                active: () -> Boolean = { true }, priority:Uri=page, done: (Boolean) -> Unit = {}) {
         val now = SystemClock.elapsedRealtime()
         if (!SavedWebsite.connected(c) || LocalWork.session(c).isEmpty() ||
             (!reconnect && now - lastStart < 45000L) || !running.compareAndSet(false, true)) {
@@ -40,7 +40,9 @@ internal object HybridSync {
         val app = c.applicationContext
         val session = LocalWork.session(app)
         Edits.network.execute {
-            fun current() = active() && session == LocalWork.session(app)
+            val owner = ChatFiles.scope(app)
+            fun current() = active() && session == LocalWork.session(app) &&
+                owner == ChatFiles.scope(app) && PhoneSync.enabled(app, owner)
             var handedOff = false
             try {
                 if (!current()) return@execute
@@ -48,9 +50,13 @@ internal object HybridSync {
                 val documents = runCatching { DocumentSync.drain(app, ::current) }.getOrDefault(true)
                 if ((retry || documents) && current()) runCatching { Edits.schedule(app) }
                 if (!current()) return@execute
+                AndroidAlertRegistration.ensureRegistered(app)
                 PhoneBook.refresh(app)
                 ReplyPump.kick(app)
                 SavedWebsite.update(app, page, agent, ::current) { changed ->
+                    runCatching { DomainFeedSync.refresh(app, ::current) }
+                    runCatching { QuotationRuntime.refresh(app, ::current) }
+                    runCatching { ModuleRuntime.refresh(app, ::current, priority) }
                     running.set(false)
                     done(changed)
                 }

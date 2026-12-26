@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { format } from 'prettier';
 import { file, psql } from './postgres.mjs';
+import { nullableRpcArguments } from './rpc-contracts.ts';
 
 const rows = JSON.parse(
   psql([
@@ -11,7 +12,7 @@ const rows = JSON.parse(
 const functions = JSON.parse(
   psql([
     '-Atc',
-    `select coalesce(json_agg(x),'[]') from (select p.proname as name, pg_get_function_result(p.oid) as result, p.pronargdefaults as defaults, coalesce((select json_agg(json_build_object('name',p.proargnames[i],'type',format_type(p.proargtypes[i-1],null)) order by i) from generate_series(1,p.pronargs) i),'[]') as args from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.prokind='f' order by p.proname) x`,
+    `select coalesce(json_agg(x),'[]') from (select p.proname as name, pg_get_function_result(p.oid) as result, p.pronargdefaults as defaults, obj_description(p.oid,'pg_proc') as contract_comment, coalesce((select json_agg(json_build_object('name',p.proargnames[i],'type',format_type(p.proargtypes[i-1],null)) order by i) from generate_series(1,p.pronargs) i),'[]') as args from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.prokind='f' order by p.proname) x`,
   ]),
 );
 const relationships = JSON.parse(
@@ -70,8 +71,10 @@ for (const table of [...new Set(rows.map((r) => r.table_name))]) {
   )}; };\n`;
 }
 out += '}; Views: Record<string, never>; Functions: {\n';
-for (const f of functions)
-  out += `${JSON.stringify(f.name)}: { Args: ${f.args.length ? `{${f.args.map((a, i) => `${JSON.stringify(a.name)}${i >= f.args.length - f.defaults ? '?' : ''}: ${type(a.type)}`).join(';')}}` : 'Record<string, never>'}; Returns: ${type(f.result)} };\n`;
+for (const f of functions) {
+  const nullable = nullableRpcArguments(f);
+  out += `${JSON.stringify(f.name)}: { Args: ${f.args.length ? `{${f.args.map((a, i) => `${JSON.stringify(a.name)}${i >= f.args.length - f.defaults ? '?' : ''}: ${type(a.type)}${nullable.has(a.name) ? ' | null' : ''}`).join(';')}}` : 'Record<string, never>'}; Returns: ${type(f.result)} };\n`;
+}
 out +=
   '}; Enums: Record<string, never>; CompositeTypes: Record<string, never>; }; }\n';
 out = await format(out, {

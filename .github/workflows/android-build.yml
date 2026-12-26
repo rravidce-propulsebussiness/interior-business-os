@@ -4,12 +4,28 @@ on:
   pull_request:
     paths:
       - 'apps/android-app/**'
+      - 'apps/business-app/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.node-version'
+      - 'tsconfig*.json'
+      - 'vitest.config.ts'
       - '.github/workflows/android-build.yml'
   push:
     branches:
       - main
     paths:
       - 'apps/android-app/**'
+      - 'apps/business-app/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.node-version'
+      - 'tsconfig*.json'
+      - 'vitest.config.ts'
       - '.github/workflows/android-build.yml'
   workflow_dispatch:
     inputs:
@@ -17,6 +33,18 @@ on:
         description: Build signed release APKs and AABs
         type: boolean
         default: false
+      workspace_mode:
+        description: Stable signed build mode. Original uses offline signing.
+        type: choice
+        options:
+          - hosted
+          - workspace
+          - recovery
+        default: hosted
+      installed_code:
+        description: Installed channel version required for workspace or recovery
+        type: string
+        default: ''
       version_code:
         description: Monotonically increasing Android version code
         type: string
@@ -72,6 +100,15 @@ jobs:
       BUSINESS_OS_ANDROID_ORIGIN: ${{ vars.BUSINESS_OS_ANDROID_ORIGIN || 'https://sghomesinterior.in' }}
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: .
+        env:
+          FCM_ANDROID_API_KEY: ''
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -110,8 +147,125 @@ jobs:
               print('Firebase is not configured. Building only the separate Business OS Build Check app.')
           PY
       - name: Build and lint both debug applications
+        id: android_debug_build
         run: |
-          gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" -PbusinessOsCompileOnly=${{ steps.firebase.outputs.compile_only }} :twa:assembleDebug :hybrid:assembleDebug :hybrid:testDebugUnitTest :twa:lintDebug :hybrid:lintDebug
+          set -euo pipefail
+          # Keep test packages isolated from both production release channels.
+          # A configured debug build otherwise defaults to hosted navigation.
+          flags=(-PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" -PbusinessOsCompileOnly=${{ steps.firebase.outputs.compile_only }})
+          test_code=$((100000 + GITHUB_RUN_NUMBER))
+          if [[ "${{ steps.firebase.outputs.compile_only }}" == false ]]; then
+            flags+=(-PbusinessOsLocalFirst=true)
+          fi
+          gradle --no-daemon "${flags[@]}" -PbusinessOsVersionCode="$test_code" :twa:assembleDebug :hybrid:assembleDebug :hybrid:testDebugUnitTest :twa:lintDebug :hybrid:lintDebug
+      - name: Show native JVM failure causes
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          reports = sorted(Path('hybrid/build/test-results/testDebugUnitTest').glob('TEST-*.xml'))
+          shown = 0
+          for report in reports:
+              suite = ET.parse(report).getroot()
+              failures = int(suite.get('failures', '0')) + int(suite.get('errors', '0'))
+              if not failures:
+                  continue
+              print(f"{suite.get('name')}: {failures} failure(s)")
+              for failure in list(suite.iter('failure')) + list(suite.iter('error')):
+                  if shown < 3:
+                      print(failure.get('message', ''))
+                      print('\n'.join((failure.text or '').splitlines()[:80]))
+                      shown += 1
+          if not reports:
+              print('No native JVM test report was produced; inspect the build failure above.')
+          PY
+      - name: Summarize native JVM execution
+        if: ${{ !cancelled() }}
+        env:
+          JVM_BUILD_OUTCOME: ${{ steps.android_debug_build.outcome }}
+          JVM_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          JVM_CHECKOUT_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import re
+          import xml.etree.ElementTree as ET
+
+          expected = (
+              'openingIOExceptionProducesThePreBodyMarker',
+              'nonIoOpeningFailureIsNotClassifiedAsRetryable',
+              'writeFailuresIncludingNetworkTypesKeepOutcomeUnknown',
+              'closeFailuresIncludingNetworkTypesKeepOutcomeUnknown',
+              'postOpenGuardFailureNeverSuppliesBodyBytes',
+              'writeFailureRemainsPrimaryWhenClosingAlsoFails',
+              'sendsTheExactUtf8BodyOnlyAfterTheGuard',
+          )
+          class_name = 'com.propulse.businessos.hybrid.RequestBodyTest'
+          reports = sorted(Path('hybrid/build/test-results/testDebugUnitTest').glob('TEST-*.xml'))
+          counts = dict.fromkeys(('tests', 'passed', 'failures', 'errors', 'skipped'), 0)
+          observed = {name: [] for name in expected}
+          unreadable = 0
+          for report in reports:
+              try:
+                  suite = ET.parse(report).getroot()
+              except (ET.ParseError, OSError, ValueError):
+                  unreadable += 1
+                  continue
+              for case in suite.iter('testcase'):
+                  state = ('errors' if case.find('error') is not None else
+                           'failures' if case.find('failure') is not None else
+                           'skipped' if case.find('skipped') is not None else 'passed')
+                  counts['tests'] += 1
+                  counts[state] += 1
+                  name = case.get('name')
+                  if case.get('classname') == class_name and name in observed:
+                      observed[name].append(state)
+          states = {name: ('missing' if not results else 'duplicate' if len(results) != 1 else results[0])
+                    for name, results in observed.items()}
+          cases_passed = all(state == 'passed' for state in states.values())
+          reports_readable = bool(reports) and unreadable == 0
+          junit_passed = reports_readable and cases_passed and counts['failures'] == 0 and counts['errors'] == 0
+          status = 'passed' if junit_passed else 'unverified' if not reports_readable else 'failed'
+          build = os.environ.get('JVM_BUILD_OUTCOME', '')
+          if build not in ('success', 'failure', 'cancelled', 'skipped'):
+              build = 'unknown'
+          source = os.environ.get('JVM_SOURCE_SHA', '')
+          if not re.fullmatch(r'[0-9a-f]{40}', source):
+              source = 'unavailable'
+          checkout = os.environ.get('JVM_CHECKOUT_SHA', '')
+          if not re.fullmatch(r'[0-9a-f]{40}', checkout):
+              checkout = 'unavailable'
+          lines = [
+              '## Android JVM execution', '',
+              f'Source commit: {source}',
+              f'Checkout commit: {checkout}',
+              f'Build/lint step outcome: **{build}**',
+              f'JUnit report status: **{status}**',
+              f'Reports: {len(reports)}; unreadable reports: {unreadable}',
+              ', '.join(f'{name}={value}' for name, value in counts.items()), '',
+              '| RequestBodyTest method | Result |',
+              '| --- | --- |',
+          ]
+          lines.extend(f'| {name} | {states[name]} |' for name in expected)
+          summary = '\n'.join(lines) + '\n'
+          print(summary)
+          with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as output:
+              output.write(summary)
+          failed = (bool(reports) and not junit_passed) or (not reports and build in ('success', 'unknown'))
+          raise SystemExit(1 if failed else 0)
+          PY
+      - name: Preserve native JVM test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-jvm-test-results
+          path: |
+            apps/android-app/hybrid/build/test-results/testDebugUnitTest/
+            apps/android-app/hybrid/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: warn
       - name: Test Firebase packaging guard
         run: node checks/firebase-build.mjs
       - name: Verify debug APK signatures and 16 KiB ZIP alignment
@@ -129,10 +283,39 @@ jobs:
           name: business-os-lite-debug
           path: apps/android-app/twa/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+      - name: Verify local-first test package and runtime stamp
+        run: |
+          set -euo pipefail
+          test_code=$((100000 + GITHUB_RUN_NUMBER))
+          apk=hybrid/build/outputs/apk/debug/hybrid-debug.apk
+          package=com.propulse.businessos.stable.test
+          marker="com.propulse.businessos.stable|$test_code|workspace"
+          if [[ "${{ steps.firebase.outputs.compile_only }}" == true ]]; then
+            package=com.propulse.businessos.validation
+            marker="validation|$test_code|validation"
+          fi
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/test-badging"
+          grep -F "package: name='$package' versionCode='$test_code'" "$RUNNER_TEMP/test-badging"
+          grep -F 'application-debuggable' "$RUNNER_TEMP/test-badging"
+          test "$(unzip -p "$apk" assets/business-os-build.txt)" = "$marker"
+          for asset in workspace.js workspace.css; do
+            unzip -p "$apk" "assets/studio/$asset" > "$RUNNER_TEMP/test-$asset"
+            test -s "$RUNNER_TEMP/test-$asset"
+          done
+          # The artifact is not a production update. Record its exact source
+          # and signer so a tester can distinguish it from a hosted build.
+          (
+            cd hybrid/build/outputs/apk/debug
+            printf 'Source: %s\nPackage: %s\nVersion code: %s\nRuntime: %s\n' "$GITHUB_SHA" "$package" "$test_code" "$marker" > Business-OS-Test.txt
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs hybrid-debug.apk >> Business-OS-Test.txt
+            sha256sum hybrid-debug.apk >> Business-OS-Test.txt
+          )
       - uses: actions/upload-artifact@v4
         with:
-          name: business-os-native-${{ steps.firebase.outputs.artifact_suffix }}
-          path: apps/android-app/hybrid/build/outputs/apk/debug/*.apk
+          name: business-os-native-local-first-test
+          path: |
+            apps/android-app/hybrid/build/outputs/apk/debug/hybrid-debug.apk
+            apps/android-app/hybrid/build/outputs/apk/debug/Business-OS-Test.txt
           if-no-files-found: error
       - name: Check unsigned release APKs and bundles before signing
         if: github.event_name == 'pull_request'
@@ -176,6 +359,41 @@ jobs:
               ! grep -q '^application-debuggable' "$RUNNER_TEMP/original"
             fi
           fi
+          if [[ "${{ steps.firebase.outputs.compile_only }}" == false ]]; then
+            tools="$ANDROID_HOME/build-tools/35.0.0"
+            current=$(sed -n 's/^businessOsVersionCode=//p' gradle.properties)
+            candidate=$((current+1))
+            for channel in stable original; do
+              package=com.propulse.businessos.stable
+              original=false
+              if [[ "$channel" == original ]]; then
+                [[ -f offline/original-release-unsigned.apk ]] || continue
+                package=com.propulse.businessos
+                original=true
+              fi
+              for mode in workspace recovery; do
+                code=$candidate
+                flag=-PbusinessOsLocalFirst=true
+                if [[ "$mode" == recovery ]]; then
+                  code=$((candidate+1))
+                  flag="-PbusinessOsRecoveryFrom=$candidate"
+                fi
+                gradle --daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" -PbusinessOsOriginal="$original" -PbusinessOsVersionCode="$code" "$flag" :hybrid:assembleRelease
+                apk="offline/$channel-$mode-$code-unsigned.apk"
+                cp hybrid/build/outputs/apk/release/hybrid-release-unsigned.apk "$apk"
+                "$tools/zipalign" -c -P 16 4 "$apk"
+                "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/channel"
+                grep -F "package: name='$package' versionCode='$code' versionName='1.0.$code'" "$RUNNER_TEMP/channel"
+                grep -F 'android.permission.REQUEST_INSTALL_PACKAGES' "$RUNNER_TEMP/channel"
+                if grep -q '^application-debuggable' "$RUNNER_TEMP/channel"; then exit 1; fi
+                python3 - "$apk" "$package" "$code" "$mode" <<'PY'
+          import runpy,sys
+          apk, package, code, mode = sys.argv[1:]
+          runpy.run_path('checks/stable-release.py')['verify_workspace'](apk, package, int(code), int(code)-1, mode=='recovery')
+          PY
+              done
+            done
+          fi
           cp /usr/share/common-licenses/Apache-2.0 offline/LICENSE-apksig.txt
           echo "Android Open Source Project - $(basename "$lib")" > offline/NOTICE.txt
           cd offline
@@ -195,6 +413,8 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           VERSION_CODE: ${{ inputs.version_code }}
+          WORKSPACE_MODE: ${{ inputs.workspace_mode }}
+          INSTALLED_CODE: ${{ inputs.installed_code }}
         run: |
           set -euo pipefail
           test -n "$KEYSTORE_BASE64"
@@ -204,13 +424,25 @@ jobs:
           current=$(sed -n 's/^businessOsVersionCode=//p' gradle.properties)
           VERSION_CODE=${VERSION_CODE:-$current}
           [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ && "$VERSION_CODE" -ge "$current" ]]
+          flags=()
+          if [[ "$WORKSPACE_MODE" != hosted ]]; then
+            [[ "$INSTALLED_CODE" =~ ^[1-9][0-9]{0,9}$ && "$VERSION_CODE" -gt "$INSTALLED_CODE" && "$VERSION_CODE" -gt 37 && "$VERSION_CODE" -le 2100000000 ]]
+            case "$WORKSPACE_MODE" in
+              workspace) flags+=(-PbusinessOsLocalFirst=true) ;;
+              recovery) flags+=("-PbusinessOsRecoveryFrom=$INSTALLED_CODE") ;;
+              *) exit 1 ;;
+            esac
+          fi
           umask 077
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/business-os-release.jks"
           trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
-          gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" -PbusinessOsVersionCode="$VERSION_CODE" :twa:assembleRelease :twa:bundleRelease :hybrid:assembleRelease :hybrid:bundleRelease
+          gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" -PbusinessOsVersionCode="$VERSION_CODE" "${flags[@]}" :twa:assembleRelease :twa:bundleRelease :hybrid:assembleRelease :hybrid:bundleRelease
       - name: Verify release APK signatures, alignment and bundle signatures
         if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
+        env:
+          WORKSPACE_MODE: ${{ inputs.workspace_mode }}
+          INSTALLED_CODE: ${{ inputs.installed_code }}
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/35.0.0"
@@ -220,7 +452,12 @@ jobs:
             "$tools/zipalign" -c -P 16 -v 4 "$apk"
             sha256sum "$apk"
           done
-          python3 checks/stable-release.py hybrid/build/outputs/apk/release/*.apk "$RUNNER_TEMP/public-release"
+          args=()
+          if [[ "$WORKSPACE_MODE" != hosted ]]; then
+            args+=(stable "$INSTALLED_CODE")
+            if [[ "$WORKSPACE_MODE" == recovery ]]; then args+=(recovery); fi
+          fi
+          python3 checks/stable-release.py hybrid/build/outputs/apk/release/*.apk "$RUNNER_TEMP/public-release" "${args[@]}"
           for bundle in twa/build/outputs/bundle/release/*.aab hybrid/build/outputs/bundle/release/*.aab; do
             test -f "$bundle"
             jarsigner -verify "$bundle"

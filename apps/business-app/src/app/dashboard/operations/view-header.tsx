@@ -8,18 +8,20 @@ export function OperationsHeader({
   title,
   description,
   actions,
+  parent,
 }: {
   project?: string | undefined;
   icon: PremiumIconName;
   title: string;
   description?: ReactNode;
   actions?: ReactNode;
+  parent?: { label: string; href: string };
 }) {
   return (
     <PageHeader
       crumbs={[
         { label: 'Dashboard', href: '/dashboard' },
-        {
+        parent ?? {
           label: 'Project execution',
           href: `/dashboard/operations${project ? `?project=${project}` : ''}`,
         },

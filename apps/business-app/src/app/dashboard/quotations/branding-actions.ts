@@ -31,7 +31,7 @@ export async function refreshDraftQuotationBranding(
         p_expected_version: expected,
       },
     );
-    if (error || data == null) {
+    if (error || data !== expected + 1) {
       return {
         ok: false,
         message:
@@ -39,9 +39,13 @@ export async function refreshDraftQuotationBranding(
           'Branding could not be updated. Save your company settings and try again.',
       };
     }
-    revalidatePath('/dashboard/quotations/' + id + '/studio');
-    revalidatePath('/dashboard/quotations/' + id + '/preview');
-    revalidatePath('/dashboard/quotations/' + id + '/pdf');
+    try {
+      revalidatePath('/dashboard/quotations/' + id + '/studio');
+      revalidatePath('/dashboard/quotations/' + id + '/preview');
+      revalidatePath('/dashboard/quotations/' + id + '/pdf');
+    } catch {
+      /* The exact next revision has already been acknowledged. */
+    }
     return {
       ok: true,
       message:

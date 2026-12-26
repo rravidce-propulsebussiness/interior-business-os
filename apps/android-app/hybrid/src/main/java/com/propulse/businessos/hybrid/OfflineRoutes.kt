@@ -9,7 +9,7 @@ internal object OfflineRoutes {
     fun cacheMedia(path:String,query:String?):Boolean =
         media.matches(path) && (query==null || path.endsWith("/pdf") &&
             (query=="view=1" || path.startsWith("/dashboard/quotations/") &&
-                Regex("(?:view=1&)?version=[1-9][0-9]{0,8}|version=[1-9][0-9]{0,8}&view=1").matches(query)))
+                Regex("(?:view=1&)?version=[1-9][0-9]{0,8}|version=[1-9][0-9]{0,8}&view=1|view=1&_pdf=[1-9][0-9]{12}").matches(query)))
     fun printable(path:String)=path.endsWith("/preview") || path=="/dashboard/reports" ||
         path.startsWith("/dashboard/reports/") || path=="/dashboard/execution/cutlist" ||
         path.startsWith("/dashboard/execution/cutlist/") || path=="/dashboard/billing/gst-reports"

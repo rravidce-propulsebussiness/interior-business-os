@@ -1,0 +1,671 @@
+name: V3 universal validation
+on:
+  push:
+    branches: [business-os-v3]
+    # Change this explicit marker in a dedicated checkpoint commit.
+    # Ordinary migration pushes run V3 development checks instead.
+    paths:
+      - 'v3/release-checkpoint.json'
+  pull_request:
+    paths:
+      - 'apps/universal/**'
+      - 'apps/business-app/**'
+      - 'packages/**'
+      - 'v3/**'
+      - 'docs/v3-*.md'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.node-version'
+      - 'tsconfig*.json'
+      - '.github/workflows/v3-universal.yml'
+      - '.github/workflows/v3-development.yml'
+      - '.github/workflows/ci.yml'
+      - '.github/actions/v3-source-validation/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CI: 'true'
+  EXPO_NO_TELEMETRY: '1'
+  BUSINESS_OS_SKIP_AUTOBUILD: '1'
+concurrency:
+  group: v3-universal-${{ github.ref }}-${{ github.sha }}
+  # Preserve every explicitly requested full checkpoint and its evidence.
+  # Cancel only duplicate runs of the same ref and commit. No production writes.
+  cancel-in-progress: true
+jobs:
+  data-foundation:
+    name: Scoped data, auth and existing business rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/v3-source-validation
+  foundation-release-checks:
+    # PRs already run the standalone Foundation checks workflow.
+    if: github.event_name != 'pull_request'
+    needs: data-foundation
+    uses: ./.github/workflows/ci.yml
+  universal-bundles:
+    name: Expo compatibility and three JavaScript exports
+    needs: data-foundation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify the committed Expo dependency graph
+        run: pnpm --filter @business-os/universal exec expo install --check
+      - name: Verify development identity and disabled production updates
+        run: |
+          mkdir -p .tools/v3-ci
+          pnpm --filter @business-os/universal exec expo config --type public --json > .tools/v3-ci/expo-public-config.json
+          node v3/scripts/verify-development-config.mjs .tools/v3-ci/expo-public-config.json
+      - run: pnpm --filter @business-os/universal build:web
+      - run: pnpm --filter @business-os/universal build:android-bundle --output-dir dist/android
+      - run: pnpm --filter @business-os/universal build:ios-bundle --output-dir dist/ios
+      - name: Install isolated Chromium acceptance runtime
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Verify real browser storage and universal UI workflows
+        run: |
+          node --experimental-strip-types --test apps/universal/src/platform/*.browser.mjs
+          node node_modules/@playwright/test/cli.js test -c v3/tests/playwright.config.ts
+      - name: Preserve browser acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v3-universal-browser-evidence-${{ github.sha }}
+          path: |
+            playwright-report
+            test-results
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Preserve development JavaScript exports
+        uses: actions/upload-artifact@v4
+        with:
+          name: v3-universal-js-exports-${{ github.sha }}
+          path: apps/universal/dist
+          if-no-files-found: error
+          retention-days: 7
+  android-development-compile:
+    name: Compile standalone Android development preview
+    # Compile independently of browser layout checks. Every job remains part
+    # of validation; these isolated previews never sign or deploy production.
+    needs: data-foundation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Resolve SDK requirements from the locked React Native package
+        id: sdk
+        run: |
+          mkdir -p .tools/v3-ci
+          node v3/scripts/android-sdk-requirements.mjs > .tools/v3-ci/android-sdk-requirements.json
+          cat .tools/v3-ci/android-sdk-requirements.json
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: ${{ steps.sdk.outputs.cmdlineToolsBuild }}
+          packages: ${{ steps.sdk.outputs.packages }}
+      - name: Verify installed stable platform and native tool metadata
+        run: python3 v3/scripts/verify-android-sdk.py
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Retain this development branch's resolved dependencies between pushes.
+          # Pull requests and other refs may restore caches but cannot save them.
+          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/business-os-v3' }}
+      - name: Generate only the isolated Android development project
+        run: |
+          node --test v3/scripts/preview-release-gate.test.mjs
+          mkdir -p .tools/v3-ci
+          pnpm --filter @business-os/universal exec expo config --type public --json > .tools/v3-ci/expo-public-config.json
+          node v3/scripts/verify-development-config.mjs .tools/v3-ci/expo-public-config.json
+          pnpm --filter @business-os/universal exec expo prebuild --platform android --no-install --clean
+      - name: Verify the official Gradle toolchain plugin endpoint
+        run: |
+          set -euo pipefail
+          mkdir -p .tools/v3-ci
+          # Keep the locked React Native toolchain plugin. Never use an unreviewed mirror.
+          base=https://plugins.gradle.org/m2
+          id=org/gradle/toolchains/foojay-resolver-convention
+          marker=org.gradle.toolchains.foojay-resolver-convention.gradle.plugin
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors --connect-timeout 15 --max-time 90 --proto '=https' --proto-redir '=https' "$base/$id/$marker/1.0.0/$marker-1.0.0.pom" -o .tools/v3-ci/foojay-marker.pom
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root = ET.parse(Path('.tools/v3-ci/foojay-marker.pom')).getroot()
+          ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
+          assert root.findtext('m:groupId', namespaces=ns) == 'org.gradle.toolchains.foojay-resolver-convention'
+          assert root.findtext('m:artifactId', namespaces=ns) == 'org.gradle.toolchains.foojay-resolver-convention.gradle.plugin'
+          assert root.findtext('m:version', namespaces=ns) == '1.0.0'
+          deps = root.findall('m:dependencies/m:dependency', ns)
+          assert any(d.findtext('m:groupId', namespaces=ns) == 'org.gradle.toolchains' and d.findtext('m:artifactId', namespaces=ns) == 'foojay-resolver' and d.findtext('m:version', namespaces=ns) == '1.0.0' for d in deps)
+          PY
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors --connect-timeout 15 --max-time 90 --proto '=https' --proto-redir '=https' "$base/org/gradle/toolchains/foojay-resolver/1.0.0/foojay-resolver-1.0.0.pom" -o .tools/v3-ci/foojay-resolver.pom
+      - name: Compile a standalone test-signed preview with its embedded bundle
+        working-directory: apps/universal/android
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/v3-android-build.log"
+          if ! ./gradlew --init-script "$GITHUB_WORKSPACE/v3/scripts/foojay-plugin-routing.init.gradle" :app:assembleRelease --no-daemon --stacktrace --info -PreactNativeArchitectures=arm64-v8a,x86_64 2>&1 | tee "$log"; then
+            if ! grep -Fq "org.gradle.toolchains.foojay-resolver-convention" "$log" || ! grep -Fq "could not resolve plugin artifact" "$log"; then
+              exit 1
+            fi
+            # Retry exactly once for the observed plugin-resolution failure.
+            # Preserve the initial error; do not change dependencies or ignore errors.
+            cp "$log" "$RUNNER_TEMP/v3-android-first-attempt.log"
+            ./gradlew --init-script "$GITHUB_WORKSPACE/v3/scripts/foojay-plugin-routing.init.gradle" :app:assembleRelease --no-daemon --stacktrace --info --refresh-dependencies -PreactNativeArchitectures=arm64-v8a,x86_64 2>&1 | tee "$log"
+          fi
+      - name: Verify test signer, package, architectures and embedded JavaScript
+        run: python3 v3/scripts/verify-android-preview.py
+      - name: Preserve isolated preview and compile evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v3-android-development-preview-${{ github.sha }}
+          path: |
+            apps/universal/dist/preview
+            .tools/v3-ci/android-sdk-requirements.json
+            .tools/v3-ci/android-sdk-integrity.json
+            .tools/v3-ci/android-preview-diagnostics
+            .tools/v3-ci/foojay-marker.pom
+            .tools/v3-ci/foojay-resolver.pom
+            ${{ runner.temp }}/v3-android-build.log
+            ${{ runner.temp }}/v3-android-first-attempt.log
+          if-no-files-found: warn
+          retention-days: 7
+  ios-simulator-compile:
+    name: Compile and exercise unsigned iOS simulator preview
+    needs: data-foundation
+    # SDK 58 requires Xcode 26.4+. This explicit image provides Xcode 26.6.
+    # Sources: docs.expo.dev/versions/v58.0.0 and actions/runner-images.
+    runs-on: macos-26
+    timeout-minutes: 60
+    outputs:
+      runtime_summary: ${{ steps.ios_runtime_summary.outputs.runtime_summary }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      COCOAPODS_DISABLE_STATS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Confirm the selected Xcode toolchain
+        run: xcodebuild -version
+      - name: Generate isolated iOS development project
+        run: |
+          mkdir -p .tools/v3-ci
+          pnpm --filter @business-os/universal exec expo config --type public --json > .tools/v3-ci/expo-public-config.json
+          node v3/scripts/verify-development-config.mjs .tools/v3-ci/expo-public-config.json
+          pnpm --filter @business-os/universal exec expo prebuild --platform ios --no-install --clean
+      - name: Install pods from the generated application's directory
+        # Podfile node subprocesses resolve Expo and React Native from cwd.
+        # --project-directory alone leaves that cwd at the monorepo root.
+        working-directory: apps/universal/ios
+        run: |
+          set -euo pipefail
+          node --print "require.resolve('expo/package.json')"
+          node --print "require.resolve('react-native/package.json')"
+          pod install 2>&1 | tee "$RUNNER_TEMP/v3-ios-pods.log"
+      - name: Compile standalone Release simulator application without Apple signing
+        run: |
+          set -euo pipefail
+          node v3/scripts/ios-workspace.mjs
+          source .tools/v3-ci/ios-workspace.env
+          xcodebuild -workspace "$V3_IOS_WORKSPACE" -scheme "$V3_IOS_SCHEME" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/v3-ios" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build | tee "$RUNNER_TEMP/v3-ios-build.log"
+      - name: Verify isolated simulator identity and embedded release bundle
+        run: >-
+          python3 v3/scripts/ios_simulator_acceptance.py verify
+          --products "$RUNNER_TEMP/v3-ios/Build/Products/Release-iphonesimulator"
+          --source "$GITHUB_SHA"
+          --output .tools/v3-ci/ios-preview
+      - name: Verify standalone launch and local recovery on one fresh simulator
+        # This does not disable the runner's network or claim actual offline use.
+        # The separate test target cannot rebuild or substitute the verified app.
+        run: >-
+          python3 v3/scripts/ios_simulator_acceptance.py runtime
+          --artifact .tools/v3-ci/ios-preview
+          --source "$GITHUB_SHA"
+          --project v3/tests/ios/BusinessOSPreviewRuntime.xcodeproj
+          --output .tools/v3-ci/ios-runtime
+      - name: Summarize bounded iOS runtime evidence
+        if: always()
+        timeout-minutes: 1
+        id: ios_runtime_summary
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          enums = {
+              'phase': {
+                  'host-prerequisites', 'fresh-simulator', 'install-preview',
+                  'xctest-runtime', 'post-runtime-integrity', 'complete',
+              },
+              'simulatorStep': {
+                  'initialization', 'create', 'verify-shutdown', 'boot',
+                  'bootstatus', 'verify-booted', 'listapps', 'parse-inventory',
+              },
+              'failure': {
+                  'command-timeout', 'command-failed', 'command-output-limit',
+                  'command-group-unsettled', 'command-descendants-remained',
+                  'invalid-json', 'duplicate-json-key',
+                  'compatible-simulator-unavailable',
+                  'simulator-ownership-unavailable', 'simulator-ownership-mismatch',
+                  'invalid-created-simulator', 'simulator-not-fresh',
+                  'invalid-installed-app-inventory', 'fresh-provenance-required',
+                  'host-architecture-not-in-preview', 'metro-listener-not-proven-absent',
+                  'runtime-xcodebuild-failed', 'exact-runtime-result-required',
+                  'runtime-result-mismatch', 'runtime-evidence-incomplete',
+                  'owned-simulator-cleanup-unverified', 'unexpected-harness-error',
+              },
+              'cleanupFailure': {'owned-simulator-cleanup-unverified'},
+          }
+          stage_labels = {
+              'launch', 'draft-a', 'quotation', 'boq', 'workspace-b',
+              'restart-a', 'recover-calculations', 'restart-b', 'complete',
+              'diag-nav-failure',
+              'diag-nav-hittable-yes',
+              'diag-nav-hittable-no',
+              'diag-link-scoped-yes',
+              'diag-link-scoped-no',
+              'diag-link-scoped-hit-yes',
+              'diag-link-scoped-hit-no',
+              'diag-link-global-yes',
+              'diag-link-global-no',
+              'diag-link-global-hit-yes',
+              'diag-link-global-hit-no',
+              'diag-ready-content-yes',
+              'diag-ready-content-no',
+              'diag-storage-error-yes',
+              'diag-storage-error-no',
+              'diag-storage-loading-yes',
+              'diag-storage-loading-no',
+              'diag-storage-key-storage',
+              'diag-storage-workspace-identity',
+              'diag-storage-key-read',
+              'diag-storage-key-file-inspection',
+              'diag-storage-key-generation',
+              'diag-storage-key-persistence',
+              'diag-storage-database-open',
+              'diag-storage-cipher-check',
+              'diag-storage-key-application',
+              'diag-storage-key-validation',
+              'diag-storage-schema',
+              'diag-storage-store',
+              'diag-storage-stage-unknown',
+          }
+          diagnostic_categories = {
+              'test-source-error', 'module-unavailable', 'symbol-unavailable',
+              'type-mismatch', 'member-unavailable', 'actor-isolation',
+              'assertion-failure',
+          }
+
+          def validated_runtime_details(report):
+              details = {}
+              if 'stages' in report:
+                  stages = report['stages']
+                  if (type(stages) is not list or len(stages) > 32
+                          or any(type(stage) is not str or stage not in stage_labels
+                                 for stage in stages)):
+                      raise ValueError()
+                  details['stages'] = stages
+              if 'testDiagnostics' in report:
+                  diagnostics = report['testDiagnostics']
+                  if type(diagnostics) is not list or len(diagnostics) > 20:
+                      raise ValueError()
+                  for item in diagnostics:
+                      if (type(item) is not dict
+                              or set(item) != {'source', 'line', 'column', 'category'}
+                              or type(item['source']) is not str
+                              or item['source'] != 'StandalonePreviewTests.swift'
+                              or type(item['line']) is not int
+                              or not 0 <= item['line'] <= 999999
+                              or (item['column'] is not None and (
+                                  type(item['column']) is not int
+                                  or not 0 <= item['column'] <= 999999))
+                              or type(item['category']) is not str
+                              or item['category'] not in diagnostic_categories):
+                          raise ValueError()
+                  details['testDiagnostics'] = diagnostics
+              return details
+
+          source = os.environ.get('GITHUB_SHA', '')
+          valid_source = re.fullmatch(r'[a-f0-9]{40}', source) is not None
+          safe = {
+              'sourceCommit': source if valid_source else 'unavailable',
+              'reportStatus': 'missing',
+          }
+          try:
+              root = Path('.tools/v3-ci/ios-runtime')
+              candidates = [
+                  root / 'ios-runtime.json',
+                  root / 'ios-runtime-failure.json',
+              ]
+              found = [p for p in candidates if p.exists() or p.is_symlink()]
+              if len(found) > 1:
+                  safe['reportStatus'] = 'conflicting-reports'
+              elif found:
+                  path = found[0]
+                  if (not valid_source or not path.is_file()
+                          or any(p.is_symlink() for p in (path, *path.parents))):
+                      raise ValueError()
+                  with path.open('rb') as stream:
+                      raw = stream.read(65537)
+                  if len(raw) > 65536:
+                      raise ValueError()
+                  report = json.loads(raw)
+                  reported_pass = path.name == 'ios-runtime.json'
+                  if (not isinstance(report, dict)
+                          or type(report.get('version')) is not int
+                          or report['version'] != 1
+                          or report.get('sourceCommit') != source
+                          or report.get('passed') is not reported_pass):
+                      raise ValueError()
+                  safe.update(reportStatus='present', reportedPassed=reported_pass)
+                  for key, allowed in enums.items():
+                      value = report.get(key)
+                      safe[key] = (
+                          value if isinstance(value, str) and value in allowed
+                          else 'not-recorded' if key not in report else 'unrecognized'
+                      )
+                  for key in (
+                      'commandGroupSettled', 'offlineVerified',
+                      'physicalDeviceVerified', 'productionReleaseAccepted',
+                  ):
+                      if type(report.get(key)) is bool:
+                          safe[key] = report[key]
+                  code = report.get('xcodebuildExitCode')
+                  if type(code) is int and -255 <= code <= 255:
+                      safe['xcodebuildExitCode'] = code
+                  cleanup = report.get('cleanup')
+                  if (isinstance(cleanup, dict)
+                          and type(cleanup.get('deletedOwnedSimulator')) is bool):
+                      safe['deletedOwnedSimulator'] = cleanup['deletedOwnedSimulator']
+                  safe.update(validated_runtime_details(report))
+          except (OSError, ValueError, UnicodeError, RecursionError):
+              safe = {
+                  'sourceCommit': source if valid_source else 'unavailable',
+                  'reportStatus': 'invalid-or-unreadable',
+              }
+
+          text = json.dumps(safe, sort_keys=True, separators=(',', ':'))
+          try:
+              with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+                  output.write('runtime_summary=' + text + '\n')
+          except (KeyError, OSError):
+              print('iOS diagnostic step output could not be written.')
+          print('::notice title=iOS runtime evidence::' + text)
+          try:
+              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+                  summary.write(
+                      '\n### iOS runtime evidence\n\n' + chr(96) * 3 + 'json\n' +
+                      text + '\n' + chr(96) * 3 + '\n\n'
+                      'Reported harness status only. The runtime validation step '
+                      'and preserved artifacts remain authoritative.\n'
+                  )
+          except (KeyError, OSError):
+              print('iOS diagnostic job summary could not be written.')
+          PY
+      - name: Preserve isolated simulator preview and qualified acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v3-ios-simulator-compile-${{ github.sha }}
+          path: |
+            .tools/v3-ci/ios-preview/ios-integrity.json
+            .tools/v3-ci/ios-preview/ios-app-manifest.json
+            .tools/v3-ci/ios-preview/Business-OS-V3-Simulator-Preview.zip
+            .tools/v3-ci/ios-runtime/ios-runtime.json
+            .tools/v3-ci/ios-runtime/ios-runtime-failure.json
+            apps/universal/ios/Podfile.lock
+            ${{ runner.temp }}/v3-ios-pods.log
+            ${{ runner.temp }}/v3-ios-build.log
+          if-no-files-found: warn
+          retention-days: 7
+  android-emulator-offline:
+    name: Verify offline launch and draft recovery on Android emulator
+    needs: android-development-compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise offline acceptance harness guards
+        run: python3 -m unittest discover -s v3/scripts -p 'test_android*.py'
+      - uses: actions/download-artifact@v4
+        with:
+          name: v3-android-development-preview-${{ github.sha }}
+          path: .tools/v3-device/artifact
+      - name: Enable access to KVM for the ephemeral runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_SERIAL: emulator-5554
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 3072M
+          disable-animations: true
+          script: bash v3/scripts/run-android-offline-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v3-android-offline-smoke-${{ github.sha }}
+          path: .tools/v3-device/evidence
+          if-no-files-found: error
+          retention-days: 7
+
+  ios-runtime-report:
+    name: Report bounded iOS runtime evidence
+    needs: ios-simulator-compile
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    env:
+      V3_IOS_SUMMARY: ${{ needs.ios-simulator-compile.outputs.runtime_summary }}
+      V3_IOS_JOB_RESULT: ${{ needs.ios-simulator-compile.result }}
+    steps:
+      - name: Print sanitized iOS diagnostic output
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+
+          enums = {
+              'phase': {
+                  'host-prerequisites', 'fresh-simulator', 'install-preview',
+                  'xctest-runtime', 'post-runtime-integrity', 'complete',
+              },
+              'simulatorStep': {
+                  'initialization', 'create', 'verify-shutdown', 'boot',
+                  'bootstatus', 'verify-booted', 'listapps', 'parse-inventory',
+              },
+              'failure': {
+                  'command-timeout', 'command-failed', 'command-output-limit',
+                  'command-group-unsettled', 'command-descendants-remained',
+                  'invalid-json', 'duplicate-json-key',
+                  'compatible-simulator-unavailable',
+                  'simulator-ownership-unavailable', 'simulator-ownership-mismatch',
+                  'invalid-created-simulator', 'simulator-not-fresh',
+                  'invalid-installed-app-inventory', 'fresh-provenance-required',
+                  'host-architecture-not-in-preview', 'metro-listener-not-proven-absent',
+                  'runtime-xcodebuild-failed', 'exact-runtime-result-required',
+                  'runtime-result-mismatch', 'runtime-evidence-incomplete',
+                  'owned-simulator-cleanup-unverified', 'unexpected-harness-error',
+              },
+              'cleanupFailure': {'owned-simulator-cleanup-unverified'},
+          }
+          stage_labels = {
+              'launch', 'draft-a', 'quotation', 'boq', 'workspace-b',
+              'restart-a', 'recover-calculations', 'restart-b', 'complete',
+              'diag-nav-failure',
+              'diag-nav-hittable-yes',
+              'diag-nav-hittable-no',
+              'diag-link-scoped-yes',
+              'diag-link-scoped-no',
+              'diag-link-scoped-hit-yes',
+              'diag-link-scoped-hit-no',
+              'diag-link-global-yes',
+              'diag-link-global-no',
+              'diag-link-global-hit-yes',
+              'diag-link-global-hit-no',
+              'diag-ready-content-yes',
+              'diag-ready-content-no',
+              'diag-storage-error-yes',
+              'diag-storage-error-no',
+              'diag-storage-loading-yes',
+              'diag-storage-loading-no',
+              'diag-storage-key-storage',
+              'diag-storage-workspace-identity',
+              'diag-storage-key-read',
+              'diag-storage-key-file-inspection',
+              'diag-storage-key-generation',
+              'diag-storage-key-persistence',
+              'diag-storage-database-open',
+              'diag-storage-cipher-check',
+              'diag-storage-key-application',
+              'diag-storage-key-validation',
+              'diag-storage-schema',
+              'diag-storage-store',
+              'diag-storage-stage-unknown',
+          }
+          diagnostic_categories = {
+              'test-source-error', 'module-unavailable', 'symbol-unavailable',
+              'type-mismatch', 'member-unavailable', 'actor-isolation',
+              'assertion-failure',
+          }
+
+          def validated_runtime_details(report):
+              details = {}
+              if 'stages' in report:
+                  stages = report['stages']
+                  if (type(stages) is not list or len(stages) > 32
+                          or any(type(stage) is not str or stage not in stage_labels
+                                 for stage in stages)):
+                      raise ValueError()
+                  details['stages'] = stages
+              if 'testDiagnostics' in report:
+                  diagnostics = report['testDiagnostics']
+                  if type(diagnostics) is not list or len(diagnostics) > 20:
+                      raise ValueError()
+                  for item in diagnostics:
+                      if (type(item) is not dict
+                              or set(item) != {'source', 'line', 'column', 'category'}
+                              or type(item['source']) is not str
+                              or item['source'] != 'StandalonePreviewTests.swift'
+                              or type(item['line']) is not int
+                              or not 0 <= item['line'] <= 999999
+                              or (item['column'] is not None and (
+                                  type(item['column']) is not int
+                                  or not 0 <= item['column'] <= 999999))
+                              or type(item['category']) is not str
+                              or item['category'] not in diagnostic_categories):
+                          raise ValueError()
+                  details['testDiagnostics'] = diagnostics
+              return details
+
+          source = os.environ.get('GITHUB_SHA', '')
+          valid_source = re.fullmatch(r'[a-f0-9]{40}', source) is not None
+          result = os.environ.get('V3_IOS_JOB_RESULT', '')
+          safe = {
+              'sourceCommit': source if valid_source else 'unavailable',
+              'iosJobResult': result if result in {
+                  'success', 'failure', 'cancelled', 'skipped',
+              } else 'unavailable',
+              'reportStatus': 'step-output-unavailable',
+          }
+          raw = os.environ.get('V3_IOS_SUMMARY', '')
+          try:
+              if raw:
+                  if not valid_source or len(raw.encode('utf-8')) > 4096:
+                      raise ValueError()
+                  report = json.loads(raw)
+                  booleans = {
+                      'reportedPassed', 'commandGroupSettled', 'offlineVerified',
+                      'physicalDeviceVerified', 'productionReleaseAccepted',
+                      'deletedOwnedSimulator',
+                  }
+                  allowed = {
+                      'sourceCommit', 'reportStatus', 'xcodebuildExitCode',
+                      'stages', 'testDiagnostics',
+                  } | set(enums) | booleans
+                  if (type(report) is not dict or set(report) - allowed
+                          or report.get('sourceCommit') != source
+                          or type(report.get('reportStatus')) is not str
+                          or report['reportStatus'] not in {
+                              'missing', 'conflicting-reports', 'present',
+                              'invalid-or-unreadable',
+                          }):
+                      raise ValueError()
+                  for key, values in enums.items():
+                      if key in report and (
+                              type(report[key]) is not str or
+                              report[key] not in values | {'not-recorded', 'unrecognized'}):
+                          raise ValueError()
+                  if any(type(report[key]) is not bool for key in booleans if key in report):
+                      raise ValueError()
+                  if 'xcodebuildExitCode' in report and (
+                          type(report['xcodebuildExitCode']) is not int or
+                          not -255 <= report['xcodebuildExitCode'] <= 255):
+                      raise ValueError()
+                  validated_runtime_details(report)
+                  safe.update(report)
+          except (ValueError, UnicodeError, RecursionError):
+              safe['reportStatus'] = 'invalid-step-output'
+          print('IOS_RUNTIME_DIAGNOSTIC ' + json.dumps(safe, sort_keys=True, separators=(',', ':')))
+          print('Diagnostic only; the original iOS job result remains authoritative.')
+          PY

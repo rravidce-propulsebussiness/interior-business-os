@@ -51,6 +51,50 @@ describe('Android password endpoint', () => {
     expect((await send(input, { 'content-length': '4097' })).status).toBe(400);
     expect(signIn).not.toHaveBeenCalled();
   });
+  it('bounds actual bytes even when Content-Length is absent or understated', async () => {
+    const json = JSON.stringify({ ...input, unused: 'x'.repeat(5000) });
+    for (const length of [undefined, '1']) {
+      const response = await POST(
+        new Request(origin + '/auth/android/password', {
+          method: 'POST',
+          body: json,
+          headers: {
+            origin,
+            'content-type': 'application/json',
+            ...(length ? { 'content-length': length } : {}),
+          },
+        }),
+      );
+      expect(response.status).toBe(400);
+    }
+    expect(signIn).not.toHaveBeenCalled();
+  });
+  it('accepts a bounded HTTP/2-style body without Content-Length', async () => {
+    signIn.mockResolvedValue({ authenticated: true, clientPortal: false });
+    const response = await POST(
+      new Request(origin + '/auth/android/password', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        headers: { origin, 'content-type': 'application/json' },
+      }),
+    );
+    expect(response.status).toBe(200);
+  });
+  it('counts UTF-8 bytes and rejects a mismatched declared length', async () => {
+    const json = JSON.stringify({ ...input, unused: 'క'.repeat(1500) });
+    expect(json.length).toBeLessThan(4096);
+    expect(new TextEncoder().encode(json).byteLength).toBeGreaterThan(4096);
+    expect(
+      (
+        await send(
+          { ...input, unused: 'క'.repeat(1500) },
+          { 'content-length': '100' },
+        )
+      ).status,
+    ).toBe(400);
+    expect((await send(input, { 'content-length': '1' })).status).toBe(400);
+    expect(signIn).not.toHaveBeenCalled();
+  });
   it('returns only the business destination and no reusable secrets', async () => {
     signIn.mockResolvedValue({ authenticated: true, clientPortal: false });
     const response = await send({ ...input, loginAudience: 'client' });

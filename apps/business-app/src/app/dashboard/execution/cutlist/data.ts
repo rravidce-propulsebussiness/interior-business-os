@@ -95,6 +95,7 @@ export async function interiorWorkspaceData() {
     projects: (documents.data || []) as InteriorSavedProject[],
     defaults: defaults.data?.options || DEFAULT_CUTLIST_OPTIONS,
     org: s.org,
+    userId: s.context.userId,
     canCreate: s.allowed('estimate.create'),
     canEdit: s.allowed('estimate.edit'),
   };

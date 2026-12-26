@@ -1,0 +1,222 @@
+import { useEffect, useState } from 'react';
+import { Text, View } from 'react-native';
+import {
+  completionDraft,
+  completionMatches,
+  matchesEvidence,
+  readCompletion,
+  type EvidenceTarget,
+} from '../data/milestone-evidence';
+import { localDay } from '../data/project-timeline';
+import type { WorkspaceData } from '../data/workspace-types';
+import { calendarDate } from '../data/calendar-date';
+import { useWorkspace } from '../data/WorkspaceProvider';
+import { useWorkspaceRows } from '../data/use-workspace-rows';
+import { Button, Field, Notice, ui } from './components';
+import { useAttachmentCapture } from './useAttachmentCapture';
+import { useScopedTask } from './useScopedTask';
+
+function EvidenceCheck({
+  target,
+  recorded,
+}: {
+  target: EvidenceTarget;
+  recorded: NonNullable<ReturnType<typeof readCompletion>>;
+}) {
+  const { store, generation, switching, isCurrentScope } = useWorkspace();
+  const [missing, setMissing] = useState(false);
+  const { projectId, milestoneId } = target;
+  const { date, evidenceId, evidenceRevision } = recorded;
+  useEffect(() => {
+    if (!store || switching) return;
+    let active = true;
+    function show(valid: boolean) {
+      if (active && store && isCurrentScope(store, undefined, generation))
+        setMissing(!valid);
+    }
+    void store.getDraft('attachments', evidenceId).then(
+      (row) =>
+        show(
+          completionMatches(
+            { projectId, milestoneId },
+            { date, evidenceId, evidenceRevision },
+            row,
+            store,
+            localDay(),
+          ),
+        ),
+      () => show(false),
+    );
+    return () => {
+      active = false;
+    };
+  }, [
+    store,
+    generation,
+    switching,
+    isCurrentScope,
+    projectId,
+    milestoneId,
+    date,
+    evidenceId,
+    evidenceRevision,
+  ]);
+  return missing ? (
+    <Notice error>
+      The selected evidence is missing or has changed. Clear the completion
+      draft and select saved evidence again.
+    </Notice>
+  ) : null;
+}
+
+export function MilestoneEvidence({
+  target,
+  saved,
+  completion,
+  onCompletion,
+}: {
+  target: EvidenceTarget;
+  saved: boolean;
+  completion?: unknown;
+  onCompletion(value: WorkspaceData | null): void;
+}) {
+  const workspace = useWorkspace();
+  const { devices, generation, isCurrentScope } = workspace;
+  const [day, setDay] = useState(localDay);
+  const recorded = readCompletion(completion);
+  const reviewTask = useScopedTask(
+    JSON.stringify([
+      target.projectId,
+      target.milestoneId,
+      generation,
+      saved,
+      day,
+    ]),
+  );
+  const [offset, setOffset] = useState(0);
+  const { task, capture } = useAttachmentCapture(target);
+  const { drafts, loading, error, moreDrafts } = useWorkspaceRows(
+    workspace,
+    'attachments',
+    target.milestoneId,
+    offset,
+  );
+  const files = drafts.filter((row) => matchesEvidence(row, target));
+  const disabled = !saved || !task.available;
+  const validDay = calendarDate(day) && day <= localDay();
+
+  async function record(id: string) {
+    if (!saved || !validDay || loading || recorded) return;
+    const operation = reviewTask.begin();
+    if (!operation) return;
+    let message = '';
+    try {
+      const row = await operation.store.getDraft('attachments', id);
+      operation.assertCurrent();
+      if (!isCurrentScope(operation.store, operation.devices, generation))
+        return;
+      if (!row || row.id !== id) throw new Error('Evidence unavailable');
+      onCompletion(
+        completionDraft(target, row, operation.store, day, localDay()),
+      );
+    } catch {
+      message = 'Could not verify the saved evidence. Refresh and try again.';
+    } finally {
+      operation.finish(message);
+    }
+  }
+  return (
+    <View style={{ gap: 10 }}>
+      <Text style={ui.section}>Site evidence</Text>
+      <Text style={ui.muted}>
+        Saved locally in Documents. Evidence still requires review.
+      </Text>
+      <View style={ui.row}>
+        <Button
+          title="Attach evidence"
+          secondary
+          busy={task.busy}
+          disabled={disabled || !devices?.capabilities.persistentAttachments}
+          onPress={() => void capture(false)}
+        />
+        {devices?.capabilities.camera && (
+          <Button
+            title="Take site photo"
+            secondary
+            busy={task.busy}
+            disabled={disabled}
+            onPress={() => void capture(true)}
+          />
+        )}
+      </View>
+      {!!task.message && <Notice>{task.message}</Notice>}
+      {error && <Notice error>{error}</Notice>}
+      {recorded ? (
+        <>
+          <Notice>
+            Completion draft · {recorded.date}. Requires evidence review, QC and
+            owner approval.
+          </Notice>
+          <EvidenceCheck target={target} recorded={recorded} />
+          <Button
+            title="Clear completion draft"
+            secondary
+            disabled={disabled || reviewTask.busy}
+            onPress={() => onCompletion(null)}
+          />
+        </>
+      ) : (
+        <>
+          <Field
+            label="Actual completion date (YYYY-MM-DD)"
+            value={day}
+            onChange={setDay}
+            error={
+              validDay ? undefined : 'Enter a valid date no later than today.'
+            }
+          />
+          <Text style={ui.muted}>
+            Select saved evidence below to prepare a completion draft.
+          </Text>
+        </>
+      )}
+      {!!reviewTask.message && <Notice error>{reviewTask.message}</Notice>}
+      {files.map((file) => (
+        <View key={file.id} style={{ gap: 6 }}>
+          <Text style={ui.body}>
+            {String(file.data.title)}
+            {recorded?.evidenceId === file.id &&
+            recorded.evidenceRevision === file.revision
+              ? ' · Selected evidence'
+              : ''}
+          </Text>
+          {!recorded && (
+            <Button
+              title={'Record completion with ' + String(file.data.title)}
+              secondary
+              disabled={disabled || !validDay || loading || !!error}
+              busy={reviewTask.busy}
+              onPress={() => void record(file.id)}
+            />
+          )}
+        </View>
+      ))}
+      {offset > 0 && (
+        <Button
+          title="Previous evidence"
+          secondary
+          disabled={loading}
+          onPress={() => setOffset(offset - 25)}
+        />
+      )}
+      {moreDrafts && (
+        <Button
+          title="More evidence"
+          secondary
+          disabled={loading}
+          onPress={() => setOffset(offset + 25)}
+        />
+      )}
+    </View>
+  );
+}

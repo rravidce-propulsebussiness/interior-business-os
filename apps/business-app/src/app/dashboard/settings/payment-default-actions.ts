@@ -52,16 +52,17 @@ export async function saveConstructionPaymentDefaults(
       context.organizationId,
       'organization.manage',
     );
-    const { error } = await client.rpc(
-      'organization_industry_workflow_save' as never,
-      {
-        p_org: context.organizationId,
-        p_industry: industryKey,
-        p_rows: validated.data,
-      } as never,
-    );
+    const { error } = await client.rpc('organization_industry_workflow_save', {
+      p_org: context.organizationId,
+      p_industry: industryKey,
+      p_rows: validated.data,
+    });
     if (error) return fail('Unable to save workflow: ' + error.message);
-    revalidatePath('/dashboard/settings');
+    try {
+      revalidatePath('/dashboard/settings');
+    } catch {
+      /* The canonical workflow has already committed. */
+    }
     return {
       saved: true,
       message: 'Workflow stages, durations and work sequence saved.',

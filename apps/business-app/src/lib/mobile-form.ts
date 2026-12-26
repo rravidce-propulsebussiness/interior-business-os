@@ -75,14 +75,28 @@ export function phonePatch(
   return walk(dirty, values, '') && Object.keys(patch).length ? patch : null;
 }
 
+// Once the native runtime owns an offline save, never retry it via HTTP.
+// A lost reply can mean the transaction has already committed.
+async function phoneReply(change: Edit): Promise<Reply> {
+  try {
+    const result = await window.businessPhoneEdit?.(change);
+    if (result && typeof result.queued === 'boolean') return result;
+  } catch {
+    // Both a synchronous bridge error and a timeout leave the outcome unknown.
+  }
+  return { queued: false, reason: 'unknown' };
+}
+
+const unavailable = 'Phone storage unavailable. Keep this form open and retry.';
+
 export function saveOnPhone(
   kind: string,
   initial: Record<string, unknown>,
   dirty: unknown,
   values: Record<string, unknown>,
 ): Promise<string> | null {
-  if (!window.businessPhoneOffline?.() || !window.businessPhoneEdit)
-    return null;
+  if (!window.businessPhoneOffline?.()) return null;
+  if (!window.businessPhoneEdit) return Promise.resolve(unavailable);
   const patch = phonePatch(kind, dirty, values);
   if (
     !patch ||
@@ -92,15 +106,14 @@ export function saveOnPhone(
     return Promise.resolve(
       'Connect to save these fields. Your changes are still in the form.',
     );
-  const request = window.businessPhoneEdit({
+  const request = phoneReply({
     kind,
     record: initial.id,
     version: initial.version,
     patch,
   });
-  if (!request) return null;
   return request.then(({ queued, reason }) => {
-    if (queued) return 'Saved on this phone. Sync will start when connected.';
+    if (queued) return 'Saved on this phone. Pending sync.';
     if (reason === 'pending')
       return 'Pending. Long-press a blank area to review saved changes.';
     if (reason === 'unknown')
@@ -138,16 +151,20 @@ export function queueOperation(action: string, input: unknown) {
 }
 
 type Command =
+  | 'clone_quote'
   | 'quote'
   | 'report_add'
   | 'check_add'
   | 'request_materials'
   | `op_${(typeof offlineOperations)[number]}`
   | 'create_lead'
+  | 'lead_category'
   | 'log_contact'
   | 'priority'
   | 'follow_up'
   | 'appointment'
+  | 'followup_result'
+  | 'visit_result'
   | 'task'
   | 'snag'
   | 'stock';
@@ -160,18 +177,17 @@ export function queueOnPhone(
   requestId?: string,
   onQueued?: () => void,
 ) {
-  if (!window.businessPhoneOffline?.() || !window.businessPhoneEdit)
-    return null;
+  if (!window.businessPhoneOffline?.()) return null;
+  if (!window.businessPhoneEdit) return Promise.resolve(unavailable);
   const payload = JSON.stringify(input);
-  if (!payload || payload.length > 10000)
+  if (!payload || payload.length > (command === 'quote' ? 300000 : 10000))
     return Promise.resolve('Connect to save this larger form.');
-  const request = window.businessPhoneEdit({
+  const request = phoneReply({
     kind: 'cmd_' + command,
     record: requestId ?? crypto.randomUUID(),
     version: 0,
     patch: { payload },
   });
-  if (!request) return null;
   return request.then(({ queued, reason }) => {
     if (queued) {
       onQueued?.();

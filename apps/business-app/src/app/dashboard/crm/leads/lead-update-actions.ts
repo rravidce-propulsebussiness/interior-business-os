@@ -28,10 +28,12 @@ export async function logLeadUpdate(
   try {
     const value = logSchema.parse(input);
     const s = await crmServices('crm.activity.create');
-    const rpc = s.client.rpc.bind(s.client) as unknown as (
-      name: string,
-      args: Record<string, unknown>,
-    ) => Promise<{ error: { code?: string; message: string } | null }>;
+    const rpc = (
+      s.client.rpc as unknown as (
+        name: string,
+        args: Record<string, unknown>,
+      ) => Promise<{ error: { code?: string; message: string } | null }>
+    ).bind(s.client);
     const { error } = await rpc('crm_lead_log_update', {
       p_organization_id: s.org,
       p_lead_id: value.leadId,
@@ -74,13 +76,15 @@ export async function changeLeadPriority(
   try {
     const value = prioritySchema.parse(input);
     const s = await crmServices('lead.manage');
-    const rpc = s.client.rpc.bind(s.client) as unknown as (
-      name: string,
-      args: Record<string, unknown>,
-    ) => Promise<{
-      data: string | null;
-      error: { code?: string; message: string } | null;
-    }>;
+    const rpc = (
+      s.client.rpc as unknown as (
+        name: string,
+        args: Record<string, unknown>,
+      ) => Promise<{
+        data: string | null;
+        error: { code?: string; message: string } | null;
+      }>
+    ).bind(s.client);
     const { data, error } = await rpc('crm_save', {
       p_organization_id: s.org,
       p_entity: 'leads',

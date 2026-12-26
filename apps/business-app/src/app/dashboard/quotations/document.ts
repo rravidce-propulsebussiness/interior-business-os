@@ -7,6 +7,7 @@ import {
 import { lineSnapshotSchema } from '@business-os/quotation-engine';
 import { DomainError, idSchema } from '@business-os/shared';
 import { commercialServices } from '../commercial/service';
+import type { Database } from '@business-os/database';
 import { inlinePremiumConceptImages } from './inline-premium-concepts';
 export async function quotationDocument(
   id: string,
@@ -37,6 +38,32 @@ export async function quotationDocument(
       .order('id'),
   ]);
   if (!q || lineError || !lines) throw new DomainError('NOT_FOUND');
+  return renderQuotationSnapshot(r, q.quotation_number, lines, kind);
+}
+
+type Revision = Database['public']['Tables']['quotation_revisions']['Row'];
+type Item = Database['public']['Tables']['quotation_items']['Row'];
+/** The saved editor and official document use this same renderer and snapshot.
+ * Callers must authorize and scope the revision/items before invoking it. */
+export async function renderQuotationSnapshot(
+  r: Pick<
+    Revision,
+    | 'revision_number'
+    | 'status'
+    | 'currency'
+    | 'valid_until'
+    | 'document_snapshot'
+    | 'terms'
+    | 'customer_notes'
+    | 'totals'
+  >,
+  quotationNumber: string,
+  items: Array<
+    Pick<Item, 'snapshot' | 'description' | 'area_snapshot' | 'optional'>
+  >,
+  kind: QuotationDocumentKind = 'quotation',
+) {
+  const lines = [...items];
   const areaOrder = (value: (typeof lines)[number]['area_snapshot']) =>
     value &&
     typeof value === 'object' &&
@@ -46,7 +73,7 @@ export async function quotationDocument(
       : 0;
   lines.sort((a, b) => areaOrder(a.area_snapshot) - areaOrder(b.area_snapshot));
   const document = customerDocumentSchema.parse({
-    number: q.quotation_number,
+    number: quotationNumber,
     revision: r.revision_number,
     status: r.status,
     currency: r.currency,

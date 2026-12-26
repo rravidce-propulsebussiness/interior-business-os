@@ -27,10 +27,10 @@ export async function resolveLoginDestination(
         .eq('status', 'active')
         .limit(1),
       (
-        client.rpc.bind(client) as unknown as (
+        client.rpc as unknown as (
           name: string,
         ) => Promise<{ data: unknown; error: unknown }>
-      )('client_portal_projects'),
+      ).bind(client)('client_portal_projects'),
     ]);
     return chooseLoginDestination({
       hasActiveCompanyMembership:

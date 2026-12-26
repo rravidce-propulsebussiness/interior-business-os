@@ -1,4 +1,5 @@
 'use client';
+import { prepareLeadIntakeRawAnswers } from '@business-os/core/lead-intake';
 
 import { queueOnPhone } from '../../../../lib/mobile-form';
 
@@ -206,21 +207,9 @@ export function QuickAddLead({
               construction:
                 service === 'construction' ? construction : undefined,
               interior: service === 'interior' ? interior : undefined,
-              extraRequirements: Object.fromEntries(
-                configuredFields.flatMap((field) => {
-                  const answer = (customAnswers[field.key] ?? '').trim();
-                  if (!answer) return [];
-                  return [
-                    [
-                      field.key,
-                      field.fieldType === 'number'
-                        ? Number(answer)
-                        : field.fieldType === 'boolean'
-                          ? answer === 'yes'
-                          : answer,
-                    ],
-                  ];
-                }),
+              extraRequirements: prepareLeadIntakeRawAnswers(
+                customAnswers,
+                configuredFields,
               ),
             };
             const pendingSave = queueOnPhone('create_lead', input);

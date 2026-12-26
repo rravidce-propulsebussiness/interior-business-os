@@ -27,7 +27,8 @@
     "react-hook-form": "7.89.0",
     "sharp": "0.35.5",
     "web-push": "3.6.7",
-    "zod": "4.6.6"
+    "zod": "4.6.6",
+    "@business-os/cutlist-engine": "workspace:*"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.3",
