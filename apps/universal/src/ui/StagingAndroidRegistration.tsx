@@ -34,6 +34,7 @@ export function StagingAndroidRegistration({
 }) {
   const [owner] = useState(() => ({
     active: false,
+    pending: false,
     scope: authController.scope.capture(),
     workflow: new AndroidRegistrationWorkflow(
       authController.scope,
@@ -64,13 +65,15 @@ export function StagingAndroidRegistration({
     return null;
 
   async function act(action: AndroidRegistrationAction) {
-    if (!current() || disabled || !online || busy) return;
+    if (!current() || disabled || !online || owner.pending) return;
+    owner.pending = true;
     setBusy(true);
     setMessage('');
     try {
       const result = await owner.workflow.run(action, current);
       if (current()) setMessage(observationText(result));
     } finally {
+      owner.pending = false;
       if (current()) setBusy(false);
     }
   }

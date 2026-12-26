@@ -43,14 +43,15 @@ export class AndroidRegistrationWorkflow {
     const current = () => visible() && this.scope.isCurrent(this.owner);
     if (
       this.running ||
+      !['subscribe', 'status', 'unsubscribe'].includes(action) ||
       !current() ||
       !validIdentity(this.owner.userId) ||
       !validIdentity(this.owner.organizationId)
     )
       return { kind: 'unknown' };
-    if (!this.port.available()) return { kind: 'unavailable' };
     this.running = true;
     try {
+      if (!this.port.available()) return { kind: 'unavailable' };
       const result = await this.port.token(action === 'subscribe', current);
       if (!current()) return { kind: 'unknown' };
       if (result.status !== 'granted') return { kind: result.status };

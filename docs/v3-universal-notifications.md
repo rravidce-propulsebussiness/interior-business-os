@@ -1,8 +1,7 @@
 # Universal Android notification registration — staging boundary
 
 The universal app now has an explicit Android/FCM registration adapter. It uses
-the existing Business app device registry and recipient rules. It does not
-request notification permission, register a device automatically, receive
+the existing Business app device registry and recipient rules. The adapter itself does not request notification permission, register a device automatically, receive
 messages, display call UI or start a background worker. No live device was
 registered while implementing or testing this adapter.
 
@@ -112,8 +111,7 @@ provider, network or response reads even when a platform adapter ignores abort.
 The result is `confirmed` or `unknown`. Non-200 responses, invalid responses,
 timeouts and retired sessions do not prove that a registration or removal did
 not happen. The transport does not automatically retry, unregister another
-scope, persist a success across sessions or start token-refresh listeners. No
-live UI invokes it yet. Logout, token rotation, stale-delivery rejection,
+scope, persist a success across sessions or start token-refresh listeners. An explicit staging-account UI now invokes it on a physical Android device only. Registration requests OS permission through the native platform; status and removal use the current token without requesting permission. Results remain transient, and a retired authentication epoch cannot display or dispatch a late result. This is not a receiver or delivery implementation. Logout, token rotation, stale-delivery rejection,
 background execution and process-restart behavior still require an explicitly
 reviewed integration and physical device acceptance.
 
