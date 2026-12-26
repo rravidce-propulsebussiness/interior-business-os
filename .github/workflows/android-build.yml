@@ -147,6 +147,7 @@ jobs:
               print('Firebase is not configured. Building only the separate Business OS Build Check app.')
           PY
       - name: Build and lint both debug applications
+        id: android_debug_build
         run: |
           set -euo pipefail
           # Keep test packages isolated from both production release channels.
@@ -180,8 +181,84 @@ jobs:
           if not reports:
               print('No native JVM test report was produced; inspect the build failure above.')
           PY
+      - name: Summarize native JVM execution
+        if: ${{ !cancelled() }}
+        env:
+          JVM_BUILD_OUTCOME: ${{ steps.android_debug_build.outcome }}
+          JVM_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          JVM_CHECKOUT_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import re
+          import xml.etree.ElementTree as ET
+
+          expected = (
+              'openingIOExceptionProducesThePreBodyMarker',
+              'nonIoOpeningFailureIsNotClassifiedAsRetryable',
+              'writeFailuresIncludingNetworkTypesKeepOutcomeUnknown',
+              'closeFailuresIncludingNetworkTypesKeepOutcomeUnknown',
+              'postOpenGuardFailureNeverSuppliesBodyBytes',
+              'writeFailureRemainsPrimaryWhenClosingAlsoFails',
+              'sendsTheExactUtf8BodyOnlyAfterTheGuard',
+          )
+          class_name = 'com.propulse.businessos.hybrid.RequestBodyTest'
+          reports = sorted(Path('hybrid/build/test-results/testDebugUnitTest').glob('TEST-*.xml'))
+          counts = dict.fromkeys(('tests', 'passed', 'failures', 'errors', 'skipped'), 0)
+          observed = {name: [] for name in expected}
+          unreadable = 0
+          for report in reports:
+              try:
+                  suite = ET.parse(report).getroot()
+              except (ET.ParseError, OSError, ValueError):
+                  unreadable += 1
+                  continue
+              for case in suite.iter('testcase'):
+                  state = ('errors' if case.find('error') is not None else
+                           'failures' if case.find('failure') is not None else
+                           'skipped' if case.find('skipped') is not None else 'passed')
+                  counts['tests'] += 1
+                  counts[state] += 1
+                  name = case.get('name')
+                  if case.get('classname') == class_name and name in observed:
+                      observed[name].append(state)
+          states = {name: ('missing' if not results else 'duplicate' if len(results) != 1 else results[0])
+                    for name, results in observed.items()}
+          cases_passed = all(state == 'passed' for state in states.values())
+          reports_readable = bool(reports) and unreadable == 0
+          junit_passed = reports_readable and cases_passed and counts['failures'] == 0 and counts['errors'] == 0
+          status = 'passed' if junit_passed else 'unverified' if not reports_readable else 'failed'
+          build = os.environ.get('JVM_BUILD_OUTCOME', '')
+          if build not in ('success', 'failure', 'cancelled', 'skipped'):
+              build = 'unknown'
+          source = os.environ.get('JVM_SOURCE_SHA', '')
+          if not re.fullmatch(r'[0-9a-f]{40}', source):
+              source = 'unavailable'
+          checkout = os.environ.get('JVM_CHECKOUT_SHA', '')
+          if not re.fullmatch(r'[0-9a-f]{40}', checkout):
+              checkout = 'unavailable'
+          lines = [
+              '## Android JVM execution', '',
+              f'Source commit: {source}',
+              f'Checkout commit: {checkout}',
+              f'Build/lint step outcome: **{build}**',
+              f'JUnit report status: **{status}**',
+              f'Reports: {len(reports)}; unreadable reports: {unreadable}',
+              ', '.join(f'{name}={value}' for name, value in counts.items()), '',
+              '| RequestBodyTest method | Result |',
+              '| --- | --- |',
+          ]
+          lines.extend(f'| {name} | {states[name]} |' for name in expected)
+          summary = '\n'.join(lines) + '\n'
+          print(summary)
+          with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as output:
+              output.write(summary)
+          failed = (bool(reports) and not junit_passed) or (not reports and build in ('success', 'unknown'))
+          raise SystemExit(1 if failed else 0)
+          PY
       - name: Preserve native JVM test reports
-        if: failure()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: android-jvm-test-results
