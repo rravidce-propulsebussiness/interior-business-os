@@ -7,7 +7,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 
-const script = fileURLToPath(new URL('./build-web-offline.mjs', import.meta.url));
+const script = fileURLToPath(
+  new URL('./build-web-offline.mjs', import.meta.url),
+);
 const origin = 'https://workspace.example';
 const batch = 'batch-00000000-0000-4000-8000-000000000001';
 
@@ -78,7 +80,11 @@ function fixture(t) {
 test('offline named manufacturing batches serve only the static shell', async (t) => {
   const f = fixture(t);
   await f.install();
-  assert.deepEqual(f.installed.sort(), ['/app.js', '/index.html', '/offline.js']);
+  assert.deepEqual(f.installed.sort(), [
+    '/app.js',
+    '/index.html',
+    '/offline.js',
+  ]);
   for (const path of [
     '/',
     '/modules/leads',

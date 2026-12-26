@@ -9,7 +9,7 @@ import {
 } from '../data/floor-rows';
 import { DraftRecovery } from '../ui/DraftRecovery';
 import * as Crypto from 'expo-crypto';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Text, View } from 'react-native';
 import type { QuotationBoqResult } from '@business-os/core/construction-boq';
 import { useWorkspace } from '../data/WorkspaceProvider';
@@ -25,6 +25,7 @@ import type {
   WorkspaceData,
 } from '../data/workspace-types';
 import { DocumentActions } from '../ui/DocumentActions';
+import { useScopedTask } from './useScopedTask';
 import {
   Badge,
   Button,
@@ -59,14 +60,7 @@ function QuotationImport({
     revision: number;
     title: string;
   } | null>(null);
-  const request = useRef(0);
-  useLayoutEffect(() => {
-    return () => {
-      request.current++;
-    };
-  }, [store, quotationId]);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  const task = useScopedTask('boq-import:' + quotationId);
   if (
     !store ||
     !isCurrentScope(store) ||
@@ -75,14 +69,22 @@ function QuotationImport({
   )
     return null;
   const owner = store;
+  const permitted = () =>
+    isCurrentScope(owner) &&
+    owner.can('draft:read', 'quotations') &&
+    owner.can('draft:write', 'boq');
+
   async function readQuote() {
-    setBusy(true);
-    setMessage('');
+    const attempt = task.begin();
+    if (!attempt) return;
+    let message = '';
     try {
+      if (attempt.store !== owner || !permitted()) return;
       const quote = await owner.getDraft('quotations', quotationId);
-      if (!isCurrentScope(owner)) return;
+      attempt.assertCurrent();
+      if (!permitted()) return;
       if (!quote || quote.data.mode !== 'construction') {
-        setMessage('Save a construction quotation on this device first.');
+        message = 'Save a construction quotation on this device first.';
         return;
       }
       const rows = quotationFloors(quote.data);
@@ -90,7 +92,7 @@ function QuotationImport({
       try {
         slab = boqSlab(quote.data.slabThicknessIn);
       } catch {
-        setMessage('BOQ import supports slab thicknesses from 3 to 10 inches.');
+        message = 'BOQ import supports slab thicknesses from 3 to 10 inches.';
         return;
       }
       constructionQuote({ rows, slabThicknessIn: slab });
@@ -103,38 +105,38 @@ function QuotationImport({
         title: String(quote.data.title || 'Local quotation'),
       });
     } catch {
-      setMessage('Check the saved construction quotation and its dimensions.');
+      message = 'Check the saved construction quotation and its dimensions.';
     } finally {
-      setBusy(false);
+      attempt.finish(message);
     }
   }
+
   async function confirm() {
-    if (!preview || busy || preview.owner !== owner || !isCurrentScope(owner))
+    if (
+      !preview ||
+      preview.owner !== owner ||
+      preview.quotationId !== quotationId ||
+      !permitted()
+    )
       return;
-    const token = ++request.current;
-    setBusy(true);
+    const attempt = task.begin();
+    if (!attempt) return;
+    let message = '';
     try {
+      if (attempt.store !== owner) return;
       const latest = await owner.getDraft('quotations', quotationId);
-      if (
-        request.current !== token ||
-        !isCurrentScope(owner) ||
-        !owner.can('draft:read', 'quotations') ||
-        !owner.can('draft:write', 'boq')
-      )
-        return;
+      attempt.assertCurrent();
+      if (!permitted()) return;
       if (!matchesFloorPreview(latest, preview)) {
-        setMessage('The saved quotation changed. Preview its floors again.');
+        message = 'The saved quotation changed. Preview its floors again.';
         return;
       }
       apply(preview.rows, preview.title, preview.slab, preview.revision);
     } catch {
-      if (request.current === token)
-        setMessage('Could not verify the quotation. Preview its floors again.');
+      message = 'Could not verify the quotation. Preview its floors again.';
     } finally {
-      if (request.current === token) {
-        setPreview(null);
-        setBusy(false);
-      }
+      if (attempt.isCurrent()) setPreview(null);
+      attempt.finish(message);
     }
   }
   if (preview?.owner === owner && preview.quotationId === quotationId)
@@ -155,13 +157,14 @@ function QuotationImport({
         <View style={ui.row}>
           <Button
             title="Replace BOQ floors"
-            busy={busy}
+            busy={task.busy}
+            disabled={!task.available}
             onPress={() => void confirm()}
           />
           <Button
             title="Cancel"
             secondary
-            disabled={busy}
+            disabled={task.busy}
             onPress={() => setPreview(null)}
           />
         </View>
@@ -172,10 +175,11 @@ function QuotationImport({
       <Button
         title="Preview saved quotation floors"
         secondary
-        busy={busy}
+        busy={task.busy}
+        disabled={!task.available}
         onPress={() => void readQuote()}
       />
-      {message && <Notice error>{message}</Notice>}
+      {task.message && <Notice error>{task.message}</Notice>}
     </View>
   );
 }
