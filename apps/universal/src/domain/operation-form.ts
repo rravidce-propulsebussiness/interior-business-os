@@ -1,3 +1,4 @@
+import { stockIssues } from '../data/stock-draft';
 import { calendarDate } from '../data/calendar-date';
 import {
   operationDefinitions,
@@ -200,6 +201,7 @@ export function prepareOperationForm(
     });
   const issues: FieldIssue[] = [];
   const input = convertValues(fields, values, '', issues);
+  if (definition.group === 'stock') issues.push(...stockIssues(action, input));
   if (issues.length) return { ok: false, issues };
   try {
     const parsed = parseOperationCommand({ action, input });

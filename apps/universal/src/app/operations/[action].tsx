@@ -1,3 +1,5 @@
+import * as Crypto from 'expo-crypto';
+import { stockPatch } from '../../data/stock-draft';
 import { useWorkspace } from '../../data/WorkspaceProvider';
 import { OperationPicker } from '../../ui/OperationPicker';
 import { DraftRecovery } from '../../ui/DraftRecovery';
@@ -103,7 +105,13 @@ export default function OperationDraft() {
             fields={definition.fields}
             readOnlyKeys={definition.identityFields}
             values={data}
-            onChange={update}
+            onChange={(patch) =>
+              update(
+                definition.group === 'stock'
+                  ? stockPatch(data, patch, () => Crypto.randomUUID())
+                  : patch,
+              )
+            }
             issues={issues}
           />
           <Button title="Validate draft" onPress={validate} />
@@ -122,15 +130,22 @@ export default function OperationDraft() {
           submitted to the server.
         </Notice>
       )}
-      {!!definition?.identityFields.length && (
-        <Card title="Source record required">
-          <Text style={ui.body}>
-            This action requires the current authorized source record and
-            version. Those values will be supplied by the synchronized record;
-            they cannot be typed over in this form.
-          </Text>
-        </Card>
+      {definition?.group === 'stock' && (
+        <Notice>
+          Stock drafts have a local reference after the first edit. Quantities
+          on hand change only after the server confirms a movement.
+        </Notice>
       )}
+      {definition?.identityFields.includes('id') &&
+        definition.group !== 'save' && (
+          <Card title="Source record required">
+            <Text style={ui.body}>
+              This action requires the current authorized source record and
+              version. Those values will be supplied by the synchronized record;
+              they cannot be typed over in this form.
+            </Text>
+          </Card>
+        )}
       <Text style={ui.muted}>
         Changing work status, stock, measurements or financial records requires
         server confirmation. An offline draft never displays a confirmed

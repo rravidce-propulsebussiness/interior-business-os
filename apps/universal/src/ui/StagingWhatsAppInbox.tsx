@@ -96,7 +96,8 @@ export function StagingWhatsAppInbox({
         result.connectionId !== request.line ||
         !result.rows.some(
           (row) =>
-            row.id === request.contact.id && row.wa_id === request.contact.wa_id,
+            row.id === request.contact.id &&
+            row.wa_id === request.contact.wa_id,
         ))
     )
       return;
@@ -168,7 +169,10 @@ export function StagingWhatsAppInbox({
         );
       }
     } catch {
-      update({ lines: null, message: 'WhatsApp is unavailable for this check.' });
+      update({
+        lines: null,
+        message: 'WhatsApp is unavailable for this check.',
+      });
     } finally {
       if (active.current === controller) active.current = null;
     }
