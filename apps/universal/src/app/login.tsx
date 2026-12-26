@@ -13,6 +13,7 @@ import { googleAvailable } from '../auth/google-credentials';
 import { AuthClientError, safeAuthError } from '../auth/errors';
 import type { OrganizationChoice } from '../auth/scoped-api';
 import { StagingReadControls } from '../ui/StagingReadControls';
+import { StagingAndroidRegistration } from '../ui/StagingAndroidRegistration';
 import { ProjectGatePicker } from '../ui/ProjectGatePicker';
 import {
   Badge,
@@ -414,6 +415,13 @@ export default function SignIn() {
               onSelect={(projectId) => {
                 void openProject(projectId);
               }}
+            />
+          )}
+          {auth.organizationId && (
+            <StagingAndroidRegistration
+              key={epoch}
+              online={online}
+              disabled={busy}
             />
           )}
           <Button title="Sign out" secondary onPress={() => void signOut()} />
