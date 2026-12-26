@@ -253,6 +253,16 @@ history, arbitrary project edits, attachments and all-module parity remain open.
 An offline draft remains durable, but live admission expires and must be obtained
 again online after restart or expiry.
 
+Run `node v3/scripts/parity-checklist.mjs` from the repository root to print
+the current JSON review checklist. It joins the generated catalog below with
+scoped test evidence and remaining work. Each feed, screen, handler, exported
+server action, editor kind and simple editor has its own entry. A permission
+name records a required grant and does not prove that enforcement was tested.
+A browser result applies only to the linked run. A local test path identifies
+the repeatable check for that behavior. The checklist does not discover
+dynamic interactions or certify production readiness. Review those interactions
+alongside the source and keep the release gates below in force.
+
 [module-parity.json](module-parity.json) is the current generated inventory of the
 canonical Business application. At this checkpoint it discovers 139 screens,
 120 route handlers, 273 exported server actions, 73 module feeds, 67 editor
