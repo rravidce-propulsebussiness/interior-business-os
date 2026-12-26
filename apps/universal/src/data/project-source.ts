@@ -1,8 +1,5 @@
 import { isEstimateDraft } from './estimate-drafts.ts';
-import type {
-  ScopedWorkspaceStore,
-  WorkspaceData,
-} from './workspace-types.ts';
+import type { ScopedWorkspaceStore, WorkspaceData } from './workspace-types.ts';
 
 type Customer = {
   id: string;

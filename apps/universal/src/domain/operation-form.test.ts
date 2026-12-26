@@ -174,3 +174,30 @@ describe('universal operation forms reuse canonical contracts', () => {
     if (result.ok) expect(result.value.input.active).toBe(false);
   });
 });
+
+describe('site planning date validation', () => {
+  const values = {
+    ...emptyOperationValues('save_project_milestones'),
+    project_id: first,
+    plan_id: second,
+    name: 'Foundation',
+    planned_start: '2028-02-29',
+    planned_end: '2028-02-29',
+  };
+
+  it('allows leap days and same-day tasks', () => {
+    const result = prepareOperationForm('save_project_milestones', values);
+    expect(result.ok).toBe(true);
+  });
+
+  it('shows an inline issue for impossible and reversed dates', () => {
+    for (const planned_end of ['2028-02-30', '2028-02-28']) {
+      const result = prepareOperationForm('save_project_milestones', {
+        ...values,
+        planned_end,
+      });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.issues[0]?.path).toBe('planned_end');
+    }
+  });
+});

@@ -1,6 +1,7 @@
 import type { OperationField } from '@business-os/core/operations-command';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { rowIssues } from '../data/operation-issues';
 import { useWorkspace } from '../data/WorkspaceProvider';
 import type {
   JsonValue,
@@ -15,8 +16,10 @@ function ReferenceField({
   field,
   value,
   change,
+  issue,
 }: {
   field: OperationField;
+  issue?: string;
   value: string;
   change(value: string): void;
 }) {
@@ -35,6 +38,7 @@ function ReferenceField({
   const [loaded, setOptions] = useState<{
     owner: ScopedWorkspaceStore;
     reference: string;
+    generation: number;
     search: string;
     offset: number;
     error: boolean;
@@ -44,6 +48,7 @@ function ReferenceField({
   const visible =
     !!store &&
     loaded?.owner === store &&
+    (store.mode === 'fixture' || loaded.generation === generation) &&
     loaded.reference === field.reference &&
     loaded.search === search &&
     loaded.offset === offset &&
@@ -56,10 +61,11 @@ function ReferenceField({
     void store
       .list(reference, { search, offset, limit: 26 })
       .then((rows) => {
-        if (active && isCurrentScope(store))
+        if (active && isCurrentScope(store, undefined, generation))
           setOptions({
             owner: store,
             reference,
+            generation,
             search,
             offset,
             error: false,
@@ -71,10 +77,11 @@ function ReferenceField({
           });
       })
       .catch(() => {
-        if (active && isCurrentScope(store))
+        if (active && isCurrentScope(store, undefined, generation))
           setOptions({
             owner: store,
             reference,
+            generation,
             search,
             offset,
             error: true,
@@ -102,7 +109,7 @@ function ReferenceField({
       offset: nextOffset,
     });
   const choose = (id: string) => {
-    if (store && isCurrentScope(store)) change(id);
+    if (store && isCurrentScope(store, undefined, generation)) change(id);
   };
   return (
     <View style={s.field}>
@@ -113,8 +120,9 @@ function ReferenceField({
       <Field
         label={`Search ${field.label.toLowerCase()} records`}
         value={search}
-        onChange={(next) => move(next, 0)}
+        onChange={(next) => move(next.slice(0, 500), 0)}
         placeholder="Search records on this device"
+        error={issue}
       />
       <View style={ui.row}>
         {!field.required && (
@@ -209,11 +217,15 @@ export function NativeFields({
               : [];
             return (
               <Card key={field.key} title={field.label}>
+                {issues[field.key] && (
+                  <Text style={s.error}>{issues[field.key]}</Text>
+                )}
                 {rows.map((row, index) => (
                   <View key={index} style={s.repeated}>
                     <NativeFields
                       fields={field.children!}
                       values={row}
+                      issues={rowIssues(issues, field.key, index)}
                       onChange={(patch) =>
                         change(
                           rows.map((existing, i) =>
@@ -268,6 +280,7 @@ export function NativeFields({
               <ReferenceField
                 key={field.key}
                 field={field}
+                issue={issues[field.key]}
                 value={typeof value === 'string' ? value : ''}
                 change={change}
               />

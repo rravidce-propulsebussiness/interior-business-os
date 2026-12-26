@@ -358,6 +358,24 @@ class SimulatorOwnership(Fixture):
             device.install(self.app)
         self.assertEqual(self.commands.calls, [])
 
+    def test_cold_boot_timeout_records_step_and_cleans_up(self):
+        self.verify()
+        run = self.commands.run
+
+        def timeout_on_bootstatus(args, **kwargs):
+            if args[:3] == ['xcrun', 'simctl', 'bootstatus']:
+                self.assertEqual(kwargs['timeout'], 360)
+                raise ios.PreviewError('command-timeout')
+            return run(args, **kwargs)
+
+        self.commands.run = timeout_on_bootstatus
+        with self.assertRaisesRegex(ios.PreviewError, 'command-timeout'):
+            self.runtime()
+        saved = json.loads((self.root / 'evidence/ios-runtime-failure.json').read_text())
+        self.assertEqual(saved['simulatorStep'], 'bootstatus')
+        self.assertTrue(saved['cleanup']['deletedOwnedSimulator'])
+        self.assertFalse(saved['passed'])
+
     def test_metro_listener_blocks_runtime_without_disabling_any_network(self):
         self.verify()
         self.commands.metro = True

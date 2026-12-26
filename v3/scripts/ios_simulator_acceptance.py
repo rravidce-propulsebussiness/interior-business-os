@@ -482,20 +482,27 @@ class OwnedSimulator:
     def create(self):
         if self.identifier is not None:
             raise PreviewError('simulator-already-created')
+        self.startup_step = 'create'
         result = self.commands.run(['xcrun', 'simctl', 'create', self.name,
                                     self.selection['deviceTypeIdentifier'], self.selection['runtimeIdentifier']])
         identifier = result.stdout.strip()
         if UUID.fullmatch(identifier) is None:
             raise PreviewError('invalid-created-simulator')
         self.identifier = identifier
+        self.startup_step = 'verify-shutdown'
         self.verify_owned('Shutdown')
-        self.commands.run(['xcrun', 'simctl', 'boot', identifier])
-        self.commands.run(['xcrun', 'simctl', 'bootstatus', identifier, '-b'], timeout=180)
+        self.startup_step = 'boot'
+        self.commands.run(['xcrun', 'simctl', 'boot', identifier], timeout=90)
+        self.startup_step = 'bootstatus'
+        self.commands.run(['xcrun', 'simctl', 'bootstatus', identifier, '-b'], timeout=360)
+        self.startup_step = 'verify-booted'
         self.verify_owned('Booted')
         # simctl listapps emits a property list (including OpenStep format on
         # supported Xcode versions). Let the selected Apple tool parse it; retain
         # neither that raw inventory nor any application container paths.
+        self.startup_step = 'listapps'
         raw_apps = self.commands.run(['xcrun', 'simctl', 'listapps', identifier], max_bytes=4 * MAX_COMMAND_BYTES).stdout
+        self.startup_step = 'parse-inventory'
         apps = strict_json(self.commands.run(
             ['plutil', '-convert', 'json', '-o', '-', '--', '-'],
             input_bytes=raw_apps.encode(), max_bytes=4 * MAX_COMMAND_BYTES,
@@ -647,6 +654,8 @@ def run_runtime(artifact, source, project, output, commands):
         summary['hostPreviewUnchanged'] = True
     except BaseException as error:
         failure = error
+        if device and summary['phase'] == 'fresh-simulator':
+            summary['simulatorStep'] = getattr(device, 'startup_step', 'initialization')
         summary['failure'] = str(error) if isinstance(error, PreviewError) else 'unexpected-harness-error'
     finally:
         summary['commandGroupSettled'] = getattr(commands, 'settled', True) is True

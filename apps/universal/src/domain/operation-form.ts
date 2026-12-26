@@ -1,3 +1,4 @@
+import { calendarDate } from '../data/calendar-date';
 import {
   operationDefinitions,
   operationSourceEntity,
@@ -109,6 +110,10 @@ function convertField(
     issues.push({ path, message: 'Enter a text value.' });
     return undefined;
   }
+  if (field.type === 'date' && !calendarDate(value)) {
+    issues.push({ path, message: 'Enter a valid date in YYYY-MM-DD format.' });
+    return undefined;
+  }
   if (field.type === 'integer' || field.key === 'version') {
     if (!/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(Number(value))) {
       issues.push({ path, message: 'Enter a whole number without decimals.' });
@@ -144,6 +149,18 @@ function convertValues(
     const path = prefix ? `${prefix}.${field.key}` : field.key;
     const value = convertField(field, values[field.key], path, issues);
     if (value !== undefined) input[field.key] = value;
+  }
+  for (const [from, to] of [
+    ['planned_start', 'planned_end'],
+    ['warranty_start', 'warranty_end'],
+  ] as const) {
+    const start = input[from];
+    const end = input[to];
+    if (typeof start === 'string' && typeof end === 'string' && end < start)
+      issues.push({
+        path: prefix ? `${prefix}.${to}` : to,
+        message: 'End date must be on or after the start date.',
+      });
   }
   return input;
 }

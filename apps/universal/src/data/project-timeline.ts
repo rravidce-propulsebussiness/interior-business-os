@@ -1,3 +1,4 @@
+import { calendarDate } from './calendar-date.ts';
 import type { WorkspaceData } from './workspace-types.ts';
 
 export function milestoneRows(value: unknown): WorkspaceData[] | null {
@@ -17,13 +18,6 @@ export function milestoneRows(value: unknown): WorkspaceData[] | null {
     ids.add(row.id);
   }
   return value;
-}
-
-function calendarDate(value: string) {
-  if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return false;
-  const time = Date.parse(value + 'T00:00:00Z');
-  if (!Number.isFinite(time)) return false;
-  return new Date(time).toISOString().startsWith(value);
 }
 
 export function milestoneIssues(row: WorkspaceData) {

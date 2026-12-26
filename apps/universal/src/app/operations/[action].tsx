@@ -2,6 +2,7 @@ import { DraftRecovery } from '../../ui/DraftRecovery';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Text } from 'react-native';
+import { collectIssues, type FormIssues } from '../../data/operation-issues';
 import { useDraft } from '../../data/use-draft';
 import {
   emptyOperationValues,
@@ -23,21 +24,23 @@ export default function OperationDraft() {
     definition ? (emptyOperationValues(action) as WorkspaceData) : {},
   );
   const { data, update, ready, status } = draft;
-  const [issues, setIssues] = useState<Readonly<Record<string, string>>>({});
-  const [reviewed, setReviewed] = useState(false);
-  function review() {
+  const [review, setReview] = useState<{
+    action: string;
+    data: WorkspaceData;
+    issues: FormIssues;
+    valid: boolean;
+  } | null>(null);
+  const current =
+    ready && review?.action === action && review.data === data ? review : null;
+  const issues = current?.issues ?? {};
+  function validate() {
     const result = prepareOperationForm(action, data as DraftValues);
-    setReviewed(result.ok);
-    setIssues(
-      result.ok
-        ? {}
-        : Object.fromEntries(
-            result.issues.map((issue) => [
-              issue.path.replace(/^input\./, ''),
-              issue.message,
-            ]),
-          ),
-    );
+    setReview({
+      action,
+      data,
+      valid: result.ok,
+      issues: result.ok ? {} : collectIssues(result.issues),
+    });
   }
   return (
     <Screen
@@ -60,14 +63,10 @@ export default function OperationDraft() {
             fields={definition.fields}
             readOnlyKeys={definition.identityFields}
             values={data}
-            onChange={(patch) => {
-              setReviewed(false);
-              setIssues({});
-              update(patch);
-            }}
+            onChange={update}
             issues={issues}
           />
-          <Button title="Validate draft" onPress={review} />
+          <Button title="Validate draft" onPress={validate} />
         </Card>
       )}
       {!!Object.keys(issues).length && (
@@ -77,7 +76,7 @@ export default function OperationDraft() {
             .join('\n')}
         </Notice>
       )}
-      {reviewed && (
+      {current?.valid && status === 'saved' && (
         <Notice>
           The draft passes the existing business schema. It has not been
           submitted to the server.
