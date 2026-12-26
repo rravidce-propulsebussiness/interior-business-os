@@ -1,0 +1,71 @@
+name: V3 shared source validation
+description: Validate source, storage, authentication, canonical rules and platform policy
+runs:
+  using: composite
+  steps:
+    - name: Check formatting and lint
+      id: source_style
+      shell: bash
+      run: pnpm format:check && pnpm lint
+    - name: Report exact formatting corrections
+      if: failure() && steps.source_style.outcome == 'failure'
+      shell: bash
+      run: |
+        mapfile -t files < <(pnpm exec prettier --list-different .)
+        if (( ${#files[@]} )); then
+          pnpm exec prettier --write -- "${files[@]}"
+          git diff --no-ext-diff -- "${files[@]}"
+          git restore --worktree -- "${files[@]}"
+        fi
+    - name: Verify canonical module discovery is current
+      shell: bash
+      run: node v3/scripts/extract-module-catalog.mjs --check
+    - name: Exercise durable queues, storage and platform policy
+      shell: bash
+      run: >-
+        node --experimental-strip-types --test
+        apps/universal/src/data/*.test.mjs
+        apps/universal/src/platform/*.test.mjs
+        v3/scripts/*.test.mjs
+    - name: Exercise native offline smoke harness guards
+      shell: bash
+      run: python3 -m unittest discover -s v3/scripts -p 'test_android*.py'
+    - name: Exercise isolated iOS simulator harness guards
+      shell: bash
+      run: python3 -m unittest discover -s v3/scripts -p 'test_ios*.py'
+    - name: Check universal and shared-engine strict types
+      shell: bash
+      run: |
+        pnpm --filter @business-os/universal typecheck
+        pnpm --filter @business-os/core typecheck
+        pnpm --filter @business-os/quotation-engine typecheck
+        pnpm --filter @business-os/cutlist-engine typecheck
+        pnpm --filter @business-os/database typecheck
+    - name: Test universal domain and native authentication boundaries
+      shell: bash
+      run: pnpm exec vitest run --config apps/universal/vitest.config.ts
+    - name: Test canonical calculations and server authorization regressions
+      shell: bash
+      run: >-
+        pnpm exec vitest run
+        packages/core/src
+        packages/quotation-engine/src
+        packages/auth/src/service.test.ts
+        packages/auth/src/origin.test.ts
+        packages/database/src/bearer-server.test.ts
+        packages/database/src/auth-errors.test.ts
+        apps/business-app/src/app/api/universal
+        apps/business-app/src/lib/android-push-registration.test.ts
+        apps/business-app/src/lib/whatsapp-calling-route.test.ts
+        apps/business-app/src/lib/whatsapp-incoming.test.ts
+        apps/business-app/src/app/auth/android/password/route.test.ts
+        apps/business-app/src/app/auth/android/google/route.test.ts
+        apps/business-app/src/lib/mobile-project-gate-delivery.test.ts
+        apps/business-app/src/lib/mobile-project-gate-form.test.ts
+        apps/business-app/src/lib/mobile-project-gate-data.test.ts
+        apps/business-app/src/lib/mobile-project-gate-protocol.test.ts
+        apps/business-app/src/app/dashboard/execution/interior-cutlist.test.ts
+        apps/business-app/src/app/dashboard/execution/cutlist-csv.test.ts
+    - name: Check public dependency hardening
+      shell: bash
+      run: pnpm security:dependency

@@ -1,7 +1,9 @@
 name: Foundation checks
 on:
   push:
+    branches-ignore: [business-os-v3]
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:

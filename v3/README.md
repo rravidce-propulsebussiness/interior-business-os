@@ -317,9 +317,20 @@ node --experimental-strip-types --test apps/universal/src/platform/*.browser.mjs
 node node_modules/@playwright/test/cli.js test -c v3/tests/playwright.config.ts
 ```
 
-The additive `.github/workflows/v3-universal.yml` runs the frozen workspace,
-strict types, domain/auth/foundation suites, all three exports and real browser
-tests. It then compiles a standalone Android release-variant preview, signed with the
+Ordinary migration pushes run `.github/workflows/v3-development.yml`.
+The fast lane uses the same shared source validation as full checkpoints,
+including formatting, lint, frozen dependencies, strict types, domain/auth
+tests, storage tests and canonical rules. A newer migration push can cancel
+an older fast run, but not a full checkpoint.
+
+The full `.github/workflows/v3-universal.yml` runs on relevant pull requests,
+manual dispatch when available, or an explicit change to
+`v3/release-checkpoint.json` on the migration branch. For a checkpoint, commit
+a small marker containing a unique checkpoint label and its purpose; keep
+the integrated source unchanged while collecting its results. A checkpoint
+push also invokes the complete Foundation checks workflow. All three exports
+and real browser tests remain mandatory. The full workflow compiles a
+standalone Android release-variant preview, signed with the
 generated development keystore, using JDK 21 and the SDK
 versions from locked React Native metadata, plus an unsigned iOS simulator app
 on macOS 26/Xcode 26.6. The jobs verify package identities and retain hashes/logs.

@@ -36,7 +36,21 @@ The application now lives at `apps/universal` in the root workspace. The single
 root `pnpm-lock.yaml` and pnpm 10.34.5 are required. There is no independent
 application lockfile or secondary candidate dependency resolution.
 
-The additive `.github/workflows/v3-universal.yml` first validates source
+Ordinary migration commits run V3 development checks, not the expensive
+native compilation and browser acceptance pipeline. Their success is not
+release evidence. Full validation is triggered by a dedicated change to
+`v3/release-checkpoint.json` on `business-os-v3`, a relevant pull request or
+manual dispatch when available. The checkpoint push also calls the complete
+Foundation checks workflow. Non-migration push and pull-request Foundation
+checks are unchanged.
+
+Before release, require successful, non-skipped full universal jobs and
+complete Foundation checks for the final integrated source. Preserve each
+checkpoint's exact commit, job conclusions and artifacts; a fast-run result
+or an older preview cannot substitute for them. Hosted, physical-device,
+signing and synchronization gates remain separate and mandatory.
+
+The full `.github/workflows/v3-universal.yml` first validates source
 inventories, shared rules, authorization, strict types, scoped data tests,
 Expo compatibility and all three JavaScript exports. Its browser command runs
 all `apps/universal/src/platform/*.browser.mjs` suites, including encrypted
