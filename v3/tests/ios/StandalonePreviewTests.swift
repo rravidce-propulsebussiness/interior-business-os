@@ -184,8 +184,11 @@ final class StandalonePreviewTests: XCTestCase {
             throw AcceptanceFailure.prerequisite
         }
         guard let expected = Bundle(for: StandalonePreviewTests.self).object(forInfoDictionaryKey: "BusinessOSExpectedSimulatorUDID") as? String,
-              UUID(uuidString: expected) != nil,
-              simulator.lowercased() == expected.lowercased() else {
+              UUID(uuidString: expected) != nil else {
+            XCTFail("The test bundle is missing a valid expected simulator identity")
+            throw AcceptanceFailure.prerequisite
+        }
+        guard simulator.lowercased() == expected.lowercased() else {
             XCTFail("The UI test runner is not on the simulator owned by this run")
             throw AcceptanceFailure.prerequisite
         }

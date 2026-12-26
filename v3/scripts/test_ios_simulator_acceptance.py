@@ -308,7 +308,7 @@ class SimulatorOwnership(Fixture):
         self.assertIn('platform=iOS Simulator,id=' + UDID, build)
         self.assertIn('-parallel-testing-enabled', build)
         self.assertIn('-only-testing:' + ios.TEST_METHOD, build)
-        self.assertIn('INFOPLIST_KEY_BusinessOSExpectedSimulatorUDID=' + UDID, build)
+        self.assertIn('BUSINESS_OS_EXPECTED_SIMULATOR_UDID=' + UDID, build)
         self.assertEqual(build[build.index('-derivedDataPath') + 1], str(self.root / 'evidence/derived-data'))
         destructive = [args for args in calls if args[:3] in (['xcrun', 'simctl', 'shutdown'], ['xcrun', 'simctl', 'delete'])]
         self.assertEqual(destructive, [['xcrun', 'simctl', 'shutdown', UDID], ['xcrun', 'simctl', 'delete', UDID]])
@@ -513,6 +513,20 @@ class WireAndInventory(unittest.TestCase):
         self.assertIn('dependencies = ();', project)
         self.assertNotIn('TEST_HOST', project)
         self.assertNotIn('PBXShellScriptBuildPhase', project)
+
+    def test_expected_simulator_is_bound_to_the_ui_test_bundle(self):
+        root = Path(__file__).resolve().parents[1] / 'tests/ios'
+        project = (root / 'BusinessOSPreviewRuntime.xcodeproj/project.pbxproj').read_text()
+        self.assertIn('INFOPLIST_FILE = RuntimeInfo.plist;', project)
+        self.assertIn('INFOPLIST_EXPAND_BUILD_SETTINGS = YES;', project)
+        template = plistlib.loads((root / 'RuntimeInfo.plist').read_bytes())
+        self.assertEqual(template, {
+            'BusinessOSExpectedSimulatorUDID': '$(BUSINESS_OS_EXPECTED_SIMULATOR_UDID)',
+        })
+        swift = (root / 'StandalonePreviewTests.swift').read_text()
+        self.assertIn('object(forInfoDictionaryKey: "BusinessOSExpectedSimulatorUDID")', swift)
+        self.assertIn('guard simulator.lowercased() == expected.lowercased() else', swift)
+        self.assertLess(swift.index('guard simulator.lowercased()'), swift.index('stage("launch")'))
 
     def test_vertical_scrolling_is_scoped_to_the_existing_content_container(self):
         root = Path(__file__).resolve().parents[2]

@@ -639,7 +639,7 @@ def run_runtime(artifact, source, project, output, commands):
             '-parallel-testing-enabled', 'NO', '-maximum-concurrent-test-simulator-destinations', '1',
             '-only-testing:' + TEST_METHOD, '-test-timeouts-enabled', 'YES',
             '-default-test-execution-time-allowance', '600', '-maximum-test-execution-time-allowance', '600',
-            'INFOPLIST_KEY_BusinessOSExpectedSimulatorUDID=' + device.identifier,
+            'BUSINESS_OS_EXPECTED_SIMULATOR_UDID=' + device.identifier,
             'CODE_SIGNING_ALLOWED=NO', 'CODE_SIGNING_REQUIRED=NO', 'CODE_SIGN_IDENTITY=', 'test',
         ], timeout=1200, max_bytes=MAX_BUILD_OUTPUT_BYTES, check=False)
         summary['xcodebuildExitCode'] = result.code

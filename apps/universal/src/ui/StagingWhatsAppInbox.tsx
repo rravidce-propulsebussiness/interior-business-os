@@ -9,7 +9,12 @@ import { admissionLifecycle } from '../auth/admission-lifecycle';
 import { authController } from '../auth/client';
 import { CallingReadTransport } from '../auth/calling-read-transport';
 import { WhatsAppReadTransport } from '../auth/whatsapp-read-transport';
-import { Button, Card, Notice, ui } from './components';
+import {
+  conversationMatches,
+  messageDirection,
+  messageText,
+} from '../data/whatsapp-presentation';
+import { Button, Card, Field, Notice, ui } from './components';
 
 type Request =
   | { kind: 'lines' }
@@ -24,10 +29,53 @@ type Feedback = Readonly<{
   message: string;
 }>;
 
-function displayBody(value: string) {
-  return value.replace(
-    /\[\[WA_MEDIA:[A-Za-z0-9._-]{1,200}:([a-z_]{1,32})\]\]/g,
-    '[$1 attachment]',
+function Conversations({
+  rows,
+  open,
+}: {
+  rows: readonly WhatsAppInboxRow[];
+  open(contact: WhatsAppInboxRow): void;
+}) {
+  const [query, setQuery] = useState('');
+  const [unread, setUnread] = useState(false);
+  const matches = rows.filter((row) => conversationMatches(row, query, unread));
+  return (
+    <>
+      <Field
+        label="Search this conversation page"
+        placeholder="Name, phone or latest message"
+        value={query}
+        onChange={(value) => setQuery(value.slice(0, 200))}
+      />
+      <View style={ui.row}>
+        <Button
+          title={unread ? 'Show all conversations' : 'Unread only'}
+          secondary={!unread}
+          onPress={() => setUnread(!unread)}
+        />
+        {!!query && (
+          <Button title="Clear search" secondary onPress={() => setQuery('')} />
+        )}
+      </View>
+      {!matches.length && (
+        <Text style={ui.body}>No matching conversations on this page.</Text>
+      )}
+      {matches.map((contact) => (
+        <Card key={contact.id}>
+          <Button
+            title={contact.name || contact.wa_id}
+            secondary
+            onPress={() => open(contact)}
+          />
+          <Text style={ui.muted}>
+            {contact.unread ? 'Unread · ' : ''}
+            {new Date(contact.last_message_at).toLocaleString()}
+          </Text>
+          {contact.opted_out && <Notice>Contact opted out</Notice>}
+          <Text style={ui.body}>{messageText(contact.last_message)}</Text>
+        </Card>
+      ))}
+    </>
   );
 }
 
@@ -210,29 +258,21 @@ export function StagingWhatsAppInbox({
       {available && result?.action === 'inbox' && (
         <View style={{ gap: 10 }}>
           <Text style={ui.muted}>Conversation page {result.page}</Text>
-          {result.rows.length === 0 && (
+          {result.rows.length === 0 ? (
             <Text style={ui.body}>No conversations on this page.</Text>
+          ) : (
+            <Conversations
+              key={result.requestId}
+              rows={result.rows}
+              open={(contact) =>
+                void read({
+                  kind: 'thread',
+                  line: result.connectionId,
+                  contact,
+                })
+              }
+            />
           )}
-          {result.rows.map((contact) => (
-            <Card key={contact.id}>
-              <Button
-                title={contact.name || contact.wa_id}
-                secondary
-                onPress={() =>
-                  void read({
-                    kind: 'thread',
-                    line: result.connectionId,
-                    contact,
-                  })
-                }
-              />
-              <Text style={ui.muted}>
-                {contact.unread ? 'Unread · ' : ''}
-                {new Date(contact.last_message_at).toLocaleString()}
-              </Text>
-              <Text style={ui.body}>{displayBody(contact.last_message)}</Text>
-            </Card>
-          ))}
           {result.page > 1 && (
             <Button
               title="Previous conversations"
@@ -277,16 +317,17 @@ export function StagingWhatsAppInbox({
           <Text style={ui.body}>
             {result.contact.name || result.contact.wa_id}
           </Text>
+          {result.contact.opted_out && <Notice>Contact opted out</Notice>}
           <Text style={ui.muted}>
             Recent messages only. This is not the complete conversation history.
           </Text>
           {result.rows.map((message) => (
             <Card key={message.id}>
               <Text style={ui.muted}>
-                {message.direction === 'inbound' ? 'Received' : 'Sent'} ·{' '}
-                {message.type} · {message.status}
+                {messageDirection(message.direction)} · {message.type} ·{' '}
+                {message.status}
               </Text>
-              <Text style={ui.body}>{displayBody(message.body)}</Text>
+              <Text style={ui.body}>{messageText(message.body)}</Text>
               <Text style={ui.muted}>
                 {new Date(message.occurred_at).toLocaleString()}
               </Text>

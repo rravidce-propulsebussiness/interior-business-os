@@ -33,6 +33,8 @@
                 CODE_SIGN_IDENTITY = "";
                 ENABLE_TESTING_SEARCH_PATHS = YES;
                 GENERATE_INFOPLIST_FILE = YES;
+                INFOPLIST_FILE = RuntimeInfo.plist;
+                INFOPLIST_EXPAND_BUILD_SETTINGS = YES;
                 INFOPLIST_KEY_CFBundleDisplayName = BusinessOSPreviewRuntime;
                 IPHONEOS_DEPLOYMENT_TARGET = 16.4;
                 LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks",);
