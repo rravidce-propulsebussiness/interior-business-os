@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  constructionSummary,
-  interiorSummary,
-} from './quotation-summary.ts';
+import { constructionSummary, interiorSummary } from './quotation-summary.ts';
 
 const currency = (amount) => '₹' + amount;
 

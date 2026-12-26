@@ -549,6 +549,7 @@ def run_acceptance(device, source, apk_digest, output, runtime):
     for case in CASE_NAMES:
         files = NativeFiles(device, source, case)
         phase = 'prepare'
+        preview_running = None
         error = None
         try:
             stopped(device)
@@ -557,9 +558,13 @@ def run_acceptance(device, source, apk_digest, output, runtime):
             under_root(device, original_uid, files.mutate)
             phase = 'negative-open'
             device.observe_default_network('after-offline', connected=False)
+            phase = 'negative-launch'
             device.launch_activity()
+            phase = 'negative-storage-message'
             device.wait(STORAGE_ERROR)
+            phase = 'negative-offline-indicator'
             device.wait('Offline')
+            phase = 'negative-canary-check'
             if any(app_contains(device, value) for value in CANARIES):
                 raise EncryptionAcceptanceError('canary-visible')
             stopped(device)
@@ -567,6 +572,13 @@ def run_acceptance(device, source, apk_digest, output, runtime):
             under_root(device, original_uid, files.verify_failure_preserved)
         except Exception as caught:
             error = caught if isinstance(caught, EncryptionAcceptanceError) else EncryptionAcceptanceError('ui')
+            if phase.startswith('negative-') and error.reason == 'ui':
+                # Only a boolean is retained. Never record process IDs or app logs.
+                try:
+                    device.require_emulator()
+                    preview_running = bool(device.adb('shell', 'pidof', PACKAGE, check=False).strip())
+                except Exception:
+                    preview_running = None
         finally:
             if files.mutation_attempted:
                 try:
@@ -578,6 +590,7 @@ def run_acceptance(device, source, apk_digest, output, runtime):
                 (Path(output) / 'native-encryption-failure.json').write_text(json.dumps({
                     'version': 1, 'sourceCommit': source, 'case': case, 'phase': phase,
                     'passed': False, 'reason': error.reason,
+                    'previewProcessObserved': preview_running,
                     'restorationAttempted': files.mutation_attempted,
                     'restorationVerified': files.restored,
                     'preservationChanges': files.preservation_changes,

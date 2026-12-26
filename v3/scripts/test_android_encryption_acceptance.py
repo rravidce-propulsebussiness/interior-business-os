@@ -605,6 +605,8 @@ class OrchestrationChecks(unittest.TestCase):
                 self.assertFalse((Path(temp) / 'native-encryption-acceptance.json').exists())
                 failure = json.loads((Path(temp) / 'native-encryption-failure.json').read_text())
                 self.assertFalse(failure['passed'])
+                self.assertEqual(failure['phase'], 'negative-storage-message' if error_ui else 'mutate')
+                self.assertIs(failure['previewProcessObserved'], False if error_ui else None)
                 self.assertTrue(failure['restorationVerified'])
                 self.assertEqual(instances[0].restore_calls, 1)
                 self.assertEqual(device.uid, '2000')
