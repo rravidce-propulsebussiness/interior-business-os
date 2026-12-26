@@ -11,6 +11,7 @@ export type UpdateRuntime = Readonly<{
   channel: string | null;
   signingCertificateConfigured: boolean;
   signingKeyId: string | null;
+  signingCertificateSha256?: string | null;
   antiBrickingEnabled: boolean;
   automaticNativeChecksDisabled: boolean;
 }>;
@@ -82,6 +83,21 @@ export function updateActivityProblem(activity: UpdateActivity): string | null {
   return null;
 }
 
+// A checked manifest belongs to a release configuration, not just a runtime.
+function releaseIdentity(runtime: UpdateRuntime): string {
+  return JSON.stringify([
+    runtime.enabled,
+    runtime.url,
+    runtime.runtimeVersion,
+    runtime.channel,
+    runtime.signingCertificateConfigured,
+    runtime.signingKeyId,
+    runtime.signingCertificateSha256 ?? null,
+    runtime.antiBrickingEnabled,
+    runtime.automaticNativeChecksDisabled,
+  ]);
+}
+
 export function createUpdateCoordinator(
   adapter: UpdateAdapter,
   options: UpdateCoordinatorOptions,
@@ -97,7 +113,8 @@ export function createUpdateCoordinator(
       'Updates have not been checked',
   };
   let lastCheck: number | null = null;
-  let staged: AvailableUpdate | null = null;
+  let lastCheckIdentity: string | null = null;
+  let staged: { update: AvailableUpdate; identity: string } | null = null;
   let stopped = false;
   let reloadRequested = false;
   let checking: Promise<UpdateStatus> | null = null;
@@ -111,13 +128,27 @@ export function createUpdateCoordinator(
     }
     return status;
   }
-  function gate(): UpdateStatus | null {
+  function gate(expectedIdentity?: string): UpdateStatus | null {
     if (stopped)
       return report({
         state: 'stopped',
         reason: 'Update coordinator is closed',
       });
-    const configuration = updateConfigurationProblem(adapter.runtime());
+    const runtime = adapter.runtime();
+    const identity = releaseIdentity(runtime);
+    if (
+      (expectedIdentity !== undefined && expectedIdentity !== identity) ||
+      (staged !== null && staged.identity !== identity)
+    ) {
+      staged = null;
+      lastCheck = null;
+      lastCheckIdentity = null;
+      return report({
+        state: 'failed',
+        reason: 'Update configuration changed; a new verified check is required',
+      });
+    }
+    const configuration = updateConfigurationProblem(runtime);
     if (configuration)
       return report({ state: 'unconfigured', reason: configuration });
     const busy = updateActivityProblem(options.getActivity());
@@ -138,7 +169,12 @@ export function createUpdateCoordinator(
     const blocked = gate();
     if (blocked) return blocked;
     if (staged)
-      return report({ state: 'ready', updateId: staged.id ?? undefined });
+      return report({
+        state: 'ready',
+        updateId: staged.update.id ?? undefined,
+      });
+    const identity = releaseIdentity(adapter.runtime());
+    if (lastCheckIdentity !== identity) lastCheck = null;
     const time = now();
     if (!Number.isSafeInteger(time) || time < 0)
       return report({ state: 'failed', reason: 'Invalid update clock' });
@@ -150,15 +186,16 @@ export function createUpdateCoordinator(
     )
       return status;
     lastCheck = time;
+    lastCheckIdentity = identity;
     try {
       report({ state: 'checking' });
-      const beforeCheck = gate();
+      const beforeCheck = gate(identity);
       if (beforeCheck) {
         lastCheck = null;
         return beforeCheck;
       }
       const available = await adapter.check();
-      const afterCheck = gate();
+      const afterCheck = gate(identity);
       if (afterCheck) {
         // A call or edit interrupted the check before a download was possible.
         // Allow the next safe poll to revalidate the manifest immediately.
@@ -174,14 +211,17 @@ export function createUpdateCoordinator(
             'Available update lacks a valid identity or compatible native runtime',
         });
       report({ state: 'downloading' });
-      const beforeFetch = gate();
+      const beforeFetch = gate(identity);
       if (beforeFetch) {
         lastCheck = null;
         return beforeFetch;
       }
       // Expo verifies the signed manifest/assets in the configured native updates module.
       const downloaded = await adapter.fetch();
+      // A downloaded candidate is usable only under the checked configuration.
       if (stopped) return report({ state: 'stopped' });
+      if (releaseIdentity(adapter.runtime()) !== identity)
+        return gate(identity) ?? report({ state: 'failed' });
       if (
         (!downloaded.available && !downloaded.rollback) ||
         !compatible(downloaded) ||
@@ -194,8 +234,8 @@ export function createUpdateCoordinator(
             'Downloaded update does not match the checked identity and runtime',
         });
       }
-      staged = downloaded;
-      const afterDownload = gate();
+      staged = { update: { ...downloaded }, identity };
+      const afterDownload = gate(identity);
       return (
         afterDownload ??
         report({ state: 'ready', updateId: downloaded.id ?? undefined })
@@ -214,28 +254,32 @@ export function createUpdateCoordinator(
     if (reloadRequested) return status;
     const blocked = gate();
     if (blocked) return blocked;
-    if (!staged) return status;
-    if (!compatible(staged))
+    const candidate = staged;
+    if (!candidate) return status;
+    if (!compatible(candidate.update))
       return report({
         state: 'failed',
         reason: 'Staged update runtime no longer matches this binary',
       });
     try {
       await options.flushLocalWrites();
-      const afterFlush = gate();
+      const afterFlush = gate(candidate.identity);
       if (afterFlush) return afterFlush;
-      if (!compatible(staged))
+      if (staged !== candidate || !compatible(candidate.update))
         return report({
           state: 'failed',
-          reason: 'Runtime changed before activation',
+          reason: 'Staged update changed before activation',
         });
-      report({ state: 'activating', updateId: staged.id ?? undefined });
-      const beforeReload = gate();
+      report({
+        state: 'activating',
+        updateId: candidate.update.id ?? undefined,
+      });
+      const beforeReload = gate(candidate.identity);
       if (beforeReload) return beforeReload;
-      if (!compatible(staged))
+      if (staged !== candidate || !compatible(candidate.update))
         return report({
           state: 'failed',
-          reason: 'Runtime changed before reload',
+          reason: 'Staged update changed before reload',
         });
       reloadRequested = true;
       await adapter.reload();

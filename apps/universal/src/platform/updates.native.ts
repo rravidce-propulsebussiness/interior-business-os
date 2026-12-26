@@ -27,6 +27,10 @@ export function getExpoUpdateRuntime(): UpdateRuntime {
     runtimeVersion: Updates.runtimeVersion,
     channel: Updates.channel,
     signingCertificateConfigured: signingConfigured,
+    signingCertificateSha256:
+      signingConfigured && typeof signing?.certificateSha256 === 'string'
+        ? signing.certificateSha256
+        : null,
     signingKeyId:
       typeof signing?.keyId === 'string' &&
       /^[A-Za-z0-9_.-]{1,80}$/.test(signing.keyId)
