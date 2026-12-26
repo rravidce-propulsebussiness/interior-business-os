@@ -3,21 +3,21 @@ import type {
   AndroidRegistrationAction,
   AndroidRegistrationResult,
 } from './android-notification-registration';
-import { validIdentity, type SessionEpoch, type SessionScope } from './session-epoch';
+import {
+  validIdentity,
+  type SessionEpoch,
+  type SessionScope,
+} from './session-epoch';
 import type { PushPermissionResult } from '../platform/device-types';
 
 export type AndroidRegistrationPort = Readonly<{
   available(): boolean;
   requestId(): string;
-  token(
-    prompt: boolean,
-    current: () => boolean,
-  ): Promise<PushPermissionResult>;
+  token(prompt: boolean, current: () => boolean): Promise<PushPermissionResult>;
 }>;
 
 export type RegistrationObservation =
-  | AndroidRegistrationResult
-  | Readonly<{ kind: 'denied' | 'unavailable' }>;
+  AndroidRegistrationResult | Readonly<{ kind: 'denied' | 'unavailable' }>;
 
 /** One explicit action at a time, for one authentication epoch. Permission is
  * local device evidence, not server authority. Never keep or replay a token. */

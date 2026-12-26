@@ -17,7 +17,8 @@ function observationText(value: RegistrationObservation) {
     return value.subscribed
       ? 'The server confirmed registration of this device token.'
       : 'The server confirmed this device token is not registered here.';
-  if (value.kind === 'denied') return 'Notification permission was not granted.';
+  if (value.kind === 'denied')
+    return 'Notification permission was not granted.';
   if (value.kind === 'unavailable')
     return 'Android push setup is unavailable on this device.';
   return 'The result is not confirmed. Check registration status before retrying.';
