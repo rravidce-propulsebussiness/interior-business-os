@@ -164,7 +164,9 @@ it.each(['STOP', 'START'])(
     expect(ingestCalls).toHaveLength(2);
     expect(ingestCalls[1]).toEqual(ingestCalls[0]);
     expect(
-      mocks.rpc.mock.calls.some(([name]) => name === 'whatsapp_automation_match'),
+      mocks.rpc.mock.calls.some(
+        ([name]) => name === 'whatsapp_automation_match',
+      ),
     ).toBe(false);
     expect(mocks.graph).not.toHaveBeenCalled();
   },
