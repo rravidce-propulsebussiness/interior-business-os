@@ -147,7 +147,9 @@ export async function openWorkspaceStore(
             await db.execAsync(`PRAGMA key = '${key}'`);
             openingGuard();
             stage = 'key-validation';
-            await db.getFirstAsync(
+            // Force a schema read before migrations. No result or prepared
+            // statement needs to cross the native boundary on a bad key.
+            await db.execAsync(
               'SELECT count(*) AS table_count FROM sqlite_master',
             );
             openingGuard();
