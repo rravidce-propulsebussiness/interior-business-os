@@ -82,3 +82,31 @@ export function quotationFloors(data: WorkspaceData): WorkspaceData[] {
     return floor;
   });
 }
+
+export function matchesFloorPreview(
+  latest: { id: string; revision: number; data: WorkspaceData } | null,
+  preview: {
+    quotationId: string;
+    revision: number;
+    title: string;
+    slab: string;
+    rows: WorkspaceData[];
+  },
+) {
+  if (
+    !latest ||
+    latest.id !== preview.quotationId ||
+    latest.revision !== preview.revision ||
+    String(latest.data.title || 'Local quotation') !== preview.title
+  )
+    return false;
+  try {
+    return (
+      boqSlab(latest.data.slabThicknessIn) === preview.slab &&
+      JSON.stringify(quotationFloors(latest.data)) ===
+        JSON.stringify(preview.rows)
+    );
+  } catch {
+    return false;
+  }
+}

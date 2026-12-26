@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   appendFloor,
   boqSlab,
+  matchesFloorPreview,
   maxFloors,
   quotationFloors,
   removeFloor,
@@ -87,4 +88,26 @@ test('BOQ thickness keeps fractional inches and rejects silent clamping', () => 
     assert.equal(boqSlab(value), value);
   for (const value of ['', null, '10.01', '12', '3.123', '5x5'])
     assert.throws(() => boqSlab(value));
+});
+
+test('BOQ replacement requires the same saved quotation preview', () => {
+  const data = { rows: appendFloor([]), mode: 'construction', title: 'Site' };
+  const quote = { id: 'working-quotation', revision: 1, data };
+  const preview = {
+    quotationId: quote.id,
+    revision: 1,
+    title: data.title,
+    rows: quotationFloors(data),
+    slab: '5',
+  };
+  assert.ok(matchesFloorPreview(quote, preview));
+  for (const latest of [
+    null,
+    { ...quote, id: 'another' },
+    { ...quote, revision: 2 },
+    { ...quote, data: { ...data, rows: [] } },
+    { ...quote, data: { ...data, mode: 'interior' } },
+    { ...quote, data: { ...data, slabThicknessIn: '5.5' } },
+  ])
+    assert.equal(matchesFloorPreview(latest, preview), false);
 });

@@ -2,13 +2,14 @@ import { sourceQuotationId } from '../data/estimate-drafts';
 import {
   appendFloor,
   boqSlab,
+  matchesFloorPreview,
   maxFloors,
   quotationFloors,
   removeFloor,
 } from '../data/floor-rows';
 import { DraftRecovery } from '../ui/DraftRecovery';
 import * as Crypto from 'expo-crypto';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import type { QuotationBoqResult } from '@business-os/core/construction-boq';
 import { useWorkspace } from '../data/WorkspaceProvider';
@@ -42,16 +43,28 @@ function QuotationImport({
   apply,
 }: {
   quotationId: string;
-  apply(rows: WorkspaceData[], title: string, slab: string): void;
+  apply(
+    rows: WorkspaceData[],
+    title: string,
+    slab: string,
+    revision: number,
+  ): void;
 }) {
   const { store, isCurrentScope } = useWorkspace();
   const [preview, setPreview] = useState<{
     owner: ScopedWorkspaceStore;
+    quotationId: string;
     rows: WorkspaceData[];
     slab: string;
     revision: number;
     title: string;
   } | null>(null);
+  const request = useRef(0);
+  useLayoutEffect(() => {
+    return () => {
+      request.current++;
+    };
+  }, [store, quotationId]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   if (
@@ -83,6 +96,7 @@ function QuotationImport({
       constructionQuote({ rows, slabThicknessIn: slab });
       setPreview({
         owner,
+        quotationId,
         rows,
         slab,
         revision: quote.revision,
@@ -94,7 +108,36 @@ function QuotationImport({
       setBusy(false);
     }
   }
-  if (preview?.owner === owner)
+  async function confirm() {
+    if (!preview || busy || preview.owner !== owner || !isCurrentScope(owner))
+      return;
+    const token = ++request.current;
+    setBusy(true);
+    try {
+      const latest = await owner.getDraft('quotations', quotationId);
+      if (
+        request.current !== token ||
+        !isCurrentScope(owner) ||
+        !owner.can('draft:read', 'quotations') ||
+        !owner.can('draft:write', 'boq')
+      )
+        return;
+      if (!matchesFloorPreview(latest, preview)) {
+        setMessage('The saved quotation changed. Preview its floors again.');
+        return;
+      }
+      apply(preview.rows, preview.title, preview.slab, preview.revision);
+    } catch {
+      if (request.current === token)
+        setMessage('Could not verify the quotation. Preview its floors again.');
+    } finally {
+      if (request.current === token) {
+        setPreview(null);
+        setBusy(false);
+      }
+    }
+  }
+  if (preview?.owner === owner && preview.quotationId === quotationId)
     return (
       <Card title={`${preview.title} · revision ${preview.revision}`}>
         <Text style={ui.body}>Slab thickness · {preview.slab} in</Text>
@@ -112,18 +155,15 @@ function QuotationImport({
         <View style={ui.row}>
           <Button
             title="Replace BOQ floors"
-            onPress={() => {
-              if (
-                !isCurrentScope(owner) ||
-                !owner.can('draft:read', 'quotations') ||
-                !owner.can('draft:write', 'boq')
-              )
-                return;
-              apply(preview.rows, preview.title, preview.slab);
-              setPreview(null);
-            }}
+            busy={busy}
+            onPress={() => void confirm()}
           />
-          <Button title="Cancel" secondary onPress={() => setPreview(null)} />
+          <Button
+            title="Cancel"
+            secondary
+            disabled={busy}
+            onPress={() => setPreview(null)}
+          />
         </View>
       </Card>
     );
@@ -157,6 +197,7 @@ export function BoqEditor({ id }: { id: string }) {
     next: WorkspaceData[],
     title?: string,
     slab?: string,
+    revision?: number,
   ) {
     setError('');
     update({
@@ -164,6 +205,7 @@ export function BoqEditor({ id }: { id: string }) {
       result: null,
       ...(title ? { title } : {}),
       ...(slab ? { slabThicknessIn: slab } : {}),
+      ...(revision ? { quotationRevision: revision } : {}),
     });
   }
   function generate() {
@@ -208,6 +250,11 @@ export function BoqEditor({ id }: { id: string }) {
       )}
       {typeof data.title === 'string' && (
         <Text style={ui.body}>{data.title}</Text>
+      )}
+      {typeof data.quotationRevision === 'number' && (
+        <Text style={ui.muted}>
+          Last imported from quotation revision {data.quotationRevision}
+        </Text>
       )}
       <Card title="Floor dimensions">
         <Field

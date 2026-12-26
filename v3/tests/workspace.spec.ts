@@ -895,3 +895,30 @@ test('independent site drafts survive offline reopening', async ({
   await expect(field).toHaveValue('Main warehouse');
   await context.setOffline(false);
 });
+
+test('BOQ rejects an outdated preview after another tab edits the quote', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/quotations');
+  const length = page.getByRole('textbox', { name: 'Floor 1 length (ft)' });
+  const savedQuote = page.getByText('Draft saved on this device');
+  await length.fill('24');
+  await expect(savedQuote).toBeVisible();
+  const boq = await context.newPage();
+  await boq.goto('/boq');
+  const click = (name: string) => boq.getByRole('button', { name }).click();
+  await click('Preview saved quotation floors');
+  await expect(
+    boq.getByRole('button', { name: 'Replace BOQ floors' }),
+  ).toBeVisible();
+  await length.fill('36');
+  await expect(savedQuote).toBeVisible();
+  await click('Replace BOQ floors');
+  await expect(boq.getByText(/The saved quotation changed/)).toBeVisible();
+  const copied = boq.getByRole('textbox', { name: 'Length (ft) · 1' });
+  await expect(copied).toHaveValue('40');
+  await click('Preview saved quotation floors');
+  await click('Replace BOQ floors');
+  await expect(copied).toHaveValue('36');
+});
