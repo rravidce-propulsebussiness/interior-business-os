@@ -1,3 +1,4 @@
+import { appendFloor, maxFloors, removeFloor } from '../data/floor-rows';
 import { DraftRecovery } from '../ui/DraftRecovery';
 import { router, type Href } from 'expo-router';
 import { useMemo } from 'react';
@@ -176,12 +177,24 @@ export default function Quotations() {
                     </>
                   )}
                 </View>
+                {construction && (
+                  <Button
+                    title={`Copy floor ${index + 1}`}
+                    secondary
+                    disabled={!ready || rows.length >= maxFloors}
+                    onPress={() => update({ rows: appendFloor(rows, index) })}
+                  />
+                )}
                 {rows.length > 1 && (
                   <Button
                     title={`Remove ${construction ? 'floor' : 'item'} ${index + 1}`}
                     secondary
                     onPress={() =>
-                      update({ [key]: rows.filter((_, i) => i !== index) })
+                      update({
+                        [key]: construction
+                          ? removeFloor(rows, index)
+                          : rows.filter((_, i) => i !== index),
+                      })
                     }
                   />
                 )}
@@ -191,26 +204,20 @@ export default function Quotations() {
             <Button
               title={construction ? 'Add floor' : 'Add item'}
               secondary
-              disabled={rows.length >= (construction ? 18 : 200)}
+              disabled={rows.length >= (construction ? maxFloors : 200)}
               onPress={() =>
                 update({
-                  [key]: [
-                    ...rows,
-                    construction
-                      ? {
-                          name: `Floor ${rows.length + 1}`,
-                          lengthFeet: '40',
-                          widthFeet: '30',
-                          heightFeet: '10',
-                          ratePerSqft: '1800',
-                        }
-                      : {
+                  [key]: construction
+                    ? appendFloor(rows)
+                    : [
+                        ...rows,
+                        {
                           name: 'New work item',
                           quantity: '1',
                           unit: 'sqft',
                           rate: '0',
                         },
-                  ],
+                      ],
                 })
               }
             />

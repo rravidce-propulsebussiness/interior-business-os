@@ -1,3 +1,4 @@
+import { appendFloor, maxFloors, removeFloor } from '../data/floor-rows';
 import { DraftRecovery } from '../ui/DraftRecovery';
 import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
@@ -43,6 +44,10 @@ export default function Boq() {
     !Array.isArray(data.result)
       ? (data.result as unknown as QuotationBoqResult)
       : null;
+  function changeFloors(next: WorkspaceData[]) {
+    setError('');
+    update({ rows: next, result: null });
+  }
   function generate() {
     setError('');
     try {
@@ -96,38 +101,37 @@ export default function Boq() {
                 numeric={field.key !== 'name'}
                 value={String(row[field.key] ?? '')}
                 onChange={(value) =>
-                  update({
-                    rows: rows.map((current, i) =>
+                  changeFloors(
+                    rows.map((current, i) =>
                       i === index
                         ? { ...current, [field.key]: value }
                         : current,
                     ),
-                    result: null,
-                  })
+                  )
                 }
               />
             ))}
+            <Button
+              title={`Copy floor ${index + 1}`}
+              secondary
+              disabled={!ready || rows.length >= maxFloors}
+              onPress={() => changeFloors(appendFloor(rows, index))}
+            />
+            {rows.length > 1 && (
+              <Button
+                title={`Remove floor ${index + 1}`}
+                secondary
+                disabled={!ready}
+                onPress={() => changeFloors(removeFloor(rows, index))}
+              />
+            )}
           </View>
         ))}
         <Button
           title="Add floor"
           secondary
-          disabled={!ready || rows.length >= 18}
-          onPress={() =>
-            update({
-              rows: [
-                ...rows,
-                {
-                  name: `Floor ${rows.length + 1}`,
-                  lengthFeet: '40',
-                  widthFeet: '30',
-                  heightFeet: '10',
-                  ratePerSqft: '1800',
-                },
-              ],
-              result: null,
-            })
-          }
+          disabled={!ready || rows.length >= maxFloors}
+          onPress={() => changeFloors(appendFloor(rows))}
         />
       </Card>
       {error && <Notice error>{error}</Notice>}
