@@ -145,7 +145,8 @@ export function createUpdateCoordinator(
       lastCheckIdentity = null;
       return report({
         state: 'failed',
-        reason: 'Update configuration changed; a new verified check is required',
+        reason:
+          'Update configuration changed; a new verified check is required',
       });
     }
     const configuration = updateConfigurationProblem(runtime);
