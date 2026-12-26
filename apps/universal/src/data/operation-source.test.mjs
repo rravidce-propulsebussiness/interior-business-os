@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { operationSource, verifyOperationSource } from './operation-source.ts';
+import {
+  missingReferences,
+  operationSource,
+  verifyOperationSource,
+} from './operation-source.ts';
 
 const entity = 'project_tasks';
 const id = 'task-a';
@@ -35,4 +39,38 @@ test('missing, mismatched and local-only sources fail closed', async () => {
     await assert.rejects(
       operationSource({ get: async () => value }, entity, id),
     );
+});
+
+test('repeated missing references report each row with one lookup', async () => {
+  const fields = [
+    { key: 'items', children: [{ key: 'task', reference: entity }] },
+  ];
+  let reads = 0;
+  const store = {
+    async get(module, key) {
+      reads++;
+      if (key === id) return row;
+      throw Error('unavailable');
+    },
+  };
+  const data = {
+    items: [{ task: id }, { task: 'gone' }, { task: 'gone' }, { task: '' }],
+  };
+  const issues = await missingReferences(store, fields, data, () => true);
+  assert.deepEqual(Object.keys(issues), ['items.1.task', 'items.2.task']);
+  assert.equal(reads, 2);
+});
+
+test('reference checks stop when the workspace changes', async () => {
+  let reads = 0;
+  const store = {
+    async get() {
+      reads++;
+      return row;
+    },
+  };
+  const fields = ['a', 'b'].map((key) => ({ key, reference: entity }));
+  const data = { a: id, b: 'next' };
+  await missingReferences(store, fields, data, () => !reads);
+  assert.equal(reads, 1);
 });

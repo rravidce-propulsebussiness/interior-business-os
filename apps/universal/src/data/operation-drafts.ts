@@ -21,6 +21,9 @@ export function operationChoices(
       data.name,
       data.title,
       data.description,
+      data.note,
+      data.reason,
+      data.movement_date,
       data.inspection_date,
       data.notes,
     ].find((value) => typeof value === 'string' && value.trim());

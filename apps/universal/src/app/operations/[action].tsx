@@ -1,4 +1,5 @@
 import {
+  missingReferences,
   operationSource,
   verifyOperationSource,
 } from '../../data/operation-source';
@@ -98,7 +99,15 @@ export default function OperationDraft() {
       }
     }
     const result = prepareOperationForm(action, data as DraftValues);
-    show(result.ok, result.ok ? {} : collectIssues(result.issues));
+    if (!result.ok) return show(false, collectIssues(result.issues));
+    if (!definition || !live()) return;
+    const missing = await missingReferences(
+      store,
+      definition.fields,
+      data,
+      live,
+    );
+    show(!Object.keys(missing).length, missing);
   }
   return (
     <Screen

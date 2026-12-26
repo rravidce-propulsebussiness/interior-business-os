@@ -37,3 +37,56 @@ export async function verifyOperationSource(
   const source = await operationSource(store, entity, data.id);
   return source.version === data.version;
 }
+
+type ReferenceField = {
+  key: string;
+  reference?: string;
+  children?: readonly ReferenceField[];
+};
+
+// Run after schema validation so malformed rows never trigger lookups.
+export async function missingReferences(
+  store: Source,
+  fields: readonly ReferenceField[],
+  data: Readonly<Record<string, unknown>>,
+  current: () => boolean,
+) {
+  const issues: Record<string, string> = {};
+  const known = new Map<string, boolean>();
+  async function visit(
+    items: readonly ReferenceField[],
+    values: Readonly<Record<string, unknown>>,
+    prefix: string,
+  ): Promise<void> {
+    for (const { key, reference, children } of items) {
+      if (!current()) return;
+      const path = prefix + key;
+      const value = values[key];
+      if (children && Array.isArray(value)) {
+        for (const [index, row] of value.entries()) {
+          if (!current()) return;
+          await visit(children, row, path + '.' + index + '.');
+        }
+      }
+      if (!reference || typeof value !== 'string' || !value) continue;
+      const token = reference + ':' + value;
+      if (!known.has(token)) {
+        try {
+          const row = await store.get(reference, value);
+          known.set(
+            token,
+            row?.module === reference &&
+              row.id === value &&
+              row.confirmation === 'server',
+          );
+        } catch {
+          known.set(token, false);
+        }
+      }
+      if (!known.get(token))
+        issues[path] = 'Select an available record in this workspace.';
+    }
+  }
+  await visit(fields, data, '');
+  return issues;
+}

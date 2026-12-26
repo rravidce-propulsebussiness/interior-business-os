@@ -31,3 +31,14 @@ test('choice labels never serialize nested rows or unrelated fields', () => {
     'Draft · 00000001',
   );
 });
+
+test('site notes and movements have recognizable draft labels', () => {
+  for (const [action, data] of [
+    ['site_note', { note: 'Inspect plaster' }],
+    ['stock_transfer', { reason: 'Deliver tiles' }],
+  ]) {
+    const id = operationDraftId(action, suffix);
+    const [choice] = operationChoices(action, [{ id, data }]);
+    assert.equal(choice.title, Object.values(data)[0] + ' · 00000001');
+  }
+});
