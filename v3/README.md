@@ -6,6 +6,18 @@ canonical backend and shared calculation engines are being integrated on
 `business-os-v3`. Production replacement and repository cleanup remain gated on
 the acceptance work below.
 
+## Single frontend development entry point
+
+`pnpm dev` launches the universal native development client only. Use
+`pnpm dev:web` for the same frontend in a browser and `pnpm build:v3:web`
+for its web export. When testing the existing API locally, start it separately
+with `pnpm dev:backend` and configure the reviewed development origin.
+The default workspace development command no longer starts the legacy Next.js
+frontends. Existing API hosts, reference screens, release-verification tools
+and deployment checks remain until their dependencies and feature parity have
+been migrated and verified. This change does not remove legacy source, bypass
+staging authorization or change the production release identity.
+
 ## What is implemented
 
 The shared lead UI is connected to the staging-only v2 snapshot/delta and
