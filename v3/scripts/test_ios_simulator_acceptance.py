@@ -443,7 +443,10 @@ class SimulatorOwnership(Fixture):
         self.assertTrue(saved['cleanup']['deletedOwnedSimulator'])
         for flag in ('passed', 'offlineVerified', 'physicalDeviceVerified', 'productionReleaseAccepted'):
             self.assertFalse(saved[flag])
-        self.assertNotIn('private', json.dumps(saved))
+        self.assertFalse(saved['privateApplicationDataExported'])
+        serialized = json.dumps(saved)
+        for forbidden in ('/private/path', 'private native error'):
+            self.assertNotIn(forbidden, serialized)
         self.assertFalse((self.root / 'evidence/ios-runtime.json').exists())
 
     def test_test_failure_retains_only_allowlisted_stage_and_deletes_owned_device(self):
