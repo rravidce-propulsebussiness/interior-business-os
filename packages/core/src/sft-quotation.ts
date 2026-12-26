@@ -6,6 +6,10 @@ const positive = z
   .regex(/^(0|[1-9][0-9]{0,3})(\.[0-9]{1,2})?$/)
   .refine((value) => Number(value) > 0, 'Enter a positive dimension');
 const rate = z.string().regex(/^(0|[1-9][0-9]{0,5})(\.[0-9]{1,2})?$/);
+const slabThickness = z
+  .string()
+  .regex(/^(?:[3-9]|1[0-2])(?:\.[0-9]{1,2})?$/)
+  .refine((value) => Number(value) <= 12, 'Maximum slab thickness is 12 in');
 const workKind = z.enum(['floor', 'additional']);
 const workUnit = z.enum([
   'sqft',
@@ -88,10 +92,7 @@ export const sftEstimateInputSchema = z
       .refine((x) => new Set(x).size === x.length),
     packageId: z.uuid().nullable().optional(),
     sections: z.array(sftSectionSchema).max(32).optional(),
-    slabThicknessIn: z
-      .string()
-      .regex(/^(?:[3-9]|1[0-2])(?:\\.[0-9]{1,2})?$/)
-      .optional(),
+    slabThicknessIn: slabThickness.optional(),
   })
   .strict();
 
@@ -136,10 +137,7 @@ const detailSchema = z
     materials: z.array(sftMaterialSchema).max(20),
     package: sftPackageSchema.optional(),
     sections: z.array(sftSectionSchema).max(32).optional(),
-    slabThicknessIn: z
-      .string()
-      .regex(/^(?:[3-9]|1[0-2])(?:\\.[0-9]{1,2})?$/)
-      .optional(),
+    slabThicknessIn: slabThickness.optional(),
   })
   .strict();
 

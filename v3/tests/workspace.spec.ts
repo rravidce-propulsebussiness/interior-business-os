@@ -666,7 +666,8 @@ test('offline quotation floors replace BOQ inputs only after confirmation', asyn
   await context.setOffline(true);
   await field('Floor 1 length (ft)').fill('18');
   await field('Floor 1 width (ft)').fill('55');
-  await field('Floor 1 height (ft)').fill('11');
+  await expect(field('Floor 1 height (ft)')).toHaveValue('11');
+  await field('Slab thickness (in)').fill('5.25');
   await button('Copy floor 1').click();
   await expect(field('Floor 2 width (ft)')).toHaveValue('55');
   await expect(page.getByText('Built-up area · 1980.00 sqft')).toBeVisible();
@@ -676,6 +677,7 @@ test('offline quotation floors replace BOQ inputs only after confirmation', asyn
   await button('Preview saved quotation floors').click();
   await button('Cancel').click();
   await expect(field('Length (ft) · 1')).toHaveValue('40');
+  await expect(field('Slab thickness (in)')).toHaveValue('5');
   await expect(field('Length (ft) · 2')).toHaveCount(0);
   await button('Preview saved quotation floors').click();
   await button('Replace BOQ floors').click();
@@ -683,7 +685,12 @@ test('offline quotation floors replace BOQ inputs only after confirmation', asyn
   await expect(page.getByText('Local draft', { exact: true })).toBeVisible();
   await page.reload();
   await expect(field('Floor-to-floor height (ft) · 2')).toHaveValue('11');
+  await expect(field('Slab thickness (in)')).toHaveValue('5.25');
   await expect(field('Width (ft) · 1')).toHaveValue('55');
+  await button('Generate quantities').click();
+  await expect(page.getByText(/Generated from 2 floor/)).toBeVisible();
+  await field('Slab thickness (in)').fill('6');
+  await expect(page.getByText(/Generated from 2 floor/)).toHaveCount(0);
   await button('Generate quantities').click();
   await expect(page.getByText(/Generated from 2 floor/)).toBeVisible();
   await button('Remove floor 2').click();

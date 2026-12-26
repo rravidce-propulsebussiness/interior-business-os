@@ -1,3 +1,4 @@
+import { boqSlab } from '../data/floor-rows';
 import { calculateSftEstimate } from '@business-os/core/sft-quotation';
 import { generateQuotationBoq } from '@business-os/core/construction-boq';
 import {
@@ -23,6 +24,7 @@ import type { WorkspaceData } from '../data/workspace-types';
 export function constructionQuote(data: WorkspaceData) {
   return calculateSftEstimate({
     rows: data.rows,
+    slabThicknessIn: data.slabThicknessIn ?? '5',
     materialIds: [],
     packageId: null,
   });
@@ -60,7 +62,10 @@ export function interiorQuote(data: WorkspaceData) {
 }
 export function constructionBoq(data: WorkspaceData) {
   return generateQuotationBoq({
-    details: constructionQuote(data),
+    details: constructionQuote({
+      ...data,
+      slabThicknessIn: boqSlab(data.slabThicknessIn),
+    }),
     stageColumns: true,
     splitBeamSlab: true,
   });

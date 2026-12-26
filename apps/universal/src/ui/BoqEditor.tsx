@@ -1,6 +1,7 @@
 import { sourceQuotationId } from '../data/estimate-drafts';
 import {
   appendFloor,
+  boqSlab,
   maxFloors,
   quotationFloors,
   removeFloor,
@@ -34,27 +35,20 @@ import {
 } from '../ui/components';
 
 const defaults: WorkspaceData = {
-  rows: [
-    {
-      name: 'Ground floor',
-      lengthFeet: '40',
-      widthFeet: '30',
-      heightFeet: '10',
-      ratePerSqft: '1800',
-    },
-  ],
+  rows: [{ ...appendFloor([])[0], name: 'Ground floor' }],
 };
 function QuotationImport({
   quotationId,
   apply,
 }: {
   quotationId: string;
-  apply(rows: WorkspaceData[], title: string): void;
+  apply(rows: WorkspaceData[], title: string, slab: string): void;
 }) {
   const { store, isCurrentScope } = useWorkspace();
   const [preview, setPreview] = useState<{
     owner: ScopedWorkspaceStore;
     rows: WorkspaceData[];
+    slab: string;
     revision: number;
     title: string;
   } | null>(null);
@@ -79,10 +73,18 @@ function QuotationImport({
         return;
       }
       const rows = quotationFloors(quote.data);
-      constructionQuote({ rows });
+      let slab: string;
+      try {
+        slab = boqSlab(quote.data.slabThicknessIn);
+      } catch {
+        setMessage('BOQ import supports slab thicknesses from 3 to 10 inches.');
+        return;
+      }
+      constructionQuote({ rows, slabThicknessIn: slab });
       setPreview({
         owner,
         rows,
+        slab,
         revision: quote.revision,
         title: String(quote.data.title || 'Local quotation'),
       });
@@ -95,6 +97,7 @@ function QuotationImport({
   if (preview?.owner === owner)
     return (
       <Card title={`${preview.title} · revision ${preview.revision}`}>
+        <Text style={ui.body}>Slab thickness · {preview.slab} in</Text>
         {preview.rows.map((row, index) => (
           <Text key={index} style={ui.body}>
             {String(row.name)} · {String(row.lengthFeet)} ×{' '}
@@ -103,7 +106,7 @@ function QuotationImport({
           </Text>
         ))}
         <Notice>
-          This replaces the current BOQ floors and clears generated quantities.
+          This replaces the BOQ floors and slab thickness and clears quantities.
           Later changes to the quotation will not change this copy.
         </Notice>
         <View style={ui.row}>
@@ -116,7 +119,7 @@ function QuotationImport({
                 !owner.can('draft:write', 'boq')
               )
                 return;
-              apply(preview.rows, preview.title);
+              apply(preview.rows, preview.title, preview.slab);
               setPreview(null);
             }}
           />
@@ -150,12 +153,17 @@ export function BoqEditor({ id }: { id: string }) {
     !Array.isArray(data.result)
       ? (data.result as unknown as QuotationBoqResult)
       : null;
-  function changeFloors(next: WorkspaceData[], title?: string) {
+  function changeFloors(
+    next: WorkspaceData[],
+    title?: string,
+    slab?: string,
+  ) {
     setError('');
     update({
       rows: next,
       result: null,
       ...(title ? { title } : {}),
+      ...(slab ? { slabThicknessIn: slab } : {}),
     });
   }
   function generate() {
@@ -202,6 +210,15 @@ export function BoqEditor({ id }: { id: string }) {
         <Text style={ui.body}>{data.title}</Text>
       )}
       <Card title="Floor dimensions">
+        <Field
+          label="Slab thickness (in)"
+          numeric
+          value={String(data.slabThicknessIn ?? '5')}
+          onChange={(slabThicknessIn) => {
+            setError('');
+            update({ slabThicknessIn, result: null });
+          }}
+        />
         {rows.map((row, index) => (
           <View key={index} style={ui.row}>
             {[
@@ -271,7 +288,7 @@ export function BoqEditor({ id }: { id: string }) {
               disabled={!ready || status !== 'saved'}
               document={{
                 title: String(data.title || 'Construction BOQ draft'),
-                subtitle: `${result.floors.length} floor(s) · Preliminary quantities`,
+                subtitle: `${result.floors.length} floor(s) · Slab ${String(data.slabThicknessIn ?? '5')} in · Preliminary quantities`,
                 sections: result.lines.map((line) => ({
                   heading: line.name,
                   columns: ['Output', 'Quantity', 'Unit'],

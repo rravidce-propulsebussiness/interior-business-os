@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   appendFloor,
+  boqSlab,
   maxFloors,
   quotationFloors,
   removeFloor,
@@ -73,4 +74,17 @@ test('quotation import rejects interior and incomplete or oversized drafts', () 
     assert.throws(() =>
       quotationFloors({ mode: 'construction', rows: invalid }),
     );
+});
+
+test('new floors default to 11 feet and copied heights stay unchanged', () => {
+  assert.equal(appendFloor([])[0].heightFeet, '11');
+  assert.equal(appendFloor([{ heightFeet: '10' }], 0)[1].heightFeet, '10');
+});
+
+test('BOQ thickness keeps fractional inches and rejects silent clamping', () => {
+  assert.equal(boqSlab(undefined), '5');
+  for (const value of ['3', '5.25', '10.00'])
+    assert.equal(boqSlab(value), value);
+  for (const value of ['', null, '10.01', '12', '3.123', '5x5'])
+    assert.throws(() => boqSlab(value));
 });

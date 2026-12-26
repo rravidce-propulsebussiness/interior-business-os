@@ -1,5 +1,18 @@
 import type { WorkspaceData } from './workspace-types.ts';
 
+// Match the shared BOQ engine's slab range. Reject unsupported estimates
+// before its structural settings normalizer can silently clamp the input.
+export function boqSlab(value: unknown) {
+  if (value === undefined) return '5';
+  if (
+    typeof value !== 'string' ||
+    !/^(?:[3-9]|10)(?:\.[0-9]{1,2})?$/.test(value) ||
+    Number(value) > 10
+  )
+    throw Error('Use 3 to 10 inches with up to 2 decimals for the slab.');
+  return value;
+}
+
 export const maxFloors = 18;
 
 export function appendFloor(
@@ -24,7 +37,7 @@ export function appendFloor(
       name: `Floor ${number}`,
       lengthFeet: source ? (source.lengthFeet ?? '') : '40',
       widthFeet: source ? (source.widthFeet ?? '') : '30',
-      heightFeet: source ? (source.heightFeet ?? '') : '10',
+      heightFeet: source ? (source.heightFeet ?? '') : '11',
       ratePerSqft: source ? (source.ratePerSqft ?? '') : '1800',
     },
   ];

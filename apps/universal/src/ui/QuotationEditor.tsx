@@ -34,15 +34,7 @@ const template: WorkspaceData = {
   customer: '',
   mode: 'construction',
   discount: '0',
-  rows: [
-    {
-      name: 'Ground floor',
-      lengthFeet: '40',
-      widthFeet: '30',
-      heightFeet: '10',
-      ratePerSqft: '1800',
-    },
-  ],
+  rows: [{ ...appendFloor([])[0], name: 'Ground floor' }],
   lines: [
     { name: 'Interior work', quantity: '10', unit: 'sqft', rate: '1250' },
   ],
@@ -156,6 +148,14 @@ export function QuotationEditor({ id }: { id: string }) {
               construction ? 'Floors and dimensions' : 'Interior work items'
             }
           >
+            {construction && (
+              <Field
+                label="Slab thickness (in)"
+                numeric
+                value={String(data.slabThicknessIn ?? '5')}
+                onChange={(slabThicknessIn) => update({ slabThicknessIn })}
+              />
+            )}
             {rows.map((row, index) => (
               <View key={index} style={{ gap: 12 }}>
                 <View style={ui.row}>
@@ -360,6 +360,14 @@ export function QuotationEditor({ id }: { id: string }) {
                     columns: ['Description', 'Value'],
                     rows: [
                       ...result.totals,
+                      ...(construction
+                        ? [
+                            [
+                              'Slab thickness',
+                              String(data.slabThicknessIn ?? '5') + ' in',
+                            ],
+                          ]
+                        : []),
                       ['Total before tax', inr(result.value || 0)],
                     ],
                   },
