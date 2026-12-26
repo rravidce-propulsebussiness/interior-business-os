@@ -99,7 +99,7 @@
       },
       {
         "number": 235,
-        "disposition": "Reusable rename core and retained-component adaptation passed all37 file cases. Current live quotation is company-synced/read-only; reachable materials guidance and three rendering cases are prepared separately. Unique quotation-specific editing remains unresolved; PR and source branch stay preserved."
+        "disposition": "Reusable rename core and retained-component adaptation passed all37 file cases. Current live quotation is company-synced/read-only; reachable materials guidance and allthree rendering cases passed atfd0b and01a8. Unique quotation-specific editing remains unresolved; PR and source branch stay preserved."
       },
       {
         "number": 81,
@@ -158,8 +158,8 @@
       }
     ],
     "latestReferences": {
-      "observedAtUtc": "2026-12-26T22:46:18Z",
-      "sourceHead": "93ef40fd075f457a2146006b34507b3ef35f5a54",
+      "observedAtUtc": "2026-12-26T23:34:59Z",
+      "sourceHead": "01a8d9c333c7d25a347bc4c8458cdf8b42c4b92f",
       "branchPageLengths": [100, 100, 100, 100, 100, 100, 100, 65, 0],
       "branches": 765,
       "unchangedNonV3Heads": 764,
@@ -168,8 +168,12 @@
       "tags": 4,
       "releases": 4,
       "releaseAssets": 5,
+      "openPullRequests": 41,
+      "openPullRequestPageLengths": [41, 0],
+      "trackedBlobCount": 3990,
+      "trackedBlobBytes": 43091263,
       "repositorySizeKiB": 299241,
-      "scope": "All live branch refs, supported Git matching tag refs and release metadata refreshed. Original per-branch ancestry/patch analysis remains separately dated; no new deletion eligibility."
+      "scope": "All branch/open-PR/tag/release pages refreshed and exact01a8tree measured. All non-V3heads match original rows. No deletion eligibility or protected archive certified."
     },
     "latestMigrationSource": {
       "observedAtUtc": "2026-12-26T23:17:35Z",

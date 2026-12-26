@@ -321,8 +321,85 @@
   },
   "checks": [
     {
+      "id": "published-01a8-source",
+      "status": "passed_tests_failed_formatting",
+      "sourceCommit": "01a8d9c333c7d25a347bc4c8458cdf8b42c4b92f",
+      "checkoutCommit": "00dd2fa4e932eeb38d89fe7e89423e2d722c7b8c",
+      "pushRunId": 52025158074,
+      "pushJobId": 160858361828,
+      "prRunId": 52025166030,
+      "prJobId": 160858384000,
+      "counts": {
+        "node": 579,
+        "nodePassed": 579,
+        "nodeFailed": 0,
+        "nodeSkipped": 0,
+        "simulatorHelper": 18,
+        "sqliteProjection": 10,
+        "migration": 6,
+        "androidHarness": 108,
+        "iosHarness": 63,
+        "universal": 652,
+        "universalFiles": 35,
+        "canonical": 1754,
+        "canonicalFiles": 69,
+        "reachableQuotationRendering": 3,
+        "webhook": 13,
+        "dependency": 3
+      },
+      "formatting": "failed_two_exact_test_file_hunks",
+      "lint": "passed",
+      "strictTypes": "passed",
+      "catalogEquality": "passed",
+      "scope": "All functional source checks passed on both exact migration-head and PR-merge checkouts. The ten SQLite cases and eighteen simulator helper cases actually executed.",
+      "limitation": "The overall source gate failed formatting; browser/export/native jobs were skipped. Foundation verify stopped at the same required format/lint gate; its separate ERP check passed."
+    },
+    {
+      "id": "published-93ef-foundation-complete",
+      "status": "passed_with_skips",
+      "sourceCommit": "93ef40fd075f457a2146006b34507b3ef35f5a54",
+      "checkoutCommit": "2c60a8aa1e26133515bbadbc60dd4822193c5b88",
+      "runId": 52019798347,
+      "jobId": 160841248463,
+      "erpJobId": 160841248173,
+      "completedAt": "2026-12-26T23:30:09Z",
+      "counts": {
+        "vitest": 9262,
+        "vitestFiles": 613,
+        "focusedQuotation": 263,
+        "focusedQuotationFiles": 19,
+        "quotationStage": 37,
+        "focusedMediaAdmin": 59,
+        "focusedMediaAdminFiles": 10,
+        "sharedAdminRender": 2,
+        "erp": 47,
+        "erpFiles": 10,
+        "catalog": 1,
+        "migrations": 397,
+        "retainedMigrationHashes": 89,
+        "mediaSqlChecks": 21,
+        "dedicatedConcurrencyGroups": 5,
+        "workspaceTypecheckProjects": 14,
+        "applicationBuilds": 4,
+        "browserPassed": 42,
+        "browserSkipped": 93,
+        "liveAuthInstancesSkipped": 39,
+        "liveAuthScenarios": 13,
+        "passwordRecoveryFixtures": 8
+      },
+      "sourceNodeGroups": [35, 6, 30, 6, 3],
+      "security": {
+        "browserJavaScriptFiles": 132,
+        "providerAndSharedSourceFiles": 255,
+        "selectedPatternTextFiles": 9460,
+        "productionDependencyAudit": "no known vulnerabilities found"
+      },
+      "scope": "Full Foundation passed on 93ef, including all 18 new stage-rename core cases. Source gates, database fixtures, types, four builds and configured security checks completed; browser and live-auth skips are explicit.",
+      "limitation": "Counts overlap. This predates fd0b live guidance and 01a8 projection changes. No hosted staging, production migration, disaster recovery, physical device or production release acceptance."
+    },
+    {
       "id": "projection-upsert-empty-delta-read-reduction",
-      "status": "reviewed_pending_ci",
+      "status": "sqlite_regressions_passed",
       "reviewCommit": "07b2c3193fe1f6c48f52d40aa105a767541080d6",
       "preparedAgainst": "fd0b8771a02d9845f639d898f9951d312cba0c5b",
       "newSqliteCases": 10,
@@ -338,7 +415,12 @@
         "transport admission retirement",
         "SQLite rollback and observer silence"
       ],
-      "limitation": "Prepared real-SQLite instrumentation tests are not executed yet. This removes one redundant read; it does not establish normalized domain storage, O(delta) persistence, elapsed-time improvement, device speed or persistent offline authorization."
+      "limitation": "All 10 actual SQLite instrumentation cases passed. One 1,024-row backend image read was observed for the tested upsert delta; the redundant core read is removed. Backend complete-image scanning remains. No normalized domain schema, O(delta) persistence, elapsed-time improvement, device-speed or persistent offline authorization claim.",
+      "verifiedSourceCommit": "01a8d9c333c7d25a347bc4c8458cdf8b42c4b92f",
+      "verifiedCheckoutCommit": "00dd2fa4e932eeb38d89fe7e89423e2d722c7b8c",
+      "actualSqliteCasesPassed": 10,
+      "actualUpsertFixtureRows": 1024,
+      "actualUpsertFullImageReads": 1
     },
     {
       "id": "published-fd0b-source",
@@ -510,7 +592,7 @@
     },
     {
       "id": "ios-simulator-signing-correction",
-      "status": "portable_ios_passed_node_snapshot_correction_pending",
+      "status": "portable_checks_passed_native_pending",
       "configurationReviewCommit": "fd399aae86bd9a096f472a98175c91394e31f9b2",
       "verifierReviewCommit": "2b8fbfd3be4526290cb00e6b6069d69d112f1eae",
       "preparedAgainst": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
@@ -521,11 +603,11 @@
       "productionConfigurationChanged": false,
       "scope": "Configure only the generated application Release simulator target for ad-hoc signing during Xcode build. Preserve the source entitlement plist and add an isolated CI copy with the exact app identifier and sole keychain group. Verify standard code signatures and actual embedded XML entitlement identity per architecture before packaging; reverify before simulator setup.",
       "unchangedGuards": "Application secure storage, SQLCipher, runtime navigation, ownership, timeouts, retries, exact result requirements and production-false flags are unchanged.",
-      "limitation": "The63portable iOS cases passed, including all11new verifier/integration cases. Two Node expectation snapshots failed only on null prototypes and are corrected with independent pre-action parser snapshots retaining strict equality. The corrected18helper cases and actual macOS build/runtime await execution. DER values are not decoded; no production signing or physical-device claim.",
+      "limitation": "All 18 corrected helper cases and 63 portable iOS cases passed. Actual macOS build/runtime remains skipped behind the unrelated formatting failure. DER values are not decoded; no production signing or physical-device claim.",
       "actualIosHarnessPassed": 63,
-      "actualNodeHelperCasesPassed": 15,
-      "actualNodeHelperCasesFailed": 2,
-      "verifiedSourceCommit": "fd0b8771a02d9845f639d898f9951d312cba0c5b",
+      "actualNodeHelperCasesPassed": 18,
+      "actualNodeHelperCasesFailed": 0,
+      "verifiedSourceCommit": "01a8d9c333c7d25a347bc4c8458cdf8b42c4b92f",
       "correctionReviewCommit": "2da47138731fc3e18a45a786790c4c5523698b2e",
       "additionalSharedReferenceCase": 1
     },
@@ -3839,12 +3921,12 @@
     "Process-independent native attachment export cleanup after owner A process death and owner B startup"
   ],
   "publishedCiCheckpoint": {
-    "commit": "fd0b8771a02d9845f639d898f9951d312cba0c5b",
-    "tree": "fa1b3c0db1e1f32eb63e011a8e39a9cfa081ebc9",
+    "commit": "01a8d9c333c7d25a347bc4c8458cdf8b42c4b92f",
+    "tree": "154d4476ef9d00e4547236b30ec3db47dd6cbac9",
     "migrationPullRequest": 760,
     "productionDeployment": false,
     "validationPendingAtPublication": false,
-    "scope": "Most recently executed source has two test-only parser-prototype expectation failures; other source gates and three reachable quotation rendering cases passed. Native/export jobs were skipped. The previous2d6 source/browser/Android runtime checkpoints passed independently.",
+    "scope": "Most recently executed 01a8 source passed all 579 Node and other functional gates; only two formatter hunks in the query test failed. Full/native/browser downstream acceptance remains separate.",
     "executionWorkspace": {
       "status": "offline",
       "errorCode": "environment_offline",
@@ -4056,22 +4138,12 @@
     "scope": "Branch inventory, later exact tree and later complete PR list are separately dated; repository/history size is the GitHub provider metric, not tracked-file or artifact bytes."
   },
   "currentSourceBatch": {
-    "baseCommit": "fd0b8771a02d9845f639d898f9951d312cba0c5b",
-    "iosHelperCorrectionReview": "2da47138731fc3e18a45a786790c4c5523698b2e",
-    "projectionReadReductionReview": "07b2c3193fe1f6c48f52d40aa105a767541080d6",
-    "sourcePaths": 4,
-    "scope": "Preserve the Xcode parser's null prototypes in two pre-action strict test snapshots, reject uncommented shared configuration references, and avoid one redundant target read for upsert-only/empty deltas.",
-    "expectedSourceCountsNotYetExecuted": {
-      "node": 579,
-      "iosHarness": 63,
-      "androidHarness": 108,
-      "canonical": 1754
-    },
-    "newCases": {
-      "sharedConfigurationReference": 1,
-      "sqliteProjection": 10
-    },
-    "status": "reviewed_pending_ci",
+    "baseCommit": "01a8d9c333c7d25a347bc4c8458cdf8b42c4b92f",
+    "sourceChange": "Only two exact CI Prettier hunks in workspace-query.test.mjs; assertions and SQL string bytes are unchanged.",
+    "documentationChanges": "Record actual01a8 functional results,2d6 Android emulator timings,93ef full Foundation and the complete23:34 reference refresh.",
+    "status": "formatter_correction_pending_ci",
+    "productionLogicChanged": false,
+    "assertionsChanged": false,
     "localExecutionAvailable": false,
     "productionReleaseAccepted": false
   },
@@ -4098,5 +4170,25 @@
     "retainedReleaseAssets": 5,
     "repositorySizeKiB": 299241,
     "scope": "All branch pages and Git tag refs/releases were refreshed read-only. The provider tag-list convenience endpoint was unavailable; supported Git matching-refs returned all four tag refs. No cleanup eligibility is newly certified."
+  },
+  "repositoryRefreshAt01a8": {
+    "observedAtUtc": "2026-12-26T23:34:59Z",
+    "sourceCommit": "01a8d9c333c7d25a347bc4c8458cdf8b42c4b92f",
+    "sourceTree": "154d4476ef9d00e4547236b30ec3db47dd6cbac9",
+    "branchPageLengths": [100, 100, 100, 100, 100, 100, 100, 65, 0],
+    "branches": 765,
+    "unchangedNonV3Heads": 764,
+    "main": "2162fc05c75f2950621a34c6f14dd3403b1cb20d",
+    "branchesDeleted": 0,
+    "branchesReportingProtection": 0,
+    "openPullRequests": 41,
+    "openPullRequestPageLengths": [41, 0],
+    "retainedTagRefs": 4,
+    "retainedReleases": 4,
+    "retainedReleaseAssets": 5,
+    "trackedBlobCount": 3990,
+    "trackedBlobBytes": 43091263,
+    "repositorySizeKiB": 299241,
+    "scope": "Complete live branch, open-PR, tag and release metadata refresh plus exact recursive source-tree measurement. OnlyV3 changed from the original branch inventory. No new deletion eligibility or protected archive is certified."
   }
 }

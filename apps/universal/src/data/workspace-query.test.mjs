@@ -354,8 +354,10 @@ async function verifiedProjection(t, count = 16) {
 }
 
 test('verified upsert-only delta reads one SQLite backend image and preserves untouched rows', async (t) => {
-  const { store, reads, records, delta, storedRows } =
-    await verifiedProjection(t, 1024);
+  const { store, reads, records, delta, storedRows } = await verifiedProjection(
+    t,
+    1024,
+  );
   const before = storedRows();
   const changed = {
     ...records[0],
@@ -556,7 +558,7 @@ test('verified upsert-only delta rolls back earlier writes and checkpoint on SQL
   let notifications = 0;
   store.subscribe(() => notifications++);
   raw.exec(
-    "CREATE TRIGGER reject_projection BEFORE INSERT ON v3_workspace_rows " +
+    'CREATE TRIGGER reject_projection BEFORE INSERT ON v3_workspace_rows ' +
       "WHEN NEW.id = '00000000-0000-0000-0000-000000005001' " +
       "BEGIN SELECT RAISE(ABORT, 'synthetic projection failure'); END;",
   );

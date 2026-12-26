@@ -27,7 +27,7 @@ workflows and all three JavaScript exports. The queued-open attachment-vault
 regression passed against actual IndexedDB. These scoped fixture results do not
 establish hosted provider integration or all-module parity.
 
-The most recent source checkpoint, fd0b8771, executed 568 Node cases:
+Source checkpoint fd0b8771, executed 568 Node cases:
 566 passed and two failed because structuredClone removed the Xcode parser's
 null prototypes from expected test snapshots. Formatting, lint, strict types,
 catalog equality, 108 Android and 63 iOS portable cases, 652 universal cases,
@@ -38,7 +38,16 @@ skipped because the overall source gate failed.
 This follow-up takes independent parser snapshots before the tested actions
 while retaining full strict equality. It also rejects uncommented shared Xcode
 configuration references and adds ten actual-SQLite projection regression cases.
-The expected total is 579 Node cases; rerun results remain pending.
+All 579 Node cases subsequently passed at 01a8; its formatting gate still required
+the separate correction below.
+
+The following 01a8 checkpoint passed all 579 Node cases, including all 18
+simulator helper cases and all 10 SQLite projection cases, with zero failures
+or skips. Its remaining source checks also passed. Only two Prettier hunks in
+the new query test failed; this batch applies those exact formatting changes
+without changing assertions or SQL string bytes. Browser/export/native jobs
+were skipped by that required gate. Actual corrected iOS packaging and runtime
+remain pending.
 
 The 19a source checkpoint's two formatter-only failures and skipped later jobs
 remain recorded. Shared commit 93ef40fd applied exactly those two layout
@@ -55,7 +64,11 @@ client, provider-source and selected-text secret scans passed.
 That retained browser suite passed 42 cases and skipped 93, including all
 39 instances of 13 live-authenticated workflows. Eight password-recovery
 fixtures are not database disaster-recovery acceptance. Suite counts overlap.
-The earlier aa76 full Foundation checkpoint passed the same scope. These full
+The earlier aa76 full Foundation checkpoint passed the same scope. The later
+93ef full Foundation run passed 9,262 cases in 613 files, including the 18 new
+stage-rename cases, all four builds and the same 397-migration/89-historical-hash
+scope. Its selected-pattern scan covered 9,460 text files; browser results remained
+42 passed/93 skipped and all 39 live-authenticated instances skipped. These full
 results do not certify the later source batches; their gates remain separate.
 
 ## Native runtime and simulator signing
@@ -95,7 +108,7 @@ without inferring its values.
 
 These changes have independent source reviews. All 63 portable iOS cases passed
 at fd0b, including seven new signing-verifier cases and four integration cases.
-The corrected 18 Node helper cases require a rerun. Actual macOS compilation,
+All 18 corrected Node helper cases subsequently passed at 01a8. Actual macOS compilation,
 built-entitlement verification and secure-storage runtime acceptance remain
 pending.
 No selector, swipe count, deadline, encryption rule or runtime requirement is
@@ -166,7 +179,8 @@ when a verified delta contains no deletions. The backend still validates the
 full image and cursor inside its transaction. Snapshots, deletions, grants,
 expiry, revocation, transport admission and rollback checks remain unchanged.
 Ten added cases use actual SQLite instrumentation, including a 1,024-row fixture;
-their execution is pending. This is a read-count improvement, not proof of
+all ten passed at 01a8. The upsert case observed one full backend read containing
+1,024 rows. This is a read-count improvement, not proof of
 incremental backend complexity or device performance.
 
 ## Repository consolidation
@@ -189,6 +203,10 @@ Eight superseded PRs are closed with explanations and reference PR760:
 deliberately retired under the approved architecture, not represented as merged
 or functionally equivalent. All source branches remain.
 
+The complete 23:34 UTC refresh again contains 765 unique branch references,
+41 open PRs, four tag refs, four releases and five release assets. All 764 non-V3
+heads match the original inventory; every reference is retained.
+
 Complete branch pagination contains 765 unique references. All 764 non-V3 heads
 matched the original inventory at the 22:46 UTC refresh. The sole changed branch
 is V3, whose shared formatter correction was reviewed and preserved. Complete
@@ -198,9 +216,9 @@ invitation, structured package, quotation-override and labour-gate work remains
 preserved. Old package writers must not replace the current 32-section and
 pricing-aware canonical transaction.
 
-The exact earlier 97dade tree has 3,981 tracked blobs totaling 42,898,214 bytes;
-GitHub's later repository/history metric is 299,241 KiB. These different scopes
-are not interchangeable and are not the latest batch's size.
+The exact 01a8 tree has 3,990 tracked blobs totaling 43,091,263 bytes. GitHub's
+repository/history metric is 299,241 KiB. These measure different scopes.
+The subsequent formatter/evidence batch is not represented by this tree size.
 
 The December25 recovery bundle and audit ZIP are present in Library by exact
 name and size; their bytes were not re-downloaded in the metadata check. The
