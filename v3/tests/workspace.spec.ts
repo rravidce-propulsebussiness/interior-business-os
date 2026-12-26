@@ -787,6 +787,16 @@ test('a local project pins its customer and quotation amount offline', async ({
   await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue(
     'East villa',
   );
+  await click('Show today’s work');
+  const day = page.getByRole('textbox', { name: /Planned work on/ });
+  await day.fill('2028-03-01');
+  await expect(page.getByText('Site', { exact: true })).toBeVisible();
+  await day.fill('2028-03-02');
+  await expect(page.getByText('Site', { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByText('No dated milestones planned for this day.'),
+  ).toBeVisible();
+  await click('Close daily plan');
   await click('1. Site');
   await expect(page.getByText('inspection-note.txt')).toBeVisible();
   await page.reload();

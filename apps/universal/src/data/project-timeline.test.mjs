@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  dailyPlan,
+  localDay,
   milestoneIssues,
   milestoneRows,
   moveMilestone,
@@ -44,4 +46,21 @@ test('malformed saved timelines are distinct from new projects', () => {
   assert.deepEqual(milestoneRows([first]), [first]);
   for (const value of [null, {}, [{}], [first, first]])
     assert.equal(milestoneRows(value), null);
+});
+
+test('daily plan includes both boundaries and reports incomplete rows', () => {
+  const overlap = { ...second, planned_end: first.planned_start };
+  const rows = [overlap, first, { id: 'unfinished' }];
+  assert.deepEqual(dailyPlan(rows, first.planned_start), {
+    work: [overlap, first],
+    incomplete: 1,
+  });
+  assert.deepEqual(dailyPlan(rows, first.planned_end).work, [first]);
+  assert.deepEqual(dailyPlan(rows, '2028-03-09').work, []);
+  assert.equal(dailyPlan(rows, '2028-02-30'), null);
+});
+
+test('today follows the local calendar through midnight', () => {
+  assert.equal(localDay(new Date(2028, 0, 1, 0, 1)), '2028-01-01');
+  assert.equal(localDay(new Date(2027, 11, 31, 23, 59)), '2027-12-31');
 });

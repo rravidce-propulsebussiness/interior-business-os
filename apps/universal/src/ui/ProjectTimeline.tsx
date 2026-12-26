@@ -2,6 +2,8 @@ import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import {
+  dailyPlan,
+  localDay,
   milestoneIssues,
   milestoneRows,
   moveMilestone,
@@ -9,7 +11,7 @@ import {
 } from '../data/project-timeline';
 import type { WorkspaceData } from '../data/workspace-types';
 import { operationForm } from '../domain/operation-form';
-import { Button, Card, Notice, ui } from './components';
+import { Button, Card, Field, Notice, ui } from './components';
 import { DocumentActions } from './DocumentActions';
 import { MilestoneEvidence } from './MilestoneEvidence';
 import { NativeFields } from './NativeFields';
@@ -32,10 +34,12 @@ export function ProjectTimeline({
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [remove, setRemove] = useState<string | null>(null);
+  const [day, setDay] = useState<string | null>(null);
   const rows = milestoneRows(data.milestones);
   if (!rows || !fields?.length)
     return <Notice error>Cannot safely open this milestone plan.</Notice>;
   const plan = timelineSummary(rows);
+  const daily = day === null ? null : dailyPlan(rows, day);
   const select = (id: string | null) => {
     setRemove(null);
     setExpanded(id);
@@ -46,6 +50,36 @@ export function ProjectTimeline({
         <Text style={ui.body}>
           {plan.start} to {plan.end} · {rows.length} milestones
         </Text>
+      )}
+      {rows.length > 0 && (
+        <Button
+          title={day === null ? 'Show today’s work' : 'Close daily plan'}
+          secondary
+          onPress={() => setDay(day === null ? localDay() : null)}
+        />
+      )}
+      {day !== null && rows.length > 0 && (
+        <View style={{ gap: 10 }}>
+          <Field
+            label="Planned work on (YYYY-MM-DD)"
+            value={day}
+            onChange={setDay}
+            error={daily ? undefined : 'Enter a valid date.'}
+          />
+          <Button title="Today" secondary onPress={() => setDay(localDay())} />
+          {daily && !daily.work.length && (
+            <Notice>No dated milestones planned for this day.</Notice>
+          )}
+          {daily && daily.incomplete > 0 && (
+            <Notice>Incomplete milestones excluded · {daily.incomplete}</Notice>
+          )}
+          {daily?.work.map((item) => (
+            <Text key={String(item.id)} style={ui.body}>
+              {String(item.name)}
+              {item.description ? ' · ' + String(item.description) : ''}
+            </Text>
+          ))}
+        </View>
       )}
       {rows.map((row, index) => {
         const id = String(row.id);

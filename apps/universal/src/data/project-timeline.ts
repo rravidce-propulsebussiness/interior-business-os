@@ -66,3 +66,26 @@ export function timelineSummary(rows: WorkspaceData[]) {
     ]),
   };
 }
+
+export function localDay(now = new Date()) {
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+export function dailyPlan(rows: WorkspaceData[], day: string) {
+  if (!calendarDate(day)) return null;
+  const work: WorkspaceData[] = [];
+  let incomplete = 0;
+  for (const row of rows) {
+    if (Object.keys(milestoneIssues(row)).length) {
+      incomplete++;
+    } else if (
+      String(row.planned_start) <= day &&
+      day <= String(row.planned_end)
+    ) {
+      work.push(row);
+    }
+  }
+  return { work, incomplete };
+}
