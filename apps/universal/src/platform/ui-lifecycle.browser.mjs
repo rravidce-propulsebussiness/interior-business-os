@@ -551,10 +551,9 @@ test('native startup restores the saved named cutlist and tracks a new batch on 
     window.fixture.stores.A.navigation.resolve({ data: { path } });
   }, first);
   await page.waitForFunction(() => window.fixture.replacements.length === 1);
-  assert.deepEqual(
-    await page.evaluate(() => window.fixture.replacements),
-    [first],
-  );
+  assert.deepEqual(await page.evaluate(() => window.fixture.replacements), [
+    first,
+  ]);
   await page.evaluate((path) => window.fixture.setPath(path), first);
   await page.waitForFunction(() => window.fixture.writes.length === 1);
   await page.evaluate((path) => window.fixture.setPath(path), second);
