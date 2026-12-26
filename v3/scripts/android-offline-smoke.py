@@ -1,6 +1,7 @@
 """Exercise the synthetic standalone preview on a fresh Android emulator only."""
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -35,6 +36,40 @@ RESOLVE_LAUNCHER = (
     'shell', 'cmd', 'package', 'resolve-activity', '--brief',
     '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', PACKAGE,
 )
+
+
+def public_launch_metrics(output):
+    """Retain only optional Android-reported timings, never the command body.
+
+    ActivityManagerShellCommand's -W output is the source of these fields.
+    Missing or malformed timing fields cannot become a zero-duration sample
+    and cannot change the existing functional launch verdict.
+    """
+    unavailable = {'status': 'unavailable'}
+    if not isinstance(output, str) or len(output.encode('utf-8', errors='replace')) > COMMAND_OUTPUT_LIMIT:
+        return unavailable
+    fields = {}
+    for key in ('Status', 'LaunchState', 'TotalTime', 'WaitTime'):
+        values = re.findall(rf'^{key}:[ \t]*([^\r\n]*)$', output, re.MULTILINE)
+        if len(values) != 1:
+            return unavailable
+        fields[key] = values[0].strip()
+    if fields['Status'] != 'ok' or fields['LaunchState'] not in {'COLD', 'WARM', 'HOT', 'RELAUNCH'}:
+        return unavailable
+    for key in ('TotalTime', 'WaitTime'):
+        value = fields[key]
+        if not re.fullmatch(r'(?:0|[1-9][0-9]{0,5})', value) or int(value) > 600_000:
+            return unavailable
+    return {
+        'status': 'observed', 'launchState': fields['LaunchState'],
+        'totalTimeMs': int(fields['TotalTime']), 'waitTimeMs': int(fields['WaitTime']),
+    }
+
+
+def observed_duration_ms(started):
+    """Host-clock duration, including ADB and UIAutomator observation overhead."""
+    elapsed = time.monotonic() - started
+    return round(elapsed * 1000) if math.isfinite(elapsed) and 0 <= elapsed <= 3600 else None
 
 
 def bounded_output(value, limit=COMMAND_OUTPUT_LIMIT):
@@ -469,9 +504,12 @@ class Emulator:
                 subprocess.CompletedProcess([], 0, started, ''),
                 'am-start-resolved-launcher', 'Native preview did not launch',
             )
+        return public_launch_metrics(started)
+
     def launch(self):
-        self.launch_activity()
+        metrics = self.launch_activity()
         self.wait('Offline · saved on device')
+        return metrics
 
 
     def wait_global_setting(self, key, expected, timeout=15):
@@ -577,9 +615,13 @@ def run(directory, source, output, context=None):
         raise RuntimeError('Preview installation was not confirmed: ' + bounded_output(installed, 1000)[0])
     if not device.adb('shell', 'pm', 'path', PACKAGE).startswith('package:'):
         raise RuntimeError('Verified preview is not installed for the test user')
-    device.launch()
+    first_launch_started = time.monotonic()
+    first_launch_metrics = device.launch()
+    first_indicator_ms = observed_duration_ms(first_launch_started)
+    first_lead_navigation_started = time.monotonic()
     device.route('/modules/leads', 'Leads')
     device.wait('Open Sample villa enquiry', 'Sample villa enquiry')
+    first_lead_navigation_ms = observed_duration_ms(first_lead_navigation_started)
     device.tap('New local draft')
     device.wait('Saved locally · not submitted')
     device.tap('Name *', 'Name', editable=True)
@@ -594,11 +636,13 @@ def run(directory, source, output, context=None):
     if device.adb('shell', 'pidof', PACKAGE, check=False).strip():
         raise RuntimeError('The preview process did not stop')
     device.offline()
-    device.launch()
+    draft_recovery_started = time.monotonic()
+    restart_launch_metrics = device.launch()
     device.route('/modules/leads', 'Leads')
     device.tap('Open ' + DRAFT, DRAFT)
     device.wait(DRAFT, editable=True)
     device.wait('Saved locally · not submitted')
+    draft_recovery_ms = observed_duration_ms(draft_recovery_started)
     verify_quotation(device, create=False)
     verify_boq(device, create=False)
     verify_connection_parity(device)
@@ -609,6 +653,17 @@ def run(directory, source, output, context=None):
         device, '/boq', 'Construction BOQ', 'Local draft', BOQ_FLOORS,
     )
     encryption_acceptance.run_acceptance(device, source, digest, output, runtime)
+    performance_observation = {
+        'version': 1,
+        'firstLaunchAndroidReported': first_launch_metrics,
+        'forceStopRelaunchAndroidReported': restart_launch_metrics,
+        'firstLaunchToOfflineIndicatorObservedMs': first_indicator_ms,
+        'firstLocalLeadNavigationObservedMs': first_lead_navigation_ms,
+        'forceStopRelaunchToDraftRecoveredObservedMs': draft_recovery_ms,
+        'qualification': 'One synthetic emulator sample. Host durations include ADB and UIAutomator overhead; the offline indicator alone does not prove workspace readiness.',
+        'warmStartMeasured': False, 'memoryMeasured': False,
+        'largeDatasetMeasured': False, 'productionPerformanceAccepted': False,
+    }
     output.mkdir(parents=True, exist_ok=True)
     (output / 'offline-smoke.json').write_text(json.dumps({
         'sourceCommit': source, 'apkSha256': digest, 'package': PACKAGE,
@@ -623,9 +678,11 @@ def run(directory, source, output, context=None):
         'boqConnectionPresentationMatched': True,
         'defaultNetworkAbsenceVerified': True,
         'nativeEncryptionFunctionalChecksPassed': True,
+        'performanceObservation': performance_observation,
         'syntheticDataOnly': True, 'physicalDeviceVerified': False,
         'liveSynchronizationVerified': False, 'productionReleaseAccepted': False,
     }, indent=2) + '\n')
+    print('ANDROID_PREVIEW_TIMINGS ' + json.dumps(performance_observation, sort_keys=True, allow_nan=False))
 
 
 if __name__ == '__main__':

@@ -792,5 +792,58 @@ class DefaultNetworkGuards(unittest.TestCase):
             self.assertEqual(len(json.loads((Path(temp) / 'network-observations.json').read_text())['observations']), smoke.MAX_NETWORK_OBSERVATIONS)
 
 
+
+class PerformanceObservationGuards(unittest.TestCase):
+    def sample(self, state='COLD'):
+        return (
+            'Starting: Intent { dat=private://fixture }\n'
+            'Status: ok\nLaunchState: ' + state + '\n'
+            'Activity: private.package/.PrivateActivity\n'
+            'TotalTime: 234\nWaitTime: 271\nComplete\n'
+        )
+
+    def test_only_bounded_android_reported_timing_fields_are_retained(self):
+        for state in ('COLD', 'WARM', 'HOT', 'RELAUNCH'):
+            with self.subTest(state=state):
+                result = smoke.public_launch_metrics(self.sample(state))
+                self.assertEqual(result, {
+                    'status': 'observed', 'launchState': state,
+                    'totalTimeMs': 234, 'waitTimeMs': 271,
+                })
+                self.assertNotIn('private', json.dumps(result))
+        self.assertEqual(smoke.public_launch_metrics(self.sample().replace('TotalTime: 234', 'TotalTime: 0'))['totalTimeMs'], 0)
+
+    def test_missing_ambiguous_or_invalid_metrics_are_unavailable_not_zero(self):
+        sample = self.sample()
+        for invalid in (
+            None, '', 'Status: ok\n',
+            sample.replace('Status: ok', 'Status: timeout'),
+            sample + 'Status: ok\n',
+            sample + 'TotalTime: 234\n',
+            sample.replace('LaunchState: COLD', 'LaunchState: UNKNOWN (0)'),
+            sample.replace('LaunchState: COLD', 'LaunchState: private-value'),
+            sample.replace('TotalTime: 234', 'TotalTime: -1'),
+            sample.replace('TotalTime: 234', 'TotalTime: 1.5'),
+            sample.replace('TotalTime: 234', 'TotalTime: NaN'),
+            sample.replace('TotalTime: 234', 'TotalTime: 000234'),
+            sample.replace('TotalTime: 234', 'TotalTime: 2340000'),
+            sample.replace('TotalTime: 234', 'TotalTime: 600001'),
+            sample.replace('WaitTime: 271', 'WaitTime: ٢٧١'),
+            sample.replace('WaitTime: 271\n', ''),
+            sample + 'x' * smoke.COMMAND_OUTPUT_LIMIT,
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(smoke.public_launch_metrics(invalid), {'status': 'unavailable'})
+
+    def test_host_observations_use_elapsed_time_and_retain_unmeasurable_as_null(self):
+        with patch.object(smoke.time, 'monotonic', return_value=10.125):
+            self.assertEqual(smoke.observed_duration_ms(10), 125)
+        with patch.object(smoke.time, 'monotonic', return_value=10):
+            self.assertEqual(smoke.observed_duration_ms(10), 0)
+        for now in (9, float('nan'), float('inf'), 3610.001):
+            with self.subTest(now=now), patch.object(smoke.time, 'monotonic', return_value=now):
+                self.assertIsNone(smoke.observed_duration_ms(10))
+
+
 if __name__ == '__main__':
     unittest.main()
