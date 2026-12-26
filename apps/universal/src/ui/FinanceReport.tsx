@@ -112,6 +112,12 @@ export function FinanceReport({ close }: { close(): void }) {
               {label} · {count} · {total}
             </Text>
           ))}
+          <Text style={ui.body}>Net payments · {report.netPayments}</Text>
+          {report.methods.map(([method, incoming, outgoing, net]) => (
+            <Text key={method} style={ui.body}>
+              {method} · In {incoming} · Out {outgoing} · Net {net}
+            </Text>
+          ))}
           <Notice>Incomplete or unsupported drafts · {report.excluded}</Notice>
           <DocumentActions
             document={{
@@ -122,6 +128,13 @@ export function FinanceReport({ close }: { close(): void }) {
                   heading: 'Unposted drafts',
                   columns: ['Category', 'Count', 'Total'],
                   rows: report.rows,
+                },
+                {
+                  heading: 'Net payments · ' + report.netPayments,
+                  columns: ['Method', 'Incoming', 'Outgoing', 'Net'],
+                  rows: report.methods.length
+                    ? report.methods
+                    : [['No payment drafts', '', '', '']],
                 },
               ],
               footer: `Excluded drafts: ${report.excluded}. No confirmed transactions included.`,

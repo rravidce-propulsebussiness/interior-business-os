@@ -948,6 +948,7 @@ test('expense draft survives offline register navigation', async ({
   await page.goto('/modules/reports');
   await page.getByRole('button', { name: 'Finance draft summary' }).click();
   await expect(page.getByText('Expenses · 1 · INR 1,270.55')).toBeVisible();
+  await expect(page.getByText('Net payments · INR 0.00')).toBeVisible();
   await fill(/^From date/, '2028-03-01');
   await expect(page.getByText('Expenses · 0 · INR 0.00')).toBeVisible();
   await fill(/^From date/, '2028-02-29');

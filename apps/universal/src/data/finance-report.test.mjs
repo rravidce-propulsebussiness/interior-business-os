@@ -89,3 +89,26 @@ test('inclusive report dates match the exported period', async () => {
   await assert.rejects(read('2027-02-29', ''));
   await assert.rejects(read('2028-03-01', '2028-02-29'));
 });
+
+test('net payments use only valid in-range drafts', async () => {
+  const cash = { payment_method: 'Cash', direction: 'Incoming' };
+  const out = { ...cash, direction: 'Outgoing' };
+  const store = source({
+    expenses: [entry(1)],
+    finance: [entry(2)],
+    payments: [
+      entry(1, cash),
+      entry(2, { ...out, amount: '0.11' }),
+      entry(3, { ...out, payment_method: 'UPI', amount: '1250.01' }),
+      entry(4, { ...cash, date: '2028-03-01' }),
+      entry(5, { ...out, payment_method: 'invalid' }),
+    ],
+  });
+  const report = await financeReport(store, () => true, '', '2028-02-29');
+  assert.equal(report.excluded, 1);
+  assert.equal(report.netPayments, 'INR -1,250.02');
+  assert.deepEqual(report.methods, [
+    ['Cash', 'INR 0.10', 'INR 0.11', 'INR -0.01'],
+    ['UPI', 'INR 0.00', 'INR 1,250.01', 'INR -1,250.01'],
+  ]);
+});

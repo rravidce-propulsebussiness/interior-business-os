@@ -57,8 +57,11 @@ export function paise(value: string) {
 }
 
 export function money(value: number) {
-  const whole = Math.floor(value / 100).toLocaleString('en-IN');
-  return 'INR ' + whole + '.' + String(value % 100).padStart(2, '0');
+  const absolute = Math.abs(value);
+  const fraction = absolute % 100;
+  const whole = ((absolute - fraction) / 100).toLocaleString('en-IN');
+  const sign = value < 0 ? '-' : '';
+  return `INR ${sign}${whole}.${String(fraction).padStart(2, '0')}`;
 }
 
 export function reviewFinance(module: string, data: WorkspaceData) {

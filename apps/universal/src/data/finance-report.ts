@@ -40,6 +40,7 @@ export async function financeReport(
     Incoming: { count: 0, amount: 0 },
     Outgoing: { count: 0, amount: 0 },
   };
+  const methods = new Map<string, { incoming: number; outgoing: number }>();
   let excluded = 0;
   for (const moduleKey of modules) {
     const seen = new Set<string>();
@@ -72,6 +73,13 @@ export async function financeReport(
         group.amount += amount;
         if (!Number.isSafeInteger(group.amount))
           throw Error('Amount exceeds exact report range');
+        if (moduleKey === 'payments') {
+          const method = String(data.payment_method).trim();
+          const sums = methods.get(method) ?? { incoming: 0, outgoing: 0 };
+          if (group === totals.Incoming) sums.incoming += amount;
+          else sums.outgoing += amount;
+          methods.set(method, sums);
+        }
       }
       if (page.length < 50) break;
       after = page[page.length - 1]!.id;
@@ -80,6 +88,15 @@ export async function financeReport(
   return {
     range,
     excluded,
+    netPayments: money(totals.Incoming.amount - totals.Outgoing.amount),
+    methods: Array.from(methods, ([method, { incoming, outgoing }]) => {
+      return [
+        method,
+        money(incoming),
+        money(outgoing),
+        money(incoming - outgoing),
+      ];
+    }),
     rows: Object.entries(totals).map(([label, { count, amount }]) => [
       label,
       String(count),
