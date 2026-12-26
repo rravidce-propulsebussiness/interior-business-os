@@ -1,7 +1,7 @@
+import { checklistIssues, frozenChecklist } from '../../data/checklist-review';
 import {
   missingReferences,
-  operationSource,
-  verifyOperationSource,
+  readOperationSource,
 } from '../../data/operation-source';
 import * as Crypto from 'expo-crypto';
 import { stockPatch } from '../../data/stock-draft';
@@ -84,14 +84,40 @@ export default function OperationDraft() {
     setReview(null);
     if (source) {
       try {
-        if (selected) {
-          const link = await operationSource(store, source, selected);
-          if (live()) update(link);
+        const key = selected ?? data.id;
+        if (typeof key !== 'string' || !key) {
+          show(false, { id: 'Select a source record.' });
           return;
         }
-        if (!(await verifyOperationSource(store, source, data))) {
+        const row = await readOperationSource(store, source, key);
+        if (!live()) return;
+        const checklist = definition?.fields.some(
+          (field) => field.key === 'results',
+        );
+        const same = data.id === key && data.version === row.link.version;
+        if (selected) {
+          if (checklist) {
+            if (Array.isArray(data.results) && data.results.length) {
+              if (!same)
+                show(false, {
+                  id: 'Use a separate draft for another checklist or version.',
+                });
+              return;
+            }
+            const results = [...frozenChecklist(row.data).keys()].map(
+              (key) => ({ key, result: 'not_checked', note: '' }),
+            );
+            update({ ...row.link, results });
+          } else update(row.link);
+          return;
+        }
+        if (!same) {
           show(false, { id: 'Select the current source record and version.' });
           return;
+        }
+        if (checklist) {
+          const errors = checklistIssues(action, row.data, data);
+          if (Object.keys(errors).length) return show(false, errors);
         }
       } catch {
         show(false, { id: 'A current, authorized source record is required.' });

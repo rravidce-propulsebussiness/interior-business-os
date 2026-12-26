@@ -4,7 +4,7 @@ type Source = Pick<ScopedWorkspaceStore, 'get'>;
 
 // Record revisions describe local storage. Only the explicit business version
 // can identify the source of a command.
-export async function operationSource(
+export async function readOperationSource(
   store: Source,
   entity: string,
   id: string,
@@ -24,7 +24,15 @@ export async function operationSource(
     Number(version) >= Number.MAX_SAFE_INTEGER
   )
     throw Error('The record has no usable source version.');
-  return { id, version: String(version) };
+  return { link: { id, version: String(version) }, data: row.data };
+}
+
+export async function operationSource(
+  store: Source,
+  entity: string,
+  id: string,
+) {
+  return (await readOperationSource(store, entity, id)).link;
 }
 
 export async function verifyOperationSource(

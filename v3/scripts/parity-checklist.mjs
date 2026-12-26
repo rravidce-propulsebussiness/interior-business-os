@@ -16,6 +16,18 @@ const observations = {
     'apps/universal/src/data/site-quantities.test.mjs',
     'Verify subcontractor authorization, measurement review and certification',
   ],
+  project_inspections: [
+    'Draft decision checks against the original inspection checklist',
+    'local',
+    'apps/universal/src/data/checklist-review.test.mjs',
+    'Verify inspection permissions, evidence, reassignment and reinspection',
+  ],
+  handover_records: [
+    'Required checklist results and commercial and material review text',
+    'local',
+    'apps/universal/src/data/checklist-review.test.mjs',
+    'Verify readiness, warranty, acknowledgement and server approval',
+  ],
   dashboard: [
     'Scoped counts, pagination and workspace changes',
     'local',

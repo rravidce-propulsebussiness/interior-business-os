@@ -118,6 +118,30 @@ export async function seedDemoWorkspace(store: ScopedWorkspaceStore) {
         version: 1,
       },
     },
+    {
+      kind: 'upsert',
+      module: 'project_inspections',
+      id: '00000000-0000-4000-8000-000000000110',
+      revision: 1,
+      status: 'draft',
+      data: {
+        name: second ? 'Office QC review' : 'Villa QC review',
+        version: 1,
+        checklist: [{ key: 'entry_door', required: true }],
+      },
+    },
+    {
+      kind: 'upsert',
+      module: 'handover_records',
+      id: '00000000-0000-4000-8000-000000000111',
+      revision: 1,
+      status: 'draft',
+      data: {
+        name: second ? 'Office handover checklist' : 'Villa handover checklist',
+        version: 1,
+        checklist: [{ key: 'entry_door', required: true }],
+      },
+    },
   ];
   await store.applyChangeBatch({
     scope: store.scope,

@@ -1182,3 +1182,35 @@ test('material requests and work progress validate offline', async ({
   await expect(valid).toBeVisible();
   await context.setOffline(false);
 });
+
+test('inspection decisions recheck frozen results after reload', async ({
+  page,
+  context,
+}) => {
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).click();
+  const decide = (name: string) =>
+    page.getByRole('radio', { name, exact: true }).click();
+  await page.goto('/operations/inspection_approve');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await click('Villa QC review');
+  await expect(page.getByRole('textbox', { name: 'Key *' })).toHaveValue(
+    'entry_door',
+  );
+  await decide('passed');
+  await decide('fail');
+  await saved(page);
+  await page.reload();
+  await click('Validate draft');
+  await expect(
+    page.getByText(/A failed item prevents approval/).first(),
+  ).toBeVisible();
+  await decide('pass');
+  await saved(page);
+  await click('Validate draft');
+  await expect(
+    page.getByText(/The draft passes the existing business schema/),
+  ).toBeVisible();
+  await context.setOffline(false);
+});
