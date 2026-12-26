@@ -31,6 +31,9 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Check formatting and lint before long database and build gates
+        id: early_check
+        run: pnpm format:check && pnpm lint
       - run: node --test scripts/automation-email.test.mjs scripts/hostinger-deployment.test.mjs scripts/client-asset-integrity.test.mjs scripts/crm-unified-workspace.test.mjs scripts/lead-date-range.test.mjs
       - run: node --test infra/cloudflare/public-company-sites/worker.test.mjs
       - run: pnpm test:acceptance
@@ -53,7 +56,7 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/business_os_test
       - name: Report exact formatting corrections after a failed check
-        if: failure() && steps.full_check.outcome == 'failure'
+        if: failure() && (steps.early_check.outcome == 'failure' || steps.full_check.outcome == 'failure')
         shell: bash
         run: |
           mapfile -t files < <(pnpm exec prettier --list-different .)

@@ -72,8 +72,7 @@ export function LocalRecordDetails({
     isCurrentScope(store, undefined, generation)
       ? details.peek(store, generation, key)
       : undefined;
-  if (!visible && !cached)
-    return <Text style={ui.muted}>Opening record…</Text>;
+  if (!visible && !cached) return <Text style={ui.muted}>Opening record…</Text>;
   const row = visible ? loaded.row : cached;
   if (!row)
     return (

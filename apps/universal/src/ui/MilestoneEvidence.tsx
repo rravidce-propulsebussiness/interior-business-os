@@ -100,8 +100,8 @@ export function MilestoneEvidence({
       {recorded ? (
         <>
           <Notice>
-            Completion draft · {recorded.date}. Requires evidence review, QC
-            and owner approval.
+            Completion draft · {recorded.date}. Requires evidence review, QC and
+            owner approval.
           </Notice>
           <Button
             title="Clear completion draft"

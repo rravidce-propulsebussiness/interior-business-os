@@ -829,7 +829,25 @@ test('a local project pins its customer and quotation amount offline', async ({
   ).toBeVisible();
   await page.reload();
   await click('1. Site');
-  await expect(page.getByText('inspection-note.txt', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText('Completion draft · Pending QC', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/Completion draft · 2026-01-01/),
+  ).toBeVisible();
+  await expect(
+    page.getByText('inspection-note.txt · Selected evidence', { exact: true }),
+  ).toBeVisible();
+  await click('Clear completion draft');
+  await expect(
+    page.getByText('Saved on this device', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Completion draft · Pending QC', { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText('inspection-note.txt', { exact: true }),
+  ).toBeVisible();
   await click('Open daily report');
   await page.getByRole('textbox', { name: 'Report date' }).fill('2028-02-29');
   const curing = page.getByRole('textbox', { name: 'Curing areas and times' });
