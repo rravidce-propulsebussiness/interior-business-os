@@ -1773,8 +1773,7 @@ test(
             tx.oncomplete = () => resolve(count);
             tx.onabort = () =>
               reject(new Error('Fixture verification was aborted'));
-            tx.onerror = () =>
-              reject(new Error('Fixture verification failed'));
+            tx.onerror = () => reject(new Error('Fixture verification failed'));
           });
           state.verificationDb.close();
           if (state.stopped) return;
@@ -1782,8 +1781,7 @@ test(
           await new Promise((resolve, reject) => {
             const request = indexedDB.deleteDatabase(state.name);
             request.onsuccess = () => resolve();
-            request.onerror = () =>
-              reject(new Error('Fixture cleanup failed'));
+            request.onerror = () => reject(new Error('Fixture cleanup failed'));
             request.onblocked = () =>
               reject(new Error('A late attachment connection remained open'));
           });
