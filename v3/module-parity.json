@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sourceDigest": "1f5cd5e181d33c17253db12b09bfb64fbd9af1bc5bde02c3b4684ff7b85510f0",
+  "sourceDigest": "fd60f128c4efc07b2045268f85dc4ed3b0c2b24e8ecf54186289f13e7c75c6d8",
   "scope": "Every current Business app Next route file and explicit export in files with a use-server directive, plus registered mobile module/editor contracts. Dynamic UI event reachability, permissions and behavior require separate verification; no route or action is declared migrated by this inventory.",
   "sources": [
     {
@@ -25,7 +25,7 @@
     "editorKinds": 67,
     "simpleEditors": 13,
     "screens": 139,
-    "routeHandlers": 120,
+    "routeHandlers": 121,
     "exportedServerActions": 273
   },
   "moduleRoutes": {
@@ -960,6 +960,14 @@
       "source": "apps/business-app/src/app/api/universal/session/route.ts",
       "kind": "handler",
       "sha256": "92de6279b0b54606610c0de2e07dc81b1805c42c5a0aaf8a1c430c674cde4ef5",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
+      "route": "/api/universal/whatsapp/read",
+      "source": "apps/business-app/src/app/api/universal/whatsapp/read/route.ts",
+      "kind": "handler",
+      "sha256": "df4f0b598a8447e3e71cd3a9db0c62f03369a726ff464dcc7b8a434789a40cbe",
       "migration": "unverified",
       "actionParity": "pending"
     },

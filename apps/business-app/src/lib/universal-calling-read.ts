@@ -74,7 +74,12 @@ function reviewedLines(): ReviewedLine[] {
   return parsed.data;
 }
 
-function reviewedLine(query: UniversalCallingQuery): ReviewedLine {
+type ReviewedLineQuery = Pick<
+  UniversalCallingQuery,
+  'organizationId' | 'connectionId'
+>;
+
+export function reviewedLine(query: ReviewedLineQuery): ReviewedLine {
   const line = reviewedLines().find(
     (line) =>
       line.organizationId === query.organizationId &&
@@ -84,9 +89,9 @@ function reviewedLine(query: UniversalCallingQuery): ReviewedLine {
   return line;
 }
 
-async function currentCallingScope(
+export async function currentCallingScope(
   request: Request,
-  query: UniversalCallingQuery,
+  query: ReviewedLineQuery,
   expected: ReviewedLine,
 ) {
   const reviewed = reviewedLine(query);
@@ -123,7 +128,11 @@ async function currentCallingScope(
     connection.data.phone_number_id !== reviewed.phoneNumberId
   )
     throw new DomainError('FORBIDDEN');
-  return { userId: services.user.id, connection: connection.data };
+  return {
+    userId: services.user.id,
+    connection: connection.data,
+    client: services.client,
+  };
 }
 
 /** Directory choices disclose only connection IDs permitted by the same

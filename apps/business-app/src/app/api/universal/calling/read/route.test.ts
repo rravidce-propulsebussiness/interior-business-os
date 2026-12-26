@@ -33,6 +33,7 @@ vi.mock('@business-os/database/repository', () => ({
 }));
 vi.mock('@business-os/auth/server', () => ({ serverServices: state.cookies }));
 import * as route from './route';
+import * as inboxRoute from '../../whatsapp/read/route';
 
 const userId = '11111111-1111-4111-8111-111111111111';
 const organizationId = '22222222-2222-4222-8222-222222222222';
@@ -671,5 +672,150 @@ describe('reviewed calling line directory', () => {
     vi.stubEnv('APP_ENV', 'production');
     expect((await route.GET(request(directory))).status).toBe(503);
     expect(state.verify).not.toHaveBeenCalled();
+  });
+});
+
+describe('reviewed staging WhatsApp conversations', () => {
+  const contact = {
+    id: otherId,
+    wa_id: '919800000000',
+    name: 'Synthetic contact',
+    opted_out: false,
+    last_message_at: '2026-12-25T11:59:00Z',
+  };
+  const preview = {
+    ...contact,
+    unread: true,
+    last_message: 'Fixture preview',
+    last_direction: 'inbound',
+    last_status: 'received',
+    last_type: 'text',
+  };
+  const message = {
+    id: membershipId,
+    direction: 'inbound',
+    type: 'text',
+    body: 'Fixture message',
+    status: 'received',
+    occurred_at: contact.last_message_at,
+  };
+  function conversation(action = 'inbox', extra: Record<string, string> = {}) {
+    return request({
+      organizationId,
+      connectionId,
+      requestId,
+      action,
+      ...(action === 'inbox'
+        ? { page: '1' }
+        : { contactId: contact.id, waId: contact.wa_id }),
+      ...extra,
+    });
+  }
+  function enable(result: unknown) {
+    vi.stubEnv('BUSINESS_OS_UNIVERSAL_STAGING_WHATSAPP_READ_ENABLED', 'true');
+    state.rpc.mockImplementation(async (name: string) => ({
+      data:
+        name === 'whatsapp_access'
+          ? { manager: false, line: connectionId, roles: [] }
+          : result,
+      error: null,
+    }));
+  }
+
+  it('requires an explicit additional gate and rejects extra parameters', async () => {
+    expect((await inboxRoute.GET(conversation())).status).toBe(503);
+    enable({ rows: [], total: 0 });
+    expect(
+      (await inboxRoute.GET(conversation('inbox', { waId: contact.wa_id })))
+        .status,
+    ).toBe(400);
+    expect(state.verify).not.toHaveBeenCalled();
+  });
+
+  it('reads an assigned line through the existing canonical RPC and projects only safe fields', async () => {
+    enable({
+      rows: [{ ...preview, provider_token: 'not a response field' }],
+      total: 30,
+      raw_payload: 'not a response field',
+    });
+    const response = await inboxRoute.GET(conversation());
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    expect(await response.json()).toEqual({
+      version: 1,
+      requestId,
+      scope: { userId, organizationId },
+      connectionId,
+      action: 'inbox',
+      complete: false,
+      deletionsAuthoritative: false,
+      page: 1,
+      rows: [preview],
+      hasMore: true,
+    });
+    expect(state.rpc).toHaveBeenCalledWith('whatsapp_workspace_read', {
+      p_organization_id: organizationId,
+      p_connection_id: connectionId,
+      p_section: 'inbox',
+      p_page: 1,
+      p_search: '',
+    });
+    expect(state.verify).toHaveBeenCalledTimes(2);
+    expect(state.owner).not.toHaveBeenCalled();
+    expect(state.network).not.toHaveBeenCalled();
+  });
+
+  it('returns only the exact selected contact and strips provider and quote metadata', async () => {
+    enable({
+      contact: { ...contact, template_opt_in_source: 'private metadata' },
+      rows: [{ ...message, provider_id: 'private provider id', quote: {} }],
+    });
+    const response = await inboxRoute.GET(conversation('thread'));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      contact,
+      rows: [message],
+      complete: false,
+      deletionsAuthoritative: false,
+    });
+    expect(state.rpc).toHaveBeenCalledWith('whatsapp_workspace_read', {
+      p_organization_id: organizationId,
+      p_connection_id: connectionId,
+      p_section: 'thread',
+      p_page: 1,
+      p_search: '',
+      p_wa_id: contact.wa_id,
+    });
+  });
+
+  it('suppresses mismatched contacts and invalid duplicate response rows', async () => {
+    enable({ contact: { ...contact, id: membershipId }, rows: [message] });
+    expect((await inboxRoute.GET(conversation('thread'))).status).toBe(403);
+    enable({ rows: [preview, preview], total: 2 });
+    expect((await inboxRoute.GET(conversation())).status).toBe(503);
+  });
+
+  it('never reads a foreign line or returns data after line revocation', async () => {
+    enable({ rows: [preview], total: 1 });
+    state.rpc.mockResolvedValueOnce({
+      data: { manager: false, line: membershipId, roles: [] },
+      error: null,
+    });
+    expect((await inboxRoute.GET(conversation())).status).toBe(403);
+    expect(
+      state.rpc.mock.calls.some(([name]) => name === 'whatsapp_workspace_read'),
+    ).toBe(false);
+    state.rpc
+      .mockResolvedValueOnce({
+        data: { manager: false, line: connectionId, roles: [] },
+        error: null,
+      })
+      .mockResolvedValueOnce({ data: { rows: [preview], total: 1 }, error: null })
+      .mockResolvedValueOnce({
+        data: { manager: false, line: null, roles: [] },
+        error: null,
+      });
+    expect((await inboxRoute.GET(conversation())).status).toBe(403);
+    expect(state.owner).not.toHaveBeenCalled();
   });
 });
