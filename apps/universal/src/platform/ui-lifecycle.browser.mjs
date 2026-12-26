@@ -48,7 +48,8 @@ before(async () => {
     'expo-router': `
       import React,{useSyncExternalStore} from 'react';import {flushSync} from 'react-dom';import {fixture} from 'test-runtime';
       const subscribe=listener=>{fixture.listeners.add(listener);return()=>fixture.listeners.delete(listener);};
-      export const usePathname=()=>useSyncExternalStore(subscribe,()=>fixture.path);
+      export const usePathname=()=>useSyncExternalStore(subscribe,()=>fixture.path).split('?')[0];
+      export const useGlobalSearchParams=()=>Object.fromEntries(new URLSearchParams(useSyncExternalStore(subscribe,()=>fixture.path).split('?')[1]??''));
       fixture.setPath=value=>flushSync(()=>{fixture.path=value;for(const listener of fixture.listeners)listener();});
       export const router={replace:path=>fixture.replacements.push(path),push:path=>fixture.setPath(path)};
       export const Link=({children})=>React.createElement(React.Fragment,null,children);
@@ -539,5 +540,29 @@ test('workspace error banner leaves the business form mounted for recovery', asy
   assert.equal(
     await page.getByText('Business screen', { exact: true }).isVisible(),
     true,
+  );
+});
+
+test('native startup restores the saved named cutlist and tracks a new batch on the same route', async (t) => {
+  const page = await openFixture(t, 'navigation');
+  const first = '/cutlist?batch=batch-00000000-0000-4000-8000-000000000001';
+  const second = '/cutlist?batch=batch-00000000-0000-4000-8000-000000000002';
+  await page.evaluate((path) => {
+    window.fixture.stores.A.navigation.resolve({ data: { path } });
+  }, first);
+  await page.waitForFunction(() => window.fixture.replacements.length === 1);
+  assert.deepEqual(
+    await page.evaluate(() => window.fixture.replacements),
+    [first],
+  );
+  await page.evaluate((path) => window.fixture.setPath(path), first);
+  await page.waitForFunction(() => window.fixture.writes.length === 1);
+  await page.evaluate((path) => window.fixture.setPath(path), second);
+  await page.waitForFunction(() => window.fixture.writes.length === 2);
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.fixture.writes.map((write) => write.data.path),
+    ),
+    [first, second],
   );
 });

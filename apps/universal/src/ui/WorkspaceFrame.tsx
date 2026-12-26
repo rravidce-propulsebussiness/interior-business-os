@@ -1,4 +1,10 @@
-import { Link, router, usePathname, type Href } from 'expo-router';
+import {
+  Link,
+  router,
+  useGlobalSearchParams,
+  usePathname,
+  type Href,
+} from 'expo-router';
 import {
   useEffect,
   useLayoutEffect,
@@ -24,6 +30,10 @@ import type {
 import { colors, desktopBreakpoint } from './tokens';
 import { Button, Notice } from './components';
 import { canOpenWorkspaceRoute } from './workspace-navigation';
+import {
+  navigationPreference,
+  restoreNavigationPreference,
+} from '../data/navigation-preference';
 
 const destinations = [
   { href: '/', label: 'Dashboard', mark: 'D', group: 'WORKSPACE' },
@@ -50,6 +60,8 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const { width } = useWindowDimensions();
   const wide = width >= desktopBreakpoint;
   const pathname = usePathname();
+  const { batch } = useGlobalSearchParams<{ batch?: string }>();
+  const destination = navigationPreference(pathname, batch);
   const {
     online,
     account,
@@ -64,7 +76,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const available = canOpenWorkspaceRoute(store, pathname);
   const [navigationOwner, setNavigationOwner] =
     useState<ScopedWorkspaceStore | null>(null);
-  const path = useRef(pathname);
+  const path = useRef(destination);
   const navigationEditor = useRef<{
     owner: ScopedWorkspaceStore;
     editor: WorkspaceDraftEditor;
@@ -75,8 +87,8 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     target: string;
   } | null>(null);
   useLayoutEffect(() => {
-    path.current = pathname;
-  }, [pathname]);
+    path.current = destination;
+  }, [destination]);
   useEffect(() => {
     let active = true;
     if (
@@ -99,17 +111,14 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
             state.revision,
           ),
         };
-        const previous = saved?.data.path;
+        const previous = restoreNavigationPreference(saved?.data.path);
         if (
           active &&
           isCurrentScope(store) &&
           Platform.OS !== 'web' &&
           launchPath === '/' &&
           path.current === launchPath &&
-          typeof previous === 'string' &&
-          /^\/(?:modules(?:\/[a-z0-9_-]+){0,2}|operations(?:\/[a-z0-9_-]+)?|quotations|boq|rcc|cutlist|documents|settings)$/.test(
-            previous,
-          )
+          previous !== null
         ) {
           pendingRestore.current = {
             owner: store,
@@ -143,20 +152,23 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
       !store ||
       navigationOwner !== store ||
       !isCurrentScope(store) ||
-      !/^\/(?:[a-z0-9_/-]*)$/.test(pathname)
+      destination === null
     )
       return;
     const restoring = pendingRestore.current;
     if (restoring?.owner === store) {
       // Do not replace the saved destination with the launch screen while
       // the native router is still committing its asynchronous replacement.
-      if (pathname === restoring.launchPath && pathname !== restoring.target)
+      if (
+        destination === restoring.launchPath &&
+        destination !== restoring.target
+      )
         return;
       pendingRestore.current = null;
     }
     const editor = navigationEditor.current;
     if (editor?.owner !== store) return;
-    void editor.editor.save({ path: pathname }).catch(async () => {
+    void editor.editor.save({ path: destination }).catch(async () => {
       // Last navigation is an optional preference. Its failed save may be discarded; unfinished
       // business form editors retain their own failure barriers until the user retries/discards.
       await editor.editor.discard().catch(() => undefined);
@@ -165,7 +177,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         setNavigationOwner(null);
       }
     });
-  }, [store, pathname, navigationOwner, isCurrentScope]);
+  }, [store, destination, navigationOwner, isCurrentScope]);
   return (
     <SafeAreaView style={s.root}>
       <View style={s.header}>

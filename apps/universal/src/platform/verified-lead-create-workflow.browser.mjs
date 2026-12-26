@@ -39,6 +39,7 @@ before(async () => {
     'expo-router': `
       import React from 'react';export const usePathname=()=>window.fixture.route==='create'?'/lead-create':'/modules/leads';export const Link=({children,href})=>React.cloneElement(children,{onPress:()=>window.fixture.navigate(href)});
       export const useLocalSearchParams=()=>window.fixture.route;
+      export const useGlobalSearchParams=()=>({});
       export const router={push:path=>window.fixture.navigate(path),back:()=>window.fixture.navigate('/modules/leads')};
     `,
     'expo-crypto': `export const randomUUID=()=>window.fixture.requestId();`,

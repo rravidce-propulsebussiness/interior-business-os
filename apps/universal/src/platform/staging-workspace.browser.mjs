@@ -87,6 +87,7 @@ before(async () => {
       import React,{useSyncExternalStore} from 'react';import {flushSync} from 'react-dom';import {fixture} from 'test-runtime';
       const subscribe=listener=>{fixture.listeners.add(listener);return()=>fixture.listeners.delete(listener);};
       export const usePathname=()=>useSyncExternalStore(subscribe,()=>fixture.path);
+      export const useGlobalSearchParams=()=>({});
       fixture.navigate=path=>flushSync(()=>{fixture.history.push(fixture.path);fixture.path=path;for(const listener of fixture.listeners)listener();});
       export const router={push:fixture.navigate,replace:fixture.navigate,back:()=>fixture.navigate(fixture.history.pop()??'/modules/leads')};
       export function useLocalSearchParams(){const path=usePathname().split('/');return {module:path[2],id:path[3]};}
