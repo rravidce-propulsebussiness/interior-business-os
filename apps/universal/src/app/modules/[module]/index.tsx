@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { canReviewFinance } from '../../../data/finance-report';
+import { FinanceReport } from '../../../ui/FinanceReport';
 import { financeKind } from '../../../data/finance-draft';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import * as Crypto from 'expo-crypto';
@@ -32,6 +35,8 @@ export default function Register() {
   const id = typeof params.module === 'string' ? params.module : '';
   const definition = workspaceModule(id);
   const { store } = useWorkspace();
+  const [reportOwner, setReportOwner] = useState<typeof store>(null);
+  const reports = id === 'reports' && store && canReviewFinance(store);
   const { search, setSearch, offset, setOffset } = useWorkspaceSearch(id);
   const {
     rows: entries,
@@ -40,6 +45,8 @@ export default function Register() {
     error,
     retry,
   } = useRegisterPage(id || 'unknown', search, offset);
+  if (reports && reportOwner === store)
+    return <FinanceReport close={() => setReportOwner(null)} />;
   if (!definition)
     return (
       <Screen title="Module unavailable">
@@ -110,6 +117,13 @@ export default function Register() {
         ) : undefined
       }
     >
+      {reports && (
+        <Button
+          title="Finance draft summary"
+          secondary
+          onPress={() => setReportOwner(store)}
+        />
+      )}
       <Field
         label={`Search ${definition.title.toLowerCase()}`}
         value={search}

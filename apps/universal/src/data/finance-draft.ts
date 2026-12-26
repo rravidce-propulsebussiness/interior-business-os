@@ -56,7 +56,7 @@ function paise(value: string) {
   return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
 }
 
-function money(value: number) {
+export function money(value: number) {
   const whole = Math.floor(value / 100).toLocaleString('en-IN');
   return 'INR ' + whole + '.' + String(value % 100).padStart(2, '0');
 }
@@ -105,5 +105,10 @@ export function reviewFinance(module: string, data: WorkspaceData) {
         footer: 'Not a tax invoice, receipt or proof of payment.',
       }
     : null;
-  return { issues, document, total: valid ? money(total) : null };
+  return {
+    issues,
+    document,
+    total: valid ? money(total) : null,
+    paise: valid ? total : null,
+  };
 }

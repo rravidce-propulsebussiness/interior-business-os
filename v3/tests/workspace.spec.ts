@@ -835,6 +835,10 @@ test('expense draft survives offline register navigation', async ({
   await fill(/^Tax amount/, '20.05');
   await saved(page);
   await expect(page.getByText('Total · INR 1,270.55')).toBeVisible();
+  await page.goto('/modules/reports');
+  await page.getByRole('button', { name: 'Finance draft summary' }).click();
+  await expect(page.getByText('Expenses · 1 · INR 1,270.55')).toBeVisible();
+  await page.getByRole('button', { name: 'Back to reports' }).click();
   await page.goto('/modules/expenses');
   await page.getByRole('button', { name: 'Open EXP-001' }).click();
   await saved(page);

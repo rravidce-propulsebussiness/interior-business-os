@@ -1,0 +1,68 @@
+import { money, reviewFinance } from './finance-draft.ts';
+import type { ScopedWorkspaceStore } from './workspace-types.ts';
+
+type Source = Pick<ScopedWorkspaceStore, 'mode' | 'can' | 'listDrafts'>;
+const modules = ['finance', 'expenses', 'payments'] as const;
+
+export function canReviewFinance(store: Source) {
+  return (
+    store.mode === 'fixture' &&
+    store.can('draft:read', 'reports') &&
+    modules.every((key) => store.can('draft:read', key))
+  );
+}
+
+export async function financeReport(store: Source, current: () => boolean) {
+  const check = () => {
+    if (!current() || !canReviewFinance(store))
+      throw Error('Report access changed');
+  };
+  const totals = {
+    Invoices: { count: 0, amount: 0 },
+    Expenses: { count: 0, amount: 0 },
+    Incoming: { count: 0, amount: 0 },
+    Outgoing: { count: 0, amount: 0 },
+  };
+  let excluded = 0;
+  for (const module of modules) {
+    const seen = new Set<string>();
+    let after: string | undefined;
+    for (;;) {
+      check();
+      const page = await store.listDrafts(module, { limit: 50, after });
+      check();
+      if (page.length > 50) throw Error('Invalid report page');
+      for (const { id, data } of page) {
+        if (!id || seen.has(id)) throw Error('Invalid report cursor');
+        seen.add(id);
+        const amount = reviewFinance(module, data)?.paise;
+        if (!id.startsWith('financial-') || amount == null) {
+          excluded++;
+          continue;
+        }
+        const group =
+          module === 'finance'
+            ? totals.Invoices
+            : module === 'expenses'
+              ? totals.Expenses
+              : String(data.direction).trim() === 'Incoming'
+                ? totals.Incoming
+                : totals.Outgoing;
+        group.count++;
+        group.amount += amount;
+        if (!Number.isSafeInteger(group.amount))
+          throw Error('Amount exceeds exact report range');
+      }
+      if (page.length < 50) break;
+      after = page[page.length - 1]!.id;
+    }
+  }
+  return {
+    excluded,
+    rows: Object.entries(totals).map(([label, { count, amount }]) => [
+      label,
+      String(count),
+      money(amount),
+    ]),
+  };
+}
