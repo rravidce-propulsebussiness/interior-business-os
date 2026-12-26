@@ -185,8 +185,7 @@ async function callingLines(
 ) {
   const first = await callingLineChoices(request, query);
   const latest = await callingLineChoices(request, query);
-  if (latest.userId !== first.userId)
-    throw new DomainError('UNAUTHENTICATED');
+  if (latest.userId !== first.userId) throw new DomainError('UNAUTHENTICATED');
   if (JSON.stringify(first) !== JSON.stringify(latest))
     throw new DomainError('FORBIDDEN');
   const checked = universalCallingLinesResponseSchema.parse({

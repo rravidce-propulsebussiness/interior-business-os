@@ -607,9 +607,9 @@ describe('reviewed calling line directory', () => {
       data: { manager: false, line: otherId, roles: [] },
       error: null,
     });
-    expect(
-      await (await route.GET(request(directory))).json(),
-    ).toMatchObject({ lines: [otherId] });
+    expect(await (await route.GET(request(directory))).json()).toMatchObject({
+      lines: [otherId],
+    });
     expect(state.reads).toHaveLength(2);
     expect(
       state.reads.every((read) =>
@@ -626,9 +626,9 @@ describe('reviewed calling line directory', () => {
       data: { manager: false, line: null, roles: [] },
       error: null,
     });
-    expect(
-      await (await route.GET(request(directory))).json(),
-    ).toMatchObject({ lines: [] });
+    expect(await (await route.GET(request(directory))).json()).toMatchObject({
+      lines: [],
+    });
     expect(state.publicFrom).not.toHaveBeenCalled();
     expect(state.owner).not.toHaveBeenCalled();
   });
@@ -639,9 +639,9 @@ describe('reviewed calling line directory', () => {
       { ...connection, status: 'disconnected' },
       { ...connection, id: otherId },
     ]);
-    expect(
-      await (await route.GET(request(directory))).json(),
-    ).toMatchObject({ lines: [] });
+    expect(await (await route.GET(request(directory))).json()).toMatchObject({
+      lines: [],
+    });
   });
 
   it('suppresses a directory result on permission change', async () => {
