@@ -48,7 +48,9 @@ export function migrationFilenameIssues(filenames) {
   }
   for (const [version, group] of groups) {
     if (group.length > 1 && !group.every((name) => legacyNames.has(name)))
-      issues.push(`Duplicate migration version ${version}: ${group.join(', ')}`);
+      issues.push(
+        `Duplicate migration version ${version}: ${group.join(', ')}`,
+      );
   }
   return issues.sort();
 }

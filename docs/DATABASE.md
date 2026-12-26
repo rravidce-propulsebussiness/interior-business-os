@@ -2,7 +2,7 @@
 
 ## Migration filename integrity
 
-New migrations require a unique 14-digit timestamp. The fresh database verifier and CI reject new duplicate versions and malformed filenames. The historical baseline permits only the exact existing 30 colliding filenames and one short timestamp filename. Production migration history uses different timestamps for some of these files; reconcile deployed schema and migration history separately before any historical rename or repair. Do not use the exception list to permit new collisions.
+New migrations require a unique 14-digit timestamp. The fresh database verifier and CI reject new duplicate versions and malformed filenames. The historical baseline permits only the exact existing 30 colliding filenames and one short timestamp filename. Historical SQL files and applied migration records remain unchanged. Reconcile deployed schema and migration history separately before any historical rename or repair. Do not use the exception list to permit new collisions.
 
 Phase 11 adds only the data-free invoker `deployment_readiness()` RPC. Its anonymous execution grant exposes no tenant table or privileged mutation. The fresh verifier protects all 89 Phase 0–9 migration hashes and tests readiness execution/grants separately. See [Phase 11 verification](PHASE11-VERIFICATION.md) for local versus hosted acceptance.
 

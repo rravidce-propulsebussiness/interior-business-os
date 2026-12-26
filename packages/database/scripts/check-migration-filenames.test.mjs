@@ -46,7 +46,9 @@ test('a new unique version passes', () => {
 test('a resolved historical collision is permitted', () => {
   assert.doesNotThrow(() =>
     assertMigrationFilenames(
-      current.filter((name) => name !== '20261010000600_gst_billing_register.sql'),
+      current.filter(
+        (name) => name !== '20261010000600_gst_billing_register.sql',
+      ),
     ),
   );
 });
