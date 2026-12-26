@@ -1,3 +1,5 @@
+import { useWorkspace } from '../../data/WorkspaceProvider';
+import { OperationPicker } from '../../ui/OperationPicker';
 import { DraftRecovery } from '../../ui/DraftRecovery';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
@@ -18,9 +20,20 @@ export default function OperationDraft() {
   const params = useLocalSearchParams<{ action: string }>();
   const action = typeof params.action === 'string' ? params.action : '';
   const definition = operationForm(action);
+  const { store, isCurrentScope } = useWorkspace();
+  const [selection, setSelection] = useState<{
+    owner: typeof store;
+    action: string;
+    id: string;
+  } | null>(null);
+  const [picking, setPicking] = useState(false);
+  const id =
+    selection?.owner === store && selection.action === action
+      ? selection.id
+      : action;
   const draft = useDraft(
     'operation_drafts',
-    action || 'unknown',
+    id || 'unknown',
     definition ? (emptyOperationValues(action) as WorkspaceData) : {},
   );
   const { data, update, ready, status } = draft;
@@ -57,9 +70,36 @@ export default function OperationDraft() {
               : 'Saving…'}
       </Badge>
       <DraftRecovery draft={draft} />
+      {definition && ready && store?.mode === 'fixture' && (
+        <>
+          <Text style={ui.muted}>
+            {id === action ? 'Original draft' : 'Draft · ' + id.slice(-8)}
+          </Text>
+          <Button
+            title={picking ? 'Close draft list' : 'Manage drafts'}
+            secondary
+            disabled={status !== 'saved'}
+            onPress={() => setPicking(!picking)}
+          />
+          {picking && status === 'saved' && (
+            <OperationPicker
+              key={action}
+              action={action}
+              selected={id}
+              choose={(next) => {
+                if (!isCurrentScope(store)) return;
+                setReview(null);
+                setPicking(false);
+                setSelection({ owner: store, action, id: next });
+              }}
+            />
+          )}
+        </>
+      )}
       {definition && ready && (
         <Card>
           <NativeFields
+            key={id}
             fields={definition.fields}
             readOnlyKeys={definition.identityFields}
             values={data}

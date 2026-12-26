@@ -23,7 +23,7 @@ function ReferenceField({
   value: string;
   change(value: string): void;
 }) {
-  const { store, generation, isCurrentScope } = useWorkspace();
+  const { store, generation, switching, isCurrentScope } = useWorkspace();
   const [query, setQuery] = useState<{
     owner: ScopedWorkspaceStore | null;
     reference: string | undefined;
@@ -31,7 +31,9 @@ function ReferenceField({
     offset: number;
   } | null>(null);
   const currentQuery =
-    query?.owner === store && query?.reference === field.reference;
+    !switching &&
+    query?.owner === store &&
+    query?.reference === field.reference;
   const search = currentQuery ? query.search : '';
   const offset = currentQuery ? query.offset : 0;
   const [retry, setRetry] = useState(0);
@@ -56,7 +58,7 @@ function ReferenceField({
   const options = visible ? loaded.options : [];
   useEffect(() => {
     let active = true;
-    if (!store || !field.reference) return;
+    if (!store || switching || !field.reference) return;
     const reference = field.reference;
     void store
       .list(reference, { search, offset, limit: 26 })
@@ -95,6 +97,7 @@ function ReferenceField({
   }, [
     store,
     generation,
+    switching,
     field.reference,
     search,
     offset,

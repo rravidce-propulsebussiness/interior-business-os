@@ -1,12 +1,12 @@
 import { router, type Href } from 'expo-router';
-import { useState } from 'react';
+import { useWorkspaceSearch } from '../../data/use-workspace-search';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { operationFormDefinitions } from '../../domain/operation-form';
 import { Empty, Field, Notice, Screen, ui } from '../../ui/components';
 import { colors } from '../../ui/tokens';
 
 export default function Operations() {
-  const [search, setSearch] = useState('');
+  const { search, setSearch } = useWorkspaceSearch('operations');
   const tokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const groups = [
     ...new Set(operationFormDefinitions.map((item) => item.group)),

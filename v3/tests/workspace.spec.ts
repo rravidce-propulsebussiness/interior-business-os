@@ -860,3 +860,31 @@ test('expense draft survives offline register navigation', async ({
   ).toBeVisible();
   await context.setOffline(false);
 });
+
+test('independent site drafts survive offline reopening', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/operations/save_inventory_locations');
+  await offlineReady(page);
+  await context.setOffline(true);
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).click();
+  const field = page.getByRole('textbox', { name: 'Name *', exact: true });
+  await field.fill('Main warehouse');
+  await saved(page);
+  await click('Manage drafts');
+  await click('New separate draft');
+  await expect(field).toHaveValue('');
+  await field.fill('East warehouse');
+  await saved(page);
+  await page.reload();
+  await expect(field).toHaveValue('Main warehouse');
+  await click('Manage drafts');
+  await page.getByRole('button', { name: /^Open East warehouse/ }).click();
+  await expect(field).toHaveValue('East warehouse');
+  await click('Manage drafts');
+  await click('Open original draft');
+  await expect(field).toHaveValue('Main warehouse');
+  await context.setOffline(false);
+});
