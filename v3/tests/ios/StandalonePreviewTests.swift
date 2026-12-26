@@ -9,6 +9,7 @@ final class StandalonePreviewTests: XCTestCase {
     private let bundleIdentifier = "in.sghomes.businessos.v3development"
     private let draftA = "LocalIOSPreviewA123"
     private let draftB = "LocalIOSPreviewB123"
+    private var workspace = "A"
     private lazy var app = XCUIApplication(bundleIdentifier: bundleIdentifier)
     private enum AcceptanceFailure: Error { case prerequisite }
 
@@ -64,17 +65,36 @@ final class StandalonePreviewTests: XCTestCase {
     private func route(_ path: String, title: String, file: StaticString = #filePath, line: UInt = #line) throws {
         let paths = ["/modules/leads", "/settings", "/quotations", "/boq"]
         try require(paths.contains(path), "Only fixed synthetic preview routes are permitted")
-        guard let url = URL(string: "businessosv3dev://" + path) else {
-            throw AcceptanceFailure.prerequisite
+        let navigation = app.descendants(matching: .scrollView)
+            .matching(identifier: "workspace-navigation").firstMatch
+        try require(navigation.waitForExistence(timeout: 30), "Preview navigation is missing", file: file, line: line)
+        let link = navigation.descendants(matching: .any)
+            .matching(identifier: "workspace-nav:" + path).firstMatch
+        // This harness selects a phone, where the ordinary navigation scrolls
+        // horizontally. Earlier steps may have left it at either end.
+        for attempt in 0..<24 {
+            if link.exists && link.isHittable { break }
+            if attempt < 12 { navigation.swipeLeft() }
+            else { navigation.swipeRight() }
         }
-        app.open(url)
-        try require(app.wait(for: .runningForeground, timeout: 30), "Preview is not in the foreground")
-        try wait([title], file: file, line: line)
+        try require(link.exists && link.isHittable, "Preview navigation item is unreachable", file: file, line: line)
+        link.tap()
+        let content = app.descendants(matching: .any)
+            .matching(identifier: "workspace-content").firstMatch
+        let heading = content.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", title)
+        ).firstMatch
+        try require(heading.waitForExistence(timeout: 30), "Preview destination did not open", file: file, line: line)
+    }
+
+    private func waitForLeadRegister() throws {
+        let sample = workspace == "A" ? "Sample villa enquiry" : "Sample office enquiry"
+        try wait(["Open " + sample, sample])
     }
 
     private func createDraft(_ value: String) throws {
         try route("/modules/leads", title: "Leads")
-        try wait(["Open Sample villa enquiry", "Sample villa enquiry"])
+        try waitForLeadRegister()
         try tap(["New local draft"])
         try wait(["Saved locally · not submitted"])
         let field = element(["Name *", "Name"], type: .textField)
@@ -109,11 +129,12 @@ final class StandalonePreviewTests: XCTestCase {
         try route("/settings", title: "Sync & settings")
         try tap(["Switch to test workspace " + name])
         try wait(["Active synthetic workspace: " + name])
+        workspace = name
     }
 
     private func absentDraft(_ value: String) throws {
         try route("/modules/leads", title: "Leads")
-        try wait(["Open Sample villa enquiry", "Sample villa enquiry"])
+        try waitForLeadRegister()
         try require(!element(["Open " + value, value]).exists, "A draft crossed the synthetic workspace boundary")
     }
 

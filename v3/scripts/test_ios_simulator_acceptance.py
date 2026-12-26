@@ -557,6 +557,30 @@ class WireAndInventory(unittest.TestCase):
         self.assertIn('guard simulator.lowercased() == expected.lowercased() else', swift)
         self.assertLess(swift.index('guard simulator.lowercased()'), swift.index('stage("launch")'))
 
+    def test_navigation_uses_visible_links_and_confirms_the_destination(self):
+        root = Path(__file__).resolve().parents[2]
+        swift = (root / 'v3/tests/ios/StandalonePreviewTests.swift').read_text()
+        frame = (root / 'apps/universal/src/ui/WorkspaceFrame.tsx').read_text()
+        route = swift.split('private func route(', 1)[1].split('private func waitForLeadRegister()', 1)[0]
+        self.assertIn('matching(identifier: "workspace-navigation")', route)
+        self.assertIn('matching(identifier: "workspace-nav:" + path)', route)
+        self.assertIn('testID={`workspace-nav:${href}`}', frame)
+        self.assertIn('navigation.swipeLeft()', route)
+        self.assertIn('navigation.swipeRight()', route)
+        self.assertIn('link.tap()', route)
+        self.assertIn('heading.waitForExistence(', route)
+        self.assertNotIn('app.open(', route)
+
+    def test_lead_register_checks_the_active_fixture_after_workspace_switch(self):
+        root = Path(__file__).resolve().parents[2]
+        swift = (root / 'v3/tests/ios/StandalonePreviewTests.swift').read_text()
+        fixture = (root / 'apps/universal/src/data/demo-workspace.ts').read_text()
+        self.assertIn('workspace = name', swift)
+        for title in ('Sample villa enquiry', 'Sample office enquiry'):
+            self.assertIn(title, swift)
+            self.assertIn(title, fixture)
+        self.assertEqual(swift.count('try waitForLeadRegister()'), 2)
+
     def test_vertical_scrolling_is_scoped_to_the_existing_content_container(self):
         root = Path(__file__).resolve().parents[2]
         swift = (root / 'v3/tests/ios/StandalonePreviewTests.swift').read_text()

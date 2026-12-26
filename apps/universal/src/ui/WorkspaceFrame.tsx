@@ -236,6 +236,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
                 <Link href={href as Href} asChild>
                   <Pressable
                     accessibilityRole="link"
+                    testID={`workspace-nav:${href}`}
                     accessibilityState={{ selected: href === pathname }}
                     style={StyleSheet.flatten([
                       s.item,
