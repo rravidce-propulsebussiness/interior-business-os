@@ -13,7 +13,10 @@ test('ordinary V3 pushes use a separate supersedable source validation lane', ()
   assert.doesNotMatch(fast, /github\.sha/);
   assert.match(fast, /cancel-in-progress: true/);
   assert.match(fast, /uses: \.\/\.github\/actions\/v3-source-validation/);
-  assert.doesNotMatch(fast, /android-development-compile:|ios-simulator-compile:/);
+  assert.doesNotMatch(
+    fast,
+    /android-development-compile:|ios-simulator-compile:/,
+  );
 });
 
 test('full checkpoints keep native, browser and canonical release gates', () => {
