@@ -201,3 +201,19 @@ the focused 31-root backend strict configuration and focused ESLint passed.
 The independent reviewer closed the lifecycle finding from source inspection;
 its independent rerun is recorded separately when reported. Concurrent shared
 UI work and the final repository-wide run have their own acceptance checkpoints.
+
+## Staging conversation reads
+
+The related `GET /api/universal/whatsapp/read` boundary additionally requires
+`BUSINESS_OS_UNIVERSAL_STAGING_WHATSAPP_READ_ENABLED=true` and the same reviewed
+test-line enrollment. It invokes the existing caller-authorized
+`whatsapp_workspace_read` RPC for an exact line, rechecks the authorization
+before returning, and projects bounded inbox pages (25 contacts) and recent
+threads (100 events). Thread reads bind both the internal contact ID and WhatsApp
+ID. Provider IDs, raw payloads, quote metadata and structured call metadata
+are not returned. Message bodies are rendered as text; media retrieval,
+submission, read receipts, durable storage and background synchronization are
+not enabled. No complete-history or deletion-authority claim is made.
+The staging account screen offers explicit line discovery, conversation pages
+and thread reads; disconnects, account changes and lifecycle transitions retire
+the pending observations. This is not production WhatsApp module acceptance.

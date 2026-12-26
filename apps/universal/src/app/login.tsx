@@ -15,6 +15,7 @@ import type { OrganizationChoice } from '../auth/scoped-api';
 import { StagingReadControls } from '../ui/StagingReadControls';
 import { StagingAndroidRegistration } from '../ui/StagingAndroidRegistration';
 import { StagingCallingRead } from '../ui/StagingCallingRead';
+import { StagingWhatsAppInbox } from '../ui/StagingWhatsAppInbox';
 import { ProjectGatePicker } from '../ui/ProjectGatePicker';
 import {
   Badge,
@@ -427,6 +428,9 @@ export default function SignIn() {
           )}
           {auth.organizationId && (
             <StagingCallingRead key={epoch} online={online} disabled={busy} />
+          )}
+          {auth.organizationId && (
+            <StagingWhatsAppInbox key={epoch} online={online} disabled={busy} />
           )}
           <Button title="Sign out" secondary onPress={() => void signOut()} />
         </Card>

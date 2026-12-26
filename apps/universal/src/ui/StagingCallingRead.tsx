@@ -113,10 +113,7 @@ export function StagingCallingRead({
               : 'Could not verify the reviewed calling lines.',
         });
       } else {
-        const result = await transport.incoming(
-          requestId,
-          controller.signal,
-        );
+        const result = await transport.incoming(requestId, controller.signal);
         if (!current()) return;
         if (
           result.kind !== 'observed' ||

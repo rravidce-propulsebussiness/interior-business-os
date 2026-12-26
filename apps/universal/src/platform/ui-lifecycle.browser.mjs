@@ -642,7 +642,10 @@ test('calling screen retires a delayed directory on account replacement', async 
   await page
     .getByRole('button', { name: 'Refresh reviewed calling lines' })
     .waitFor();
-  assert.equal(await page.getByRole('button', { name: /Check line/ }).count(), 0);
+  assert.equal(
+    await page.getByRole('button', { name: /Check line/ }).count(),
+    0,
+  );
   await page
     .getByRole('button', { name: 'Refresh reviewed calling lines' })
     .click();
