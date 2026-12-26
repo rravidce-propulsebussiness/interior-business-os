@@ -10,8 +10,15 @@ export function createSerializedWorkspaceDriver(
   closeConnection: () => Promise<void>,
 ): WorkspaceSqlDriver {
   let tail: Promise<unknown> = Promise.resolve();
+  let closing: Promise<void> | undefined;
+  let rollbackFailed = false;
   const enqueue = <T>(operation: () => Promise<T>): Promise<T> => {
-    const result = tail.then(operation);
+    if (closing) return Promise.reject(new Error('Workspace is closing'));
+    const result = tail.then(() => {
+      // Check at dispatch, including work queued before rollback failed.
+      if (rollbackFailed) throw new Error('Workspace must be reopened');
+      return operation();
+    });
     tail = result.then(
       () => undefined,
       () => undefined,
@@ -46,11 +53,16 @@ export function createSerializedWorkspaceDriver(
           try {
             await connection.exec('ROLLBACK');
           } catch {
-            /* Preserve the original failure. */
+            // A later write could otherwise join an uncertain transaction.
+            rollbackFailed = true;
           }
           throw error;
         }
       }),
-    close: () => enqueue(closeConnection),
+    close() {
+      // Drain accepted operations and allow cleanup even after rollback failure.
+      closing ??= tail.then(closeConnection);
+      return closing;
+    },
   };
 }
