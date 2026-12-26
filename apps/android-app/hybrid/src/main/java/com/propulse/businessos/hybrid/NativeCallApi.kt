@@ -430,14 +430,19 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
             }
             if (data != null) {
                 connection.requestMethod = "POST"
+                val replyBody = if (upload == null && target == "$origin/api/whatsapp/messages")
+                    data.toString().toByteArray(Charsets.UTF_8)
+                else null
                 if (scope != null) {
                     connection.setRequestProperty("X-Workspace-Scope", scope)
-                    connection.setFixedLengthStreamingMode(upload?.length(data) ?: data.toString().toByteArray().size)
+                    connection.setFixedLengthStreamingMode(upload?.length(data) ?: replyBody?.size ?: data.toString().toByteArray().size)
                 }
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", upload?.type ?: "application/json")
                 guarded()
-                if(upload==null)connection.outputStream.use { guarded();it.write(data.toString().toByteArray(Charsets.UTF_8)) }
+                if (replyBody != null)
+                    writeRequestBody({ connection.outputStream }, replyBody, ::guarded)
+                else if(upload==null)connection.outputStream.use { guarded();it.write(data.toString().toByteArray(Charsets.UTF_8)) }
                 else {
                     require(target=="$origin/api/mobile/editor" && scope==bound && bound.isNotEmpty())
                     connection.outputStream.use { stream ->

@@ -50,7 +50,7 @@ internal object ReplyPump {
             if(!ready){blocked.add(key);notifyChat?.invoke();continue}
             runCatching { notifyChat?.invoke() }
             val sent=runCatching { check(current() && ChatAccess.allowed(c,owner,line)); NativeCallApi(c,line).reply(to,msg.getString("body"),scope,msg.optString("replyToId")) }
-            val safeRetry=sent.exceptionOrNull() is java.net.UnknownHostException || sent.exceptionOrNull() is java.net.ConnectException
+            val safeRetry=sent.exceptionOrNull() is RequestNotSubmitted
             try{
                 queue {
                     val rows=LocalWork.queue(c)
