@@ -1,16 +1,26 @@
-import { appendFloor, maxFloors, removeFloor } from '../data/floor-rows';
+import {
+  appendFloor,
+  maxFloors,
+  quotationFloors,
+  removeFloor,
+} from '../data/floor-rows';
 import { DraftRecovery } from '../ui/DraftRecovery';
 import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import type { QuotationBoqResult } from '@business-os/core/construction-boq';
+import { useWorkspace } from '../data/WorkspaceProvider';
 import { useDraft } from '../data/use-draft';
 import {
   calculationError,
   constructionBoq,
+  constructionQuote,
   serializableData,
 } from '../domain/calculators';
-import type { WorkspaceData } from '../data/workspace-types';
+import type {
+  ScopedWorkspaceStore,
+  WorkspaceData,
+} from '../data/workspace-types';
 import { DocumentActions } from '../ui/DocumentActions';
 import {
   Badge,
@@ -33,6 +43,91 @@ const defaults: WorkspaceData = {
     },
   ],
 };
+function QuotationImport({
+  apply,
+}: {
+  apply(rows: WorkspaceData[]): void;
+}) {
+  const { store, isCurrentScope } = useWorkspace();
+  const [preview, setPreview] = useState<{
+    owner: ScopedWorkspaceStore;
+    rows: WorkspaceData[];
+    revision: number;
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  if (
+    !store ||
+    !isCurrentScope(store) ||
+    !store.can('draft:read', 'quotations') ||
+    !store.can('draft:write', 'boq')
+  )
+    return null;
+  const owner = store;
+  async function readQuote() {
+    setBusy(true);
+    setMessage('');
+    try {
+      const quote = await owner.getDraft('quotations', 'working-quotation');
+      if (!isCurrentScope(owner)) return;
+      if (!quote || quote.data.mode !== 'construction') {
+        setMessage('Save a construction quotation on this device first.');
+        return;
+      }
+      const rows = quotationFloors(quote.data);
+      constructionQuote({ rows });
+      setPreview({ owner, rows, revision: quote.revision });
+    } catch {
+      setMessage('Check the saved construction quotation and its dimensions.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (preview?.owner === owner)
+    return (
+      <Card title={`Saved quotation · revision ${preview.revision}`}>
+        {preview.rows.map((row, index) => (
+          <Text key={index} style={ui.body}>
+            {String(row.name)} · {String(row.lengthFeet)} ×{' '}
+            {String(row.widthFeet)} ft · Height {String(row.heightFeet)} ft ·{' '}
+            ₹{String(row.ratePerSqft)}/sqft
+          </Text>
+        ))}
+        <Notice>
+          This replaces the current BOQ floors and clears generated quantities.
+          Later changes to the quotation will not change this copy.
+        </Notice>
+        <View style={ui.row}>
+          <Button
+            title="Replace BOQ floors"
+            onPress={() => {
+              if (
+                !isCurrentScope(owner) ||
+                !owner.can('draft:read', 'quotations') ||
+                !owner.can('draft:write', 'boq')
+              )
+                return;
+              apply(preview.rows);
+              setPreview(null);
+            }}
+          />
+          <Button title="Cancel" secondary onPress={() => setPreview(null)} />
+        </View>
+      </Card>
+    );
+  return (
+    <View>
+      <Button
+        title="Preview saved quotation floors"
+        secondary
+        busy={busy}
+        onPress={() => void readQuote()}
+      />
+      {message && <Notice error>{message}</Notice>}
+    </View>
+  );
+}
+
 export default function Boq() {
   const draft = useDraft('boq', 'working-boq', defaults);
   const { data, update, ready, status } = draft;
@@ -85,6 +180,9 @@ export default function Boq() {
         {status === 'saved' ? 'Local draft' : status}
       </Badge>
       <DraftRecovery draft={draft} />
+      {ready && status === 'saved' && !draft.hasUnsavedInput && (
+        <QuotationImport apply={changeFloors} />
+      )}
       <Card title="Floor dimensions">
         {rows.map((row, index) => (
           <View key={index} style={ui.row}>

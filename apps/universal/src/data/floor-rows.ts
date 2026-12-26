@@ -29,3 +29,34 @@ export function appendFloor(
 export function removeFloor(rows: WorkspaceData[], index: number) {
   return rows.length > 1 ? rows.filter((_, i) => i !== index) : rows;
 }
+
+// Only transfer floor inputs. Never copy customer details, row IDs, pricing
+// adjustments, or computed results into a separate BOQ draft.
+export function quotationFloors(data: WorkspaceData): WorkspaceData[] {
+  const { rows } = data;
+  if (
+    data.mode !== 'construction' ||
+    !Array.isArray(rows) ||
+    rows.length < 1 ||
+    rows.length > maxFloors
+  )
+    throw new Error('Save a construction quotation with 1 to 18 floors first.');
+  return rows.map((row) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row))
+      throw new Error('Check the saved floor details.');
+    const floor: WorkspaceData = {};
+    for (const key of [
+      'name',
+      'lengthFeet',
+      'widthFeet',
+      'heightFeet',
+      'ratePerSqft',
+    ]) {
+      const value = row[key];
+      if (typeof value !== 'string' || !value.trim())
+        throw new Error('Complete the saved floor details first.');
+      floor[key] = value;
+    }
+    return floor;
+  });
+}

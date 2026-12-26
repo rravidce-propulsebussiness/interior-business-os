@@ -636,3 +636,39 @@ test('factory labels print one complete piece per selected paper size', async ({
     contentType: 'application/pdf',
   });
 });
+
+test('offline quotation floors replace BOQ inputs only after confirmation', async ({
+  page,
+  context,
+}) => {
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const field = (name: string) =>
+    page.getByRole('textbox', { name, exact: true });
+  await page.goto('/quotations');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await field('Floor 1 length (ft)').fill('18');
+  await field('Floor 1 width (ft)').fill('55');
+  await field('Floor 1 height (ft)').fill('11');
+  await button('Copy floor 1').click();
+  await expect(field('Floor 2 width (ft)')).toHaveValue('55');
+  await expect(page.getByText('Draft saved on this device')).toBeVisible();
+  await page.goto('/boq');
+  await button('Preview saved quotation floors').click();
+  await button('Cancel').click();
+  await expect(field('Length (ft) · 1')).toHaveValue('40');
+  await expect(field('Length (ft) · 2')).toHaveCount(0);
+  await button('Preview saved quotation floors').click();
+  await button('Replace BOQ floors').click();
+  await expect(field('Length (ft) · 2')).toHaveValue('18');
+  await expect(page.getByText('Local draft', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(field('Floor-to-floor height (ft) · 2')).toHaveValue('11');
+  await expect(field('Width (ft) · 1')).toHaveValue('55');
+  await button('Generate quantities').click();
+  await expect(page.getByText(/Generated from 2 floor/)).toBeVisible();
+  await button('Remove floor 2').click();
+  await expect(page.getByText(/Generated from 2 floor/)).toHaveCount(0);
+  await context.setOffline(false);
+});

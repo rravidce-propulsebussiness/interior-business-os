@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appendFloor, maxFloors, removeFloor } from './floor-rows.ts';
+import {
+  appendFloor,
+  maxFloors,
+  quotationFloors,
+  removeFloor,
+} from './floor-rows.ts';
 
 test('G+1 copies the selected dimensions and rate without reusing IDs', () => {
   const ground = {
@@ -36,4 +41,34 @@ test('floor actions enforce the last row and upper bounds', () => {
   const full = Array.from({ length: maxFloors }, () => ({}));
   assert.equal(appendFloor(full), full);
   assert.equal(appendFloor(full, 0), full);
+});
+
+test('quotation import isolates BOQ inputs and preserves exact decimals', () => {
+  const rows = appendFloor(appendFloor([]), 0);
+  rows[1].ratePerSqft = '1800.50';
+  const source = {
+    mode: 'construction',
+    customer: 'Private',
+    rows: rows.map((row) => ({ ...row, id: 'private', notes: 'private' })),
+  };
+  const copy = quotationFloors(source);
+  assert.deepEqual(copy, rows);
+  copy[0].name = 'Renamed';
+  assert.equal(source.rows[0].name, 'Floor 1');
+});
+
+test('quotation import rejects interior and incomplete or oversized drafts', () => {
+  const rows = appendFloor([]);
+  assert.throws(() => quotationFloors({ mode: 'interior', rows }));
+  for (const invalid of [
+    null,
+    [],
+    [null],
+    [{ ...rows[0], widthFeet: ' ' }],
+    [{ ...rows[0], name: {} }],
+    Array(maxFloors + 1).fill(rows[0]),
+  ])
+    assert.throws(() =>
+      quotationFloors({ mode: 'construction', rows: invalid }),
+    );
 });
