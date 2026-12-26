@@ -6,7 +6,9 @@ import type { SupabaseClient } from '@business-os/database';
 import { createConstructionPackagesRepository } from '@business-os/database/construction-packages';
 import {
   applyPackageFloorHeight,
+  hasPackageFloorHeightSource,
   linkedPackageFloorHeight,
+  resolveSnapshotFloorHeight,
 } from '../../pricing/construction/floor-rate-rules';
 import { projectsReadyForNewBoq } from '../boq-project-eligibility';
 import { parseSftEstimate } from '@business-os/core/sft-quotation';
@@ -298,6 +300,8 @@ export async function loadBoq({
   const requiresPackageHeight = [...scheduleByRevision.values()].some(
     (schedule) =>
       schedule.package &&
+      schedule.packageFloorHeightFeet === undefined &&
+      !hasPackageFloorHeightSource(schedule.sections ?? []) &&
       schedule.rows.some(
         (row) =>
           (row.kind ?? 'floor') === 'floor' && !(Number(row.heightFeet) > 0),
@@ -316,7 +320,11 @@ export async function loadBoq({
             ...savedSchedule,
             rows: applyPackageFloorHeight(
               savedSchedule.rows,
-              linkedPackageFloorHeight(savedSchedule.package, packages),
+              resolveSnapshotFloorHeight(
+                savedSchedule.sections ?? [],
+                linkedPackageFloorHeight(savedSchedule.package, packages),
+                savedSchedule.packageFloorHeightFeet,
+              ),
             ),
           }
         : null;

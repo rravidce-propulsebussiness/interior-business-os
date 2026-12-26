@@ -14,7 +14,9 @@ import { DomainError, idSchema, safeFailure } from '@business-os/shared';
 import { commercialServices } from '../commercial/service';
 import {
   applyPackageFloorHeight,
+  hasPackageFloorHeightSource,
   readPackageFloorHeight,
+  resolveSnapshotFloorHeight,
 } from '../pricing/construction/floor-rate-rules';
 import { snapshotConstructionPackagePdf } from '../pricing/construction/package-pdf-snapshot';
 import { encodeCustomBrandQuote } from '@business-os/core/custom-brand-quote';
@@ -462,9 +464,10 @@ export async function saveFloorwiseSftEstimate(
     // The original company package may have been deleted after this draft
     // was saved. Keep its immutable metadata only when it came from this
     // exact tenant-owned revision, not from user-supplied package details.
-    const originalPackage = existing[0]?.description
-      ? parseSftEstimate(existing[0].description)?.package
-      : undefined;
+    const originalSchedule = existing[0]?.description
+      ? parseSftEstimate(existing[0].description)
+      : null;
+    const originalPackage = originalSchedule?.package;
     const archivedPackage =
       parsed.packageId &&
       !selectedPackage &&
@@ -474,13 +477,40 @@ export async function saveFloorwiseSftEstimate(
     if (parsed.packageId && !selectedPackage && !archivedPackage)
       throw new DomainError('VALIDATION_FAILED');
 
+    const legacyMatches = originalPackage?.id
+      ? []
+      : allPackages.filter(
+          (pkg) =>
+            pkg.code === originalPackage?.code &&
+            pkg.name === originalPackage?.name,
+        );
+    const samePackage = Boolean(
+      originalSchedule &&
+        (originalPackage
+          ? originalPackage.id
+            ? originalPackage.id === parsed.packageId
+            : legacyMatches.length === 1 &&
+              legacyMatches[0]?.id === parsed.packageId
+          : !parsed.packageId),
+    );
+    const originalSections = samePackage
+      ? (originalSchedule?.sections ?? [])
+      : [];
+    const packageFloorHeight = resolveSnapshotFloorHeight(
+      hasPackageFloorHeightSource(originalSections)
+        ? originalSections
+        : (parsed.sections ?? []),
+      readPackageFloorHeight(selectedPackage?.specSections ?? []),
+      parsed.packageFloorHeightFeet ??
+        (samePackage
+          ? originalSchedule?.packageFloorHeightFeet
+          : undefined),
+    );
     const calculated = calculateSftEstimate(
       {
         ...parsed,
-        rows: applyPackageFloorHeight(
-          parsed.rows,
-          readPackageFloorHeight(selectedPackage?.specSections ?? []),
-        ),
+        packageFloorHeightFeet: packageFloorHeight,
+        rows: applyPackageFloorHeight(parsed.rows, packageFloorHeight),
       },
       options.map((o) => ({
         category: o.category,

@@ -1,6 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { DomainError } from '@business-os/shared';
 import { parseCustomBrandQuote } from '@business-os/core/custom-brand-quote';
+import {
+  calculateSftEstimate,
+  encodeSftEstimate,
+  parseSftEstimate,
+} from '@business-os/core/sft-quotation';
 
 const mock = vi.hoisted(() => ({
   service: vi.fn(),
@@ -9,13 +14,15 @@ const mock = vi.hoisted(() => ({
   commit: vi.fn(),
   preview: vi.fn(),
   packages: vi.fn(),
+  constructionPackages: vi.fn(),
+  rates: vi.fn(),
   revalidate: vi.fn(),
   snapshot: vi.fn(),
   industry: 'interior',
   revision: {} as Record<string, unknown>,
   revisionError: null as { code: string } | null,
   missingRevision: false,
-  existing: [] as Array<{ id: string }>,
+  existing: [] as Array<{ id: string; description?: string }>,
   missingProject: false,
   queries: [] as Array<{ table: string; filters: Array<[string, unknown]> }>,
 }));
@@ -25,10 +32,15 @@ vi.mock('../app/dashboard/commercial/service', () => ({
   commercialServices: mock.service,
 }));
 vi.mock('@business-os/database/construction-rates', () => ({
-  createConstructionRatesRepository: () => ({ preview: mock.preview }),
+  createConstructionRatesRepository: () => ({
+    preview: mock.preview,
+    list: mock.rates,
+  }),
 }));
 vi.mock('@business-os/database/construction-packages', () => ({
-  createConstructionPackagesRepository: () => ({}),
+  createConstructionPackagesRepository: () => ({
+    list: mock.constructionPackages,
+  }),
 }));
 vi.mock('@business-os/database/quotation-packages', () => ({
   createQuotationPackagesRepository: () => ({ list: mock.packages }),
@@ -37,7 +49,10 @@ vi.mock('../app/dashboard/pricing/construction/package-pdf-snapshot', () => ({
   snapshotConstructionPackagePdf: mock.snapshot,
 }));
 
-import { saveCustomBrandQuote } from '../app/dashboard/quotations/construction-actions';
+import {
+  saveCustomBrandQuote,
+  saveFloorwiseSftEstimate,
+} from '../app/dashboard/quotations/construction-actions';
 import { addInteriorStudioLine } from '../app/dashboard/quotations/interior-actions';
 import { applyIndustryQuotationPackage } from '../app/dashboard/quotations/industry-package-actions';
 
@@ -118,6 +133,8 @@ beforeEach(() => {
   mock.commit.mockResolvedValue(id);
   mock.preview.mockResolvedValue(currentPrice());
   mock.packages.mockResolvedValue([companyPackage()]);
+  mock.constructionPackages.mockResolvedValue([]);
+  mock.rates.mockResolvedValue([]);
   mock.permission.mockResolvedValue({});
   mock.allowed.mockReturnValue(true);
   mock.service.mockResolvedValue({
@@ -374,3 +391,170 @@ it.each(['line', 'package'] as const)(
     expect(mock.commit).not.toHaveBeenCalled();
   },
 );
+
+const heightSpecification = (height: string) => ({
+  title: 'Plinth and floor-to-floor heights',
+  description:
+    'Plinth up to 2 ft; floor-to-floor finished height ' + height + ' ft.',
+});
+const heightPackage = () => ({
+  id: optionId,
+  code: 'PREMIUM',
+  name: 'Premium',
+  description: 'Company construction package',
+  ratePerSqft: '1000',
+  status: 'active',
+  specSections: [heightSpecification('14')],
+});
+const heightInput = () => ({
+  rows: [
+    {
+      kind: 'floor',
+      name: 'Ground Floor',
+      lengthFeet: '20',
+      widthFeet: '30',
+      heightFeet: '',
+      ratePerSqft: '1000',
+    },
+    {
+      kind: 'floor',
+      name: 'First Floor',
+      lengthFeet: '20',
+      widthFeet: '30',
+      heightFeet: '12',
+      ratePerSqft: '1000',
+    },
+  ],
+  materialIds: [],
+  packageId: optionId,
+  sections: [heightSpecification('10')],
+});
+const storedHeightQuote = (
+  height: string | undefined,
+  sections = [heightSpecification('10')],
+) =>
+  encodeSftEstimate(
+    calculateSftEstimate(
+      {
+        ...heightInput(),
+        sections,
+        ...(height !== undefined ? { packageFloorHeightFeet: height } : {}),
+      },
+      [],
+      {
+        id: optionId,
+        code: 'PREMIUM',
+        name: 'Premium',
+        description: 'Company construction package',
+        ratePerSqft: '1000',
+      },
+    ),
+  );
+
+it.each([
+  { label: 'explicit clear', height: '', expected: '' },
+  { label: 'numeric snapshot', height: '10', expected: '10' },
+  { label: 'legacy written snapshot', height: undefined, expected: '10' },
+])(
+  'keeps the saved $label when a live package changes and an older client omits the field',
+  async ({ height, expected }) => {
+    mock.industry = 'construction';
+    mock.constructionPackages.mockResolvedValue([heightPackage()]);
+    mock.existing = [
+      { id: lineId, description: storedHeightQuote(height) },
+    ];
+    const result = await saveFloorwiseSftEstimate(id, 7, {
+      ...heightInput(),
+      sections: [],
+    });
+    expect(result.id).toBe(id);
+    expect(mock.commit).toHaveBeenCalledOnce();
+    const [, , , payload] = mock.commit.mock.calls[0]!;
+    const saved = parseSftEstimate(payload.description)!;
+    expect(saved.packageFloorHeightFeet).toBe(expected);
+    expect(saved.rows.map((row) => row.heightFeet)).toEqual([
+      expected,
+      '12',
+    ]);
+    expect(saved.total).toBe('1200000.00');
+    expect(mock.permission).toHaveBeenCalledWith(
+      org,
+      'quotation.override_rate',
+      { moduleKey: 'quotation' },
+    );
+    for (const query of mock.queries)
+      expect(query.filters).toContainEqual(['organization_id', org]);
+  },
+);
+
+it('preserves ambiguity as an explicit unset snapshot without adopting a later live height', async () => {
+  mock.industry = 'construction';
+  mock.constructionPackages.mockResolvedValue([heightPackage()]);
+  mock.existing = [
+    {
+      id: lineId,
+      description: storedHeightQuote(undefined, [
+        heightSpecification('10'),
+        heightSpecification('11'),
+      ]),
+    },
+  ];
+  const result = await saveFloorwiseSftEstimate(id, 7, {
+    ...heightInput(),
+    sections: [],
+  });
+  expect(result.id).toBe(id);
+  const saved = parseSftEstimate(mock.commit.mock.calls[0]![3].description)!;
+  expect(saved.packageFloorHeightFeet).toBe('');
+  expect(saved.rows.map((row) => row.heightFeet)).toEqual(['', '12']);
+});
+
+it('honors an explicit submitted clear without changing a user-entered row height', async () => {
+  mock.industry = 'construction';
+  mock.constructionPackages.mockResolvedValue([heightPackage()]);
+  mock.existing = [
+    { id: lineId, description: storedHeightQuote('10') },
+  ];
+  const result = await saveFloorwiseSftEstimate(id, 7, {
+    ...heightInput(),
+    packageFloorHeightFeet: '',
+  });
+  expect(result.id).toBe(id);
+  const saved = parseSftEstimate(mock.commit.mock.calls[0]![3].description)!;
+  expect(saved.packageFloorHeightFeet).toBe('');
+  expect(saved.rows.map((row) => row.heightFeet)).toEqual(['', '12']);
+});
+
+it('resolves a deliberately changed exact package without carrying the old package clear', async () => {
+  mock.industry = 'construction';
+  const changed = {
+    ...heightPackage(),
+    id: industryId,
+    code: 'CHANGED',
+    name: 'Changed package',
+  };
+  mock.constructionPackages.mockResolvedValue([heightPackage(), changed]);
+  mock.existing = [
+    { id: lineId, description: storedHeightQuote('') },
+  ];
+  const result = await saveFloorwiseSftEstimate(id, 7, {
+    ...heightInput(),
+    packageId: changed.id,
+    sections: [],
+  });
+  expect(result.id).toBe(id);
+  const saved = parseSftEstimate(mock.commit.mock.calls[0]![3].description)!;
+  expect(saved.package?.id).toBe(changed.id);
+  expect(saved.packageFloorHeightFeet).toBe('14');
+  expect(saved.rows.map((row) => row.heightFeet)).toEqual(['14', '12']);
+});
+
+it('rejects an invalid submitted package height before committing a quotation', async () => {
+  mock.industry = 'construction';
+  const result = await saveFloorwiseSftEstimate(id, 7, {
+    ...heightInput(),
+    packageFloorHeightFeet: '0',
+  });
+  expect(result.code).toBe('VALIDATION_FAILED');
+  expect(mock.commit).not.toHaveBeenCalled();
+});

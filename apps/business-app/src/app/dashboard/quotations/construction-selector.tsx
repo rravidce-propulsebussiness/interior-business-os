@@ -433,11 +433,12 @@ export function ConstructionSelector({
   const chosen = activePackages.find((pkg) => pkg.id === selected);
   const savedPackageUnavailable = Boolean(
     initialSchedule &&
-    !activePackages.some((pkg) =>
-      initialSchedule.package?.id
-        ? pkg.id === initialSchedule.package.id
-        : pkg.code === initialSchedule.package?.code,
-    ),
+      initialConstructionPackageSelection(
+        activePackages,
+        initialSchedule,
+        false,
+        'sft',
+      ) === SAVED_PACKAGE_OPTION,
   );
   const editingSavedPackage =
     selected === SAVED_PACKAGE_OPTION && savedPackageUnavailable;

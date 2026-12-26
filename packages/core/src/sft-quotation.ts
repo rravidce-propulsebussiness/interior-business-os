@@ -92,6 +92,7 @@ export const sftEstimateInputSchema = z
       .refine((x) => new Set(x).size === x.length),
     packageId: z.uuid().nullable().optional(),
     sections: z.array(sftSectionSchema).max(32).optional(),
+    packageFloorHeightFeet: z.union([z.literal(''), positive]).optional(),
     slabThicknessIn: slabThickness.optional(),
   })
   .strict();
@@ -137,6 +138,7 @@ const detailSchema = z
     materials: z.array(sftMaterialSchema).max(20),
     package: sftPackageSchema.optional(),
     sections: z.array(sftSectionSchema).max(32).optional(),
+    packageFloorHeightFeet: z.union([z.literal(''), positive]).optional(),
     slabThicknessIn: slabThickness.optional(),
   })
   .strict();
@@ -239,6 +241,9 @@ export function calculateSftEstimate(
     materials,
     ...(selectedPackage ? { package: selectedPackage } : {}),
     ...(input.sections ? { sections: input.sections } : {}),
+    ...(input.packageFloorHeightFeet !== undefined
+      ? { packageFloorHeightFeet: input.packageFloorHeightFeet }
+      : {}),
     ...(input.slabThicknessIn
       ? { slabThicknessIn: input.slabThicknessIn }
       : {}),

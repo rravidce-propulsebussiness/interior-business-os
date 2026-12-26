@@ -29,6 +29,7 @@ import {
   FLOOR_RATE_TITLE,
   readFloorRateDefaults,
   readPackageFloorHeight,
+  resolveSnapshotFloorHeight,
 } from '../pricing/construction/floor-rate-rules';
 import {
   propagateFloorChanges,
@@ -235,11 +236,14 @@ export function PremiumSftBuilder({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const activePackages = packages.filter((p) => p.status === 'active');
-  const previous = activePackages.find((p) =>
+  const previousMatches = activePackages.filter((p) =>
     initialSchedule?.package?.id
       ? p.id === initialSchedule.package.id
-      : p.code === initialSchedule?.package?.code,
+      : p.code === initialSchedule?.package?.code &&
+        p.name === initialSchedule?.package?.name,
   );
+  const previous =
+    previousMatches.length === 1 ? previousMatches[0] : undefined;
   const selectedPackage =
     activePackages.find((p) => p.id === selectedPackageId) ?? previous;
   const changedPackage = Boolean(
@@ -249,8 +253,12 @@ export function PremiumSftBuilder({
   const floorRateDefaults = readFloorRateDefaults(
     selectedPackage?.specSections ?? [],
   );
-  const packageFloorHeight = readPackageFloorHeight(
-    selectedPackage?.specSections ?? [],
+  const [packageFloorHeight, setPackageFloorHeight] = useState(() =>
+    resolveSnapshotFloorHeight(
+      changedPackage ? [] : (initialSchedule?.sections ?? []),
+      readPackageFloorHeight(selectedPackage?.specSections ?? []),
+      changedPackage ? undefined : initialSchedule?.packageFloorHeightFeet,
+    ),
   );
   const activeRates = rates.filter((r) => r.status === 'active');
   const [rows, setRows] = useState<Work[]>(() => {
@@ -420,6 +428,7 @@ export function PremiumSftBuilder({
           packageId?: string;
           materialIds: string[];
           slabThicknessIn?: string;
+          packageFloorHeightFeet?: unknown;
           sections: Material[];
         } | null;
         if (
@@ -430,6 +439,13 @@ export function PremiumSftBuilder({
           return;
         setRows(value.rows);
         setSections(value.sections);
+        setPackageFloorHeight((current) =>
+          resolveSnapshotFloorHeight(
+            value.sections ?? [],
+            current,
+            value.packageFloorHeightFeet,
+          ),
+        );
         setMaterialIds(value.materialIds);
         setSlabThicknessIn(value.slabThicknessIn ?? '');
         setPhoneCopy(!scratch);
@@ -472,6 +488,13 @@ export function PremiumSftBuilder({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Restore the authorized native draft after its asynchronous read.
     setRows(draft.rows as Work[]);
     setSections(draft.sections as Material[]);
+    setPackageFloorHeight((current) =>
+      resolveSnapshotFloorHeight(
+        draft.sections as Material[],
+        current,
+        draft.packageFloorHeightFeet,
+      ),
+    );
     setMaterialIds(draft.materialIds as string[]);
     setSlabThicknessIn(
       typeof draft.slabThicknessIn === 'string' ? draft.slabThicknessIn : '',
@@ -529,6 +552,7 @@ export function PremiumSftBuilder({
   const savePayload = {
     rows,
     materialIds,
+    packageFloorHeightFeet: packageFloorHeight,
     // Reuse only the package identifier from this same saved quote when the
     // source package was archived; the server verifies it against the snapshot.
     packageId:
@@ -565,6 +589,7 @@ export function PremiumSftBuilder({
         sections,
         materialIds,
         slabThicknessIn,
+        packageFloorHeightFeet: packageFloorHeight,
         packageId: selectedPackageId ?? '',
       };
       const write = recoverSavedDraft
@@ -597,6 +622,7 @@ export function PremiumSftBuilder({
     sections,
     materialIds,
     slabThicknessIn,
+    packageFloorHeight,
     selectedPackageId,
     recoverSavedDraft,
     recoveryReady,
@@ -786,6 +812,9 @@ export function PremiumSftBuilder({
             allowanceValue: s.allowanceValue ?? '',
           })),
         ),
+      );
+      setPackageFloorHeight(
+        readPackageFloorHeight(selectedPackage.specSections),
       );
       setMaterialIds([]);
       touch();
