@@ -836,7 +836,10 @@ it('registers a retained queued lead creation after fresh admission and database
   expect(owner.f.calls('commit')).toHaveLength(0);
   scheduler.configure(true);
   await scheduler.settle();
-  expect(next.submission()).toMatchObject({ id: queued.id, state: 'confirmed' });
+  expect(next.submission()).toMatchObject({
+    id: queued.id,
+    state: 'confirmed',
+  });
   expect(owner.f.calls('commit')).toHaveLength(1);
   expect(retained(owner, queued.id).entry.body).toBe(original.entry.body);
   expect(retained(owner, queued.id).origin).toEqual(original.origin);

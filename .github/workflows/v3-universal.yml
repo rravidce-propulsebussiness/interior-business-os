@@ -267,6 +267,112 @@ jobs:
           --source "$GITHUB_SHA"
           --project v3/tests/ios/BusinessOSPreviewRuntime.xcodeproj
           --output .tools/v3-ci/ios-runtime
+      - name: Summarize bounded iOS runtime evidence
+        if: always()
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          enums = {
+              'phase': {
+                  'host-prerequisites', 'fresh-simulator', 'install-preview',
+                  'xctest-runtime', 'post-runtime-integrity', 'complete',
+              },
+              'simulatorStep': {
+                  'initialization', 'create', 'verify-shutdown', 'boot',
+                  'bootstatus', 'verify-booted', 'listapps', 'parse-inventory',
+              },
+              'failure': {
+                  'command-timeout', 'command-failed', 'command-output-limit',
+                  'command-group-unsettled', 'command-descendants-remained',
+                  'invalid-json', 'duplicate-json-key',
+                  'compatible-simulator-unavailable',
+                  'simulator-ownership-unavailable', 'simulator-ownership-mismatch',
+                  'invalid-created-simulator', 'simulator-not-fresh',
+                  'invalid-installed-app-inventory', 'fresh-provenance-required',
+                  'host-architecture-not-in-preview', 'metro-listener-not-proven-absent',
+                  'runtime-xcodebuild-failed', 'exact-runtime-result-required',
+                  'runtime-result-mismatch', 'runtime-evidence-incomplete',
+                  'owned-simulator-cleanup-unverified', 'unexpected-harness-error',
+              },
+              'cleanupFailure': {'owned-simulator-cleanup-unverified'},
+          }
+          source = os.environ.get('GITHUB_SHA', '')
+          valid_source = re.fullmatch(r'[a-f0-9]{40}', source) is not None
+          safe = {
+              'sourceCommit': source if valid_source else 'unavailable',
+              'reportStatus': 'missing',
+          }
+          try:
+              root = Path('.tools/v3-ci/ios-runtime')
+              candidates = [
+                  root / 'ios-runtime.json',
+                  root / 'ios-runtime-failure.json',
+              ]
+              found = [p for p in candidates if p.exists() or p.is_symlink()]
+              if len(found) > 1:
+                  safe['reportStatus'] = 'conflicting-reports'
+              elif found:
+                  path = found[0]
+                  if (not valid_source or not path.is_file()
+                          or any(p.is_symlink() for p in (path, *path.parents))):
+                      raise ValueError()
+                  with path.open('rb') as stream:
+                      raw = stream.read(65537)
+                  if len(raw) > 65536:
+                      raise ValueError()
+                  report = json.loads(raw)
+                  reported_pass = path.name == 'ios-runtime.json'
+                  if (not isinstance(report, dict)
+                          or type(report.get('version')) is not int
+                          or report['version'] != 1
+                          or report.get('sourceCommit') != source
+                          or report.get('passed') is not reported_pass):
+                      raise ValueError()
+                  safe.update(reportStatus='present', reportedPassed=reported_pass)
+                  for key, allowed in enums.items():
+                      value = report.get(key)
+                      safe[key] = (
+                          value if isinstance(value, str) and value in allowed
+                          else 'not-recorded' if key not in report else 'unrecognized'
+                      )
+                  for key in (
+                      'commandGroupSettled', 'offlineVerified',
+                      'physicalDeviceVerified', 'productionReleaseAccepted',
+                  ):
+                      if type(report.get(key)) is bool:
+                          safe[key] = report[key]
+                  code = report.get('xcodebuildExitCode')
+                  if type(code) is int and -255 <= code <= 255:
+                      safe['xcodebuildExitCode'] = code
+                  cleanup = report.get('cleanup')
+                  if (isinstance(cleanup, dict)
+                          and type(cleanup.get('deletedOwnedSimulator')) is bool):
+                      safe['deletedOwnedSimulator'] = cleanup['deletedOwnedSimulator']
+          except (OSError, ValueError, UnicodeError, RecursionError):
+              safe = {
+                  'sourceCommit': source if valid_source else 'unavailable',
+                  'reportStatus': 'invalid-or-unreadable',
+              }
+
+          text = json.dumps(safe, sort_keys=True, separators=(',', ':'))
+          print('::notice title=iOS runtime evidence::' + text)
+          try:
+              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+                  summary.write(
+                      '\n### iOS runtime evidence\n\n' + chr(96) * 3 + 'json\n' +
+                      text + '\n' + chr(96) * 3 + '\n\n'
+                      'Reported harness status only. The runtime validation step '
+                      'and preserved artifacts remain authoritative.\n'
+                  )
+          except (KeyError, OSError):
+              print('iOS diagnostic job summary could not be written.')
+          PY
       - name: Preserve isolated simulator preview and qualified acceptance evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -448,7 +448,10 @@ it('registers a retained queued gate entry after fresh project access and databa
   await owner.connection.close();
   owner.f.setOnline(true);
   const next = await owner.f.open();
-  const editor = await next.coordinator.openEditor(draftId, owner.f.environment);
+  const editor = await next.coordinator.openEditor(
+    draftId,
+    owner.f.environment,
+  );
   const scheduler = foregroundSubmissions(next.store);
   expect(editor.submission()).toEqual(queued);
   expect(owner.f.calls('commit')).toHaveLength(0);
