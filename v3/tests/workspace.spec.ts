@@ -815,3 +815,34 @@ test('a local project pins its customer and quotation amount offline', async ({
   await expect(page.getByText('Before tax · ₹21,60,000.00')).toBeVisible();
   await context.setOffline(false);
 });
+
+test('expense draft survives offline register navigation', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/modules/expenses');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'New local draft' }).click();
+  await saved(page);
+  const fill = (name: RegExp, value: string) =>
+    page.getByRole('textbox', { name }).fill(value);
+  await fill(/^Draft reference/, 'EXP-001');
+  await fill(/^Party name/, 'Fixture supplier');
+  await fill(/^Date/, '2028-02-29');
+  await fill(/^Description/, 'Timber');
+  await fill(/^Before tax/, '1250.50');
+  await fill(/^Tax amount/, '20.05');
+  await saved(page);
+  await expect(page.getByText('Total · INR 1,270.55')).toBeVisible();
+  await page.goto('/modules/expenses');
+  await page.getByRole('button', { name: 'Open EXP-001' }).click();
+  await saved(page);
+  await expect(page.getByText('Total · INR 1,270.55')).toBeVisible();
+  await fill(/^Date/, '2027-02-29');
+  await expect(page.getByText('Total · INR 1,270.55')).toHaveCount(0);
+  await expect(
+    page.getByText('Enter a valid date in YYYY-MM-DD format.'),
+  ).toBeVisible();
+  await context.setOffline(false);
+});

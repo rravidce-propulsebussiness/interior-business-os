@@ -1,3 +1,5 @@
+import { financeKind, reviewFinance } from '../../../data/finance-draft';
+import { DocumentActions } from '../../../ui/DocumentActions';
 import { projectQuotationId } from '../../../data/project-source';
 import { ProjectDraft } from '../../../ui/ProjectDraft';
 import { isEstimateDraft } from '../../../data/estimate-drafts';
@@ -33,6 +35,8 @@ export default function Record() {
     return <VerifiedLeadRecord id={id} />;
   if (store?.mode === 'verified' && moduleId === 'projects')
     return <VerifiedProjectGate id={id} />;
+  if (financeKind(moduleId) && !id.startsWith('financial-'))
+    return <ReadOnlyRecord moduleId={moduleId} id={id} />;
   const quoteId = projectQuotationId(id);
   if (
     store?.mode === 'fixture' &&
@@ -90,6 +94,7 @@ function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
   );
   const draft = useDraft(moduleId, id, defaults);
   const { data, update, ready, status } = draft;
+  const review = ready ? reviewFinance(moduleId, data) : null;
   return (
     <Screen
       title={definition?.title ?? 'Record'}
@@ -126,6 +131,7 @@ function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
             <NativeFields
               fields={definition.fields}
               values={data}
+              issues={review?.issues}
               onChange={update}
             />
           ) : Object.keys(data).length ? (
@@ -143,6 +149,27 @@ function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
               detail="Return to the register and synchronize authorized records."
             />
           )}
+        </Card>
+      )}
+      {review && (
+        <Card title="Draft review">
+          {review.document ? (
+            <>
+              <Text style={ui.body}>Total · {review.total}</Text>
+              <DocumentActions
+                disabled={status !== 'saved'}
+                document={review.document}
+              />
+            </>
+          ) : (
+            <Notice>
+              Complete the highlighted fields to preview the draft.
+            </Notice>
+          )}
+          <Notice>
+            For review only. This draft cannot confirm a payment or post to the
+            ledger.
+          </Notice>
         </Card>
       )}
       <Notice>

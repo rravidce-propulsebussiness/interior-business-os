@@ -1,3 +1,4 @@
+import { financeKind } from '../../../data/finance-draft';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
@@ -102,7 +103,10 @@ export default function Register() {
           <Button
             title="New local draft"
             disabled={!store}
-            onPress={() => open(Crypto.randomUUID())}
+            onPress={() => {
+              const prefix = financeKind(id) ? 'financial-' : '';
+              open(prefix + Crypto.randomUUID());
+            }}
           />
         ) : undefined
       }
