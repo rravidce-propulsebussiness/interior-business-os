@@ -58,7 +58,8 @@ it does not establish all lead actions or long-lived offline authorization.
 - The durable scoped outbox and workspace store preserve local records, drafts,
   revisions, cursors and settings. Browser storage uses authenticated encryption
   and a nonextractable browser key. Native configuration requires SQLCipher and
-  SecureStore. Native encryption still requires verification in compiled apps.
+  SecureStore. Android development encryption has source-specific emulator
+  evidence below; iOS runtime and production-release verification remain pending.
 - The isolated bearer API verifies Supabase users with the public client,
   rechecks current organization authorization and retains canonical RLS. It
   exposes seven minimal directory projections for explicitly allowlisted test
@@ -170,12 +171,44 @@ preserves saved heights, explicit clears and exact legacy package identity
 through quotation draft/save and BOQ recovery. Numerical SFT/BOQ calculations
 remain unchanged. Current integration validation is linked from PR #760.
 
-All 24 added height/identity regression cases passed at the 74850b checkpoint.
-The broader source run passed 652 universal and 1,733 canonical cases, while
-formatting, generated inventory and two outdated CI-layout assertions still
-failed their gates. Their repairs require a fresh validating run. PRs #703 and
-#705 are closed in favor of #760 after their scoped tests passed; the original
-source branches remain retained.
+All 24 added height/identity regression cases passed. At d2c6aaaa, both
+the branch and PR merged-checkout source validations passed: formatting, lint,
+catalog equality, strict types, six migration tests, 527 Node tests, 97 Android
+harness tests, 46 iOS harness tests, 652 universal tests, 1,733 canonical tests,
+13 webhook tests and three dependency tests. These suites overlap other
+reported checks; harness tests do not establish device acceptance.
+The [completed source run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51990497462)
+and [PR checkpoint](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51990503956)
+retain the exact source and merge-checkout evidence.
+
+That PR checkpoint also passed three JavaScript exports, 122 real-browser
+storage/workflow tests and 33 Playwright cases using synthetic fixtures.
+The standalone Android development preview compiled and passed its package,
+test-signer and bundle checks. Its emulator result is a separate gate.
+The iOS job was cancelled before any step executed; that is unexecuted evidence,
+not an iOS compiler or runtime result. Earlier executed iOS runtime failures
+remain unresolved.
+
+PRs #703, #705 and #552 are closed in favor of #760 after their scoped
+replacement tests passed. PR #569 is closed because its one required migration
+is byte-identical in main and V3. All four source branches and the migration
+remain preserved. No branch deletion or production release followed these
+closures.
+
+The focused PR #704 reply fix is committed at 76a9f6e2. Only a failure while
+acquiring the first request-body stream is classified as pre-body retryable;
+guard, write, close and response uncertainty remain held. The retained Android
+debug build and JVM task passed. Seven source regression methods require
+explicit report confirmation; CI now preserves reports and verifies those
+method results. This change adds no universal WhatsApp send implementation.
+
+The isolated small-RCC portion of PR #680 now retains physical cuts and
+installed weight for explicitly measured sajja/shelf steel. Existing purchased
+rod and concrete formulas remain unchanged. The existing wire and steel-labour
+rules use the installed quantities, so their resulting quantities can change.
+Sixteen new cases require CI validation. Manual structural-cut overrides,
+invalid-override handling and save/report parity remain pending; PR #680 stays
+open.
 
 The new SFT snapshot reader accepts historical records. Older strict readers
 need separate compatibility and rollback verification before new snapshots

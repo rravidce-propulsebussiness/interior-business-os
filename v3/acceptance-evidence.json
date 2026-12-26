@@ -123,14 +123,151 @@
         "commentId": 8100095187,
         "replacement": 760,
         "scope": "Webhook receipt/retry fixes and thirteen executed mocked route tests"
+      },
+      {
+        "number": 552,
+        "merged": false,
+        "commentId": 8100512489,
+        "replacement": 760,
+        "scope": "Adapted height snapshots and exact package identity; 24 new cases executed successfully at d2c6"
+      },
+      {
+        "number": 569,
+        "merged": false,
+        "commentId": 8100660820,
+        "replacement": 760,
+        "scope": "Single required migration is byte-identical in main and V3; migration and source branch retained"
       }
     ],
     "originalSourceBranchesRetained": true,
     "branchesDeleted": 0,
     "productionDeployment": false,
-    "scope": "Metadata consolidation after scoped replacement verification. Overall release acceptance remains incomplete."
+    "scope": "Metadata consolidation after scoped replacement verification. Overall release acceptance remains incomplete.",
+    "partiallyAdaptedPullRequests": [
+      {
+        "number": 704,
+        "sourceCommit": "76a9f6e2ce32bb946665603728a164db83b16597",
+        "scope": "Focused pre-body reply retry classification",
+        "status": "Android debug and JVM task passed; explicit seven-method report confirmation pending"
+      },
+      {
+        "number": 680,
+        "sourceCommit": "e2c731042f664db7418863f3d866b91c1597d42c",
+        "scope": "Explicit measured small-RCC physical-cut metadata only",
+        "status": "Implementation and 16 new regression cases prepared for CI; manual structural overrides remain pending"
+      }
+    ]
   },
   "checks": [
+    {
+      "id": "published-d2c6-source-validation",
+      "status": "passed",
+      "sourceCommit": "d2c6aaaa4c52a198c2929bae1cc1d0de8cd64715",
+      "pushRunId": 51990497462,
+      "pushJobId": 160747361294,
+      "pullRequestRunId": 51990503956,
+      "pullRequestJobId": 160747382650,
+      "pullRequestCheckout": "789e84528c665168e65364d6221a2950e7f636a3",
+      "formatting": "passed",
+      "lint": "passed",
+      "catalogEquality": "passed",
+      "migrationTests": {
+        "passed": 6,
+        "failed": 0,
+        "skipped": 0
+      },
+      "nodeTests": {
+        "passed": 527,
+        "failed": 0,
+        "skipped": 0
+      },
+      "androidHarnessTests": {
+        "passed": 97,
+        "failed": 0
+      },
+      "iosHarnessTests": {
+        "passed": 46,
+        "failed": 0
+      },
+      "universalTests": {
+        "files": 35,
+        "passed": 652
+      },
+      "canonicalTests": {
+        "files": 68,
+        "passed": 1733
+      },
+      "webhookTests": {
+        "files": 2,
+        "passed": 13
+      },
+      "strictTypes": "passed",
+      "businessApplicationTypecheck": "passed",
+      "dependencyHardeningTests": {
+        "passed": 3
+      },
+      "scope": "Both the exact branch checkpoint and the PR merged checkout completed all shared source gates. The stale inventory and prior CI-layout assertions are corrected without relaxing coverage.",
+      "limitation": "Harness tests are not device execution. Source suites overlap other reported suites and do not establish all-module or production acceptance."
+    },
+    {
+      "id": "published-d2c6-exports-and-browser",
+      "status": "passed",
+      "sourceCommit": "d2c6aaaa4c52a198c2929bae1cc1d0de8cd64715",
+      "runId": 51990503956,
+      "jobId": 160749277898,
+      "checkoutCommit": "789e84528c665168e65364d6221a2950e7f636a3",
+      "webExport": "passed",
+      "androidJavaScriptExport": "passed",
+      "iosJavaScriptExport": "passed",
+      "browserStorageTests": {
+        "passed": 122,
+        "failed": 0,
+        "cancelled": 0,
+        "skipped": 0
+      },
+      "playwrightTests": {
+        "passed": 33
+      },
+      "browserEvidenceArtifactId": 17929490558,
+      "javascriptExportsArtifactId": 17929106625,
+      "scope": "Real Chromium storage and rendered universal-workspace workflows with synthetic local fixtures.",
+      "limitation": "JavaScript exports are not native binaries. Hosted tenant/provider, physical device, complete module and production acceptance remain unverified."
+    },
+    {
+      "id": "published-d2c6-native-android-compilation",
+      "status": "passed",
+      "sourceCommit": "d2c6aaaa4c52a198c2929bae1cc1d0de8cd64715",
+      "runId": 51990503956,
+      "jobId": 160749277927,
+      "checkoutCommit": "789e84528c665168e65364d6221a2950e7f636a3",
+      "artifactId": 17928989797,
+      "packageId": "in.sghomes.businessos.v3development",
+      "versionName": "0.0.1",
+      "versionCode": 1,
+      "testSigned": true,
+      "productionArtifact": false,
+      "packageAndBundleChecks": "passed",
+      "androidRuntimeAtRecordTime": "in-progress",
+      "iosJobAtThisRun": "cancelled-before-execution",
+      "scope": "Standalone development preview compiled and passed CI signer, package, architecture and embedded-bundle checks.",
+      "limitation": "No production signing, install/upgrade, physical-device or current emulator result is claimed by this compilation check. No iOS compilation or runtime step executed in this run."
+    },
+    {
+      "id": "published-76a9-retained-android-reply-build",
+      "status": "passed",
+      "sourceCommit": "76a9f6e2ce32bb946665603728a164db83b16597",
+      "runId": 51991631902,
+      "jobId": 160750988801,
+      "debugBuildAndLint": "passed",
+      "jvmTestTask": "passed",
+      "firebasePackagingGuard": "passed",
+      "debugIdentityAndAlignment": "passed",
+      "explicitSevenMethodXmlEvidence": false,
+      "unsignedPackageChecksAtRecordTime": "in-progress",
+      "productionRelease": false,
+      "scope": "The existing retained Android client compiled and its JVM task passed after the focused PR704 retry fix. Seven regression methods are in source.",
+      "limitation": "Per-method successful reports were not exposed by the failure-only report uploader in this run. The follow-up report summary requires their executed results; this check does not claim live provider or universal WhatsApp-send parity."
+    },
     {
       "id": "published-63c1c-source-validation",
       "status": "failed",
@@ -1796,12 +1933,12 @@
     "Complete normalized-domain local storage and all command-family delivery"
   ],
   "publishedCiCheckpoint": {
-    "commit": "b1234a69aa33c5f00c8fd78a45d06601a178e4ec",
-    "tree": "39683e76d361faf56a782e28bd29f2b3821bf957",
+    "commit": "e2c731042f664db7418863f3d866b91c1597d42c",
+    "tree": "bd55f8f869bd80170954df19ca0e0457bcc05322",
     "migrationPullRequest": 760,
     "productionDeployment": false,
     "validationPendingAtPublication": true,
-    "scope": "Focused migration filename and webhook fixes, shared quotation height snapshot recovery, preserved concurrent queue/dialer work and independent CI gates. Source-specific current CI is linked from draft PR760; no completed production acceptance is claimed.",
+    "scope": "Published shared-rule and canonical-flow repairs have source/browser evidence at d2c6. Focused retained-Android reply safety and measured small-RCC installed quantities are integrated for fresh CI. Full module, hosted, physical-device and production acceptance remain incomplete.",
     "executionWorkspace": {
       "status": "offline",
       "errorCode": "environment_offline",
@@ -1809,7 +1946,8 @@
       "localDailyReportSourcePublished": false,
       "refreshedInventorySourcePublished": false,
       "recoveryArchiveLibraryRetentionVerified": false
-    }
+    },
+    "latestSuccessfulSourceCheckpoint": "d2c6aaaa4c52a198c2929bae1cc1d0de8cd64715"
   },
   "databaseEvidenceArtifacts": [
     {
