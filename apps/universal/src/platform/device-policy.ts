@@ -63,21 +63,7 @@ export function createDeviceScope(options: DeviceServiceOptions) {
 }
 export type DeviceScope = ReturnType<typeof createDeviceScope>;
 
-export function normalizePhoneNumber(value: string): string {
-  if (
-    typeof value !== 'string' ||
-    value.length > 64 ||
-    !/^[+\d\s().-]+$/.test(value)
-  ) {
-    throw new Error(
-      'Enter a phone number containing digits and an optional country prefix',
-    );
-  }
-  const number = value.replace(/[\s().-]/g, '');
-  if (!/^\+?[0-9]{7,15}$/.test(number))
-    throw new Error('Phone number must contain 7 to 15 digits');
-  return number;
-}
+export { normalizePhoneNumber } from '../data/contact-review.ts';
 
 export function safeAttachmentName(value: string): string {
   const name = String(value)

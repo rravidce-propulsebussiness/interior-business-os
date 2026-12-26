@@ -1082,3 +1082,34 @@ test('offline transfers require distinct stores after reload', async ({
   ).toBeVisible();
   await context.setOffline(false);
 });
+
+test('correct and link an offline customer after reopening', async ({
+  page,
+  context,
+}) => {
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).click();
+  await page.goto('/modules/customers');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await click('New local draft');
+  await saved(page);
+  await page.getByRole('textbox', { name: /^Customer name/ }).fill('Villa B');
+  const phone = page.getByRole('textbox', { name: 'Phone', exact: true });
+  await phone.fill('123');
+  await saved(page);
+  await page.reload();
+  await expect(phone).toHaveValue('123');
+  const warning = page.getByText(/Use 7 to 15 digits/);
+  await expect(warning).toBeVisible();
+  await phone.fill('+91 90000 01234');
+  await expect(warning).toHaveCount(0);
+  await saved(page);
+  await page.goto('/quotations');
+  await click('Link customer');
+  await click('Select Villa B · +91 90000 01234');
+  await expect(
+    page.getByRole('textbox', { name: 'Customer / prospect' }),
+  ).toHaveValue('Villa B');
+  await context.setOffline(false);
+});

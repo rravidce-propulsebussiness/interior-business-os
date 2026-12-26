@@ -116,3 +116,24 @@ export async function checkProjectLink(
     project.data.project_type === mode
   );
 }
+
+export async function selectedCustomer(
+  store: SourceReader,
+  listed: Customer,
+  current: () => boolean,
+) {
+  const before = customerLink(listed);
+  if (!current()) throw Error('Customer selection expired.');
+  const draft = await store.getDraft('customers', listed.id);
+  if (!current()) throw Error('Customer selection expired.');
+  const latest = draft ?? (await store.get('customers', listed.id));
+  if (!current() || !latest) throw Error('Customer unavailable.');
+  const link = customerLink(latest);
+  if (
+    latest.module !== 'customers' ||
+    latest.data.phone !== listed.data.phone ||
+    Object.keys(link).some((key) => link[key] !== before[key])
+  )
+    throw Error('Customer changed during selection.');
+  return link;
+}

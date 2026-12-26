@@ -1,6 +1,7 @@
 import { useWorkspaceSearch } from '../data/use-workspace-search';
 import { View } from 'react-native';
-import { customerLink } from '../data/project-source';
+import { useScopedTask } from './useScopedTask';
+import { selectedCustomer } from '../data/project-source';
 import { useRegisterPage } from '../data/use-register-page';
 import type { WorkspaceData } from '../data/workspace-types';
 import { Button, Field, Notice, ui } from './components';
@@ -13,6 +14,28 @@ export function CustomerPicker({
   const { search, setSearch, offset, setOffset } =
     useWorkspaceSearch('customers');
   const page = useRegisterPage('customers', search, offset);
+  const task = useScopedTask(JSON.stringify([search, offset]));
+  const choices = page.rows.filter(({ row }) => {
+    const name = row.data.display_name;
+    return typeof name === 'string' && name.trim();
+  });
+  async function choose(row: (typeof page.rows)[number]['row']) {
+    const operation = task.begin();
+    if (!operation) return;
+    try {
+      const link = await selectedCustomer(
+        operation.store,
+        row,
+        operation.isCurrent,
+      );
+      operation.assertCurrent();
+      select(link);
+      operation.finish();
+    } catch {
+      if (operation.isCurrent()) page.retry();
+      operation.finish('Customer details changed or could not be verified.');
+    }
+  }
   return (
     <View style={{ gap: 10 }}>
       <Field
@@ -23,10 +46,11 @@ export function CustomerPicker({
       {page.error && (
         <Button title="Retry customer search" onPress={page.retry} />
       )}
-      {!page.error && !page.loading && !page.rows.length && (
+      {!!task.message && <Notice error>{task.message}</Notice>}
+      {!page.error && !page.loading && !choices.length && (
         <Notice>No customers found. Save a customer in Customers first.</Notice>
       )}
-      {page.rows.map(({ row, kind }) => {
+      {choices.map(({ row, kind }) => {
         const name = row.data.display_name;
         if (typeof name !== 'string' || !name.trim()) return null;
         const phone = row.data.phone;
@@ -36,8 +60,8 @@ export function CustomerPicker({
             key={kind + row.id}
             title={`Select ${name.trim()}${suffix}`}
             secondary
-            disabled={page.loading}
-            onPress={() => select(customerLink(row))}
+            disabled={page.loading || task.busy || !task.available}
+            onPress={() => void choose(row)}
           />
         );
       })}

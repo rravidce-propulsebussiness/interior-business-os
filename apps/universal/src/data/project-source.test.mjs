@@ -6,6 +6,7 @@ import {
   projectQuotationId,
   projectSource,
   readProjectSource,
+  selectedCustomer,
 } from './project-source.ts';
 
 const customer = {
@@ -125,5 +126,32 @@ test('project source rejects mismatched saved identities and reassignment', asyn
       quote.id,
     ),
     /quotation changed/,
+  );
+});
+
+test('customer selection rejects stale rows and expired lookups', async () => {
+  const latest = { ...customer, module: 'customers' };
+  const read = (record) =>
+    selectedCustomer({ getDraft: async () => record }, customer, () => true);
+  assert.deepEqual(await read(latest), customerLink(customer));
+  for (const patch of [
+    { id: 'other' },
+    { module: 'projects' },
+    { revision: 5 },
+    { data: { ...customer.data, phone: 'changed' } },
+    { confirmation: 'server' },
+  ])
+    await assert.rejects(read({ ...latest, ...patch }), /changed/);
+  let active = true;
+  const store = {
+    async getDraft() {
+      active = false;
+      return null;
+    },
+    get: () => assert.fail('Retired lookup must stop'),
+  };
+  await assert.rejects(
+    selectedCustomer(store, customer, () => active),
+    /expired/,
   );
 });
