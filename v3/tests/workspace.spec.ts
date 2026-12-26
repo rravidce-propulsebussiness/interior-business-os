@@ -830,6 +830,15 @@ test('a local project pins its customer and quotation amount offline', async ({
   await page.getByRole('textbox', { name: 'Floor 1 length (ft)' }).fill('18');
   await click('Open project draft');
   await expect(page.getByText('Before tax · ₹21,60,000.00')).toBeVisible();
+  await click('Open source quotation');
+  await click('Interior');
+  await click('Open project draft');
+  await expect(
+    page.getByText(/Could not verify the saved quotation and project link/),
+  ).toBeVisible();
+  await click('Construction');
+  await click('Open project draft');
+  await expect(page.getByText('Before tax · ₹21,60,000.00')).toBeVisible();
   await context.setOffline(false);
 });
 

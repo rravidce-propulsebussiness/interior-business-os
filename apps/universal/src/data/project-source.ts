@@ -76,3 +76,39 @@ export async function readProjectSource(store: SourceReader, quoteId: string) {
     throw new Error('The quotation changed during selection.');
   return { quote, customer };
 }
+
+// A later price revision may still open the pinned project. Reassigning the
+// quotation to another customer or changing the work type breaks that link.
+export async function checkProjectLink(
+  store: Pick<ScopedWorkspaceStore, 'getDraft'>,
+  quoteId: string,
+  customerId: unknown,
+  mode: unknown,
+  requireProject: boolean,
+) {
+  if (
+    !projectQuotationId('project-' + quoteId) ||
+    typeof customerId !== 'string' ||
+    !customerId.trim() ||
+    (mode !== 'construction' && mode !== 'interior')
+  )
+    return false;
+  const [quote, project] = await Promise.all([
+    store.getDraft('quotations', quoteId),
+    store.getDraft('projects', 'project-' + quoteId),
+  ]);
+  if (
+    !quote ||
+    quote.id !== quoteId ||
+    quote.data.customerId !== customerId ||
+    quote.data.mode !== mode
+  )
+    return false;
+  if (!project) return !requireProject;
+  return (
+    project.id === 'project-' + quoteId &&
+    project.data.quotationId === quoteId &&
+    project.data.customerId === customerId &&
+    project.data.project_type === mode
+  );
+}

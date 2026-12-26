@@ -1,5 +1,6 @@
-import { SiteDiary } from './SiteDiary';
 import { router, type Href } from 'expo-router';
+import { SiteDiary } from './SiteDiary';
+import { ProjectLink } from './ProjectLink';
 import { useState } from 'react';
 import { Text } from 'react-native';
 import { projectSource, readProjectSource } from '../data/project-source';
@@ -95,17 +96,27 @@ export function ProjectDraft({ quoteId }: { quoteId: string }) {
       {ready && linked && store?.can('draft:write', 'site_journals') && (
         <SiteDiary project={'project-' + quoteId} name={String(data.name)} />
       )}
-      <Button
-        title="Open source quotation"
-        secondary
-        onPress={() =>
-          router.push(
-            (quoteId === 'working-quotation'
-              ? '/quotations'
-              : `/modules/quotations/${quoteId}`) as Href,
-          )
-        }
-      />
+      {linked ? (
+        <ProjectLink
+          quoteId={quoteId}
+          data={data}
+          reverse
+          disabled={!ready || status !== 'saved'}
+        />
+      ) : (
+        <Button
+          title="Open source quotation"
+          secondary
+          disabled={!ready || busy}
+          onPress={() =>
+            router.push(
+              (quoteId === 'working-quotation'
+                ? '/quotations'
+                : `/modules/quotations/${quoteId}`) as Href,
+            )
+          }
+        />
+      )}
     </Screen>
   );
 }

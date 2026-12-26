@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  checkProjectLink,
   customerLink,
   projectQuotationId,
   projectSource,
@@ -72,4 +73,28 @@ test('an edit during customer lookup invalidates the selection', async () => {
     },
   };
   await assert.rejects(readProjectSource(store, quote.id), /changed/);
+});
+
+test('project navigation rejects reassigned quotations in either direction', async () => {
+  const project = {
+    id: 'project-' + quote.id,
+    data: projectSource(quote, customer, '100'),
+  };
+  let current = { ...quote, revision: quote.revision + 1 };
+  let saved = project;
+  const store = {
+    getDraft: async (module) => (module === 'projects' ? saved : current),
+  };
+  const linked = (id, mode, reverse = false) =>
+    checkProjectLink(store, quote.id, id, mode, reverse);
+  assert.ok(await linked(customer.id, 'construction', true));
+  current = { ...quote, data: { ...quote.data, customerId: 'another' } };
+  assert.equal(await linked('another', 'construction'), false);
+  assert.equal(await linked(customer.id, 'construction', true), false);
+  current = { ...quote, data: { ...quote.data, mode: 'interior' } };
+  assert.equal(await linked(customer.id, 'interior'), false);
+  assert.equal(await linked(customer.id, 'construction', true), false);
+  saved = null;
+  assert.ok(await linked(customer.id, 'interior'));
+  assert.equal(await linked(customer.id, 'interior', true), false);
 });

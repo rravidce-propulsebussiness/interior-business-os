@@ -1,3 +1,4 @@
+import { ProjectLink } from './ProjectLink';
 import * as Crypto from 'expo-crypto';
 import { linkedBoqPath } from '../data/estimate-drafts';
 import {
@@ -312,13 +313,10 @@ export function QuotationEditor({ id }: { id: string }) {
               />
             )}
             {data.customerId ? (
-              <Button
-                title="Open project draft"
-                secondary
+              <ProjectLink
+                quoteId={id}
+                data={data}
                 disabled={!!result.error || !ready || status !== 'saved'}
-                onPress={() =>
-                  router.push(`/modules/projects/project-${id}` as Href)
-                }
               />
             ) : (
               <Notice>Link a customer to prepare a project draft.</Notice>
