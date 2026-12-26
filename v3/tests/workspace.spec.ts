@@ -1459,6 +1459,14 @@ test('task and milestone progress remain bound to the reviewed source', async ({
     const progress = page.getByRole('textbox', { name: 'Progress % *' });
     const inProgress = page.getByRole('radio', { name: 'in progress' });
     await inProgress.click();
+    if (action === 'milestone_progress') {
+      await progress.fill('100.000001');
+      await saved(page);
+      await click('Validate draft');
+      await expect(
+        page.getByText(/Enter a percentage from 0 to 100/).first(),
+      ).toBeVisible();
+    }
     await progress.fill('25.500001');
     await saved(page);
     await page.reload();

@@ -56,3 +56,14 @@ test('approvals allow zero and reject duplicate or negative rows', () => {
     ['items.1.id', 'items.1.approved_quantity'],
   );
 });
+
+test('milestone completion rejects percentages outside the exact range', () => {
+  const check = (value) =>
+    siteQuantityIssues('milestone_progress', { completion_percentage: value });
+  for (const value of ['-0.000001', '100.000001']) {
+    assert.equal(check(value)[0].path, 'completion_percentage');
+  }
+  for (const value of ['0', '25.500001', '100', '100.000000']) {
+    assert.deepEqual(check(value), []);
+  }
+});

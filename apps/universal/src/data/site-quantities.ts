@@ -66,17 +66,17 @@ export function siteQuantityIssues(
         message: 'The agreed amount cannot be negative.',
       });
   }
+  const percentage = (path: string, value: bigint | null) => {
+    if (value !== null && (value < 0n || value > 100000000n))
+      issues.push({ path, message: 'Enter a percentage from 0 to 100.' });
+  };
+  if (action === 'milestone_progress')
+    percentage('completion_percentage', units(input.completion_percentage));
   if (action === 'work_order_progress') {
     const completed = units(input.completed_percentage);
     const accepted = units(input.accepted_percentage);
-    for (const key of ['completed_percentage', 'accepted_percentage']) {
-      const value = units(input[key]);
-      if (value !== null && (value < 0n || value > 100000000n))
-        issues.push({
-          path: key,
-          message: 'Enter a percentage from 0 to 100.',
-        });
-    }
+    percentage('completed_percentage', completed);
+    percentage('accepted_percentage', accepted);
     if (
       !issues.length &&
       completed !== null &&
