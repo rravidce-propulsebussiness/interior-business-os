@@ -1,11 +1,13 @@
 import {
+  batchPath,
   boardPageIndex,
+  cutlistId,
   validPanelNumber,
   withinPieceLimit,
   withoutPanelInputs,
 } from '../data/cutlist-batch';
 import * as Crypto from 'expo-crypto';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useMemo, useState } from 'react';
 import {
   Pressable,
@@ -90,7 +92,26 @@ const defaults: WorkspaceData = {
   labelHeight: '60',
 };
 export default function Cutlist() {
-  const draft = useDraft('cutlist', 'working-cutlist', defaults);
+  const { batch } = useLocalSearchParams<{ batch?: string }>();
+  const id = cutlistId(batch);
+  if (!id)
+    return (
+      <Screen title="Batch unavailable">
+        <Button
+          title="Saved cutlists"
+          onPress={() => router.replace('/modules/cutlist')}
+        />
+      </Screen>
+    );
+  return <BatchEditor key={id} id={id} />;
+}
+
+function BatchEditor({ id }: { id: string }) {
+  const initial =
+    id === 'working-cutlist'
+      ? defaults
+      : { ...defaults, title: 'Cutlist ' + id.slice(-8) };
+  const draft = useDraft('cutlist', id, initial);
   const { data, update, ready, status } = draft;
   const settings = useDraft(
     'cutlist-settings',
@@ -346,11 +367,37 @@ export default function Cutlist() {
       }
     >
       <DraftRecovery draft={draft} />
+      <Card title="Cutlist batch">
+        {ready && (
+          <Field
+            label="Batch name"
+            value={String(data.title ?? '')}
+            onChange={(title) => update({ title })}
+          />
+        )}
+        <View style={ui.row}>
+          <Button
+            title="Saved cutlists"
+            secondary
+            disabled={!ready || status !== 'saved'}
+            onPress={() => router.push('/modules/cutlist')}
+          />
+          <Button
+            title="New cutlist"
+            disabled={!ready || status !== 'saved'}
+            onPress={() => {
+              const next = 'batch-' + Crypto.randomUUID();
+              router.push(batchPath('cutlist', next) as Href);
+            }}
+          />
+        </View>
+      </Card>
       <Card title="Manufacturing rules">
         <Button
           title="Manufacturing settings"
           secondary
-          onPress={() => router.push('/manufacturing')}
+          disabled={!ready || status !== 'saved'}
+          onPress={() => router.push(batchPath('manufacturing', id) as Href)}
         />
         {rules.error && <Notice error>{rules.error}</Notice>}
         {!!units.length && (
@@ -594,7 +641,11 @@ export default function Cutlist() {
             </Notice>
           )}
           <ExportActions
-            name="Factory_cutlist.csv"
+            name={
+              id === 'working-cutlist'
+                ? 'Factory_cutlist.csv'
+                : 'Factory_cutlist_' + id.slice(-8) + '.csv'
+            }
             content={blockExport ? '' : factoryCsv(panels)}
             disabled={blockExport}
           />

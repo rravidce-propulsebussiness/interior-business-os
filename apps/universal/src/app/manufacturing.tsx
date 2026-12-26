@@ -1,4 +1,5 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { batchPath, cutlistId } from '../data/cutlist-batch';
 import { useState } from 'react';
 import { Text } from 'react-native';
 import { useDraft } from '../data/use-draft';
@@ -13,6 +14,8 @@ import { DraftRecovery } from '../ui/DraftRecovery';
 import { NativeFields } from '../ui/NativeFields';
 
 export default function ManufacturingSettings() {
+  const { batch } = useLocalSearchParams<{ batch?: string }>();
+  const id = cutlistId(batch);
   const draft = useDraft(
     'cutlist-settings',
     'manufacturing',
@@ -31,9 +34,14 @@ export default function ManufacturingSettings() {
       subtitle="Saved in this workspace. New or regenerated panels use the same rules as the website."
       actions={
         <Button
-          title="Back to cutlist"
+          title={id ? 'Back to cutlist' : 'Saved cutlists'}
           secondary
-          onPress={() => router.push('/cutlist')}
+          disabled={!draft.ready || draft.status !== 'saved'}
+          onPress={() =>
+            router.push(
+              (id ? batchPath('cutlist', id) : '/modules/cutlist') as Href,
+            )
+          }
         />
       }
     >

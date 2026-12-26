@@ -1,3 +1,4 @@
+import { batchPath, cutlistId } from '../../../data/cutlist-batch';
 import { useState } from 'react';
 import { canReviewFinance } from '../../../data/finance-report';
 import { FinanceReport } from '../../../ui/FinanceReport';
@@ -57,6 +58,10 @@ export default function Register() {
       </Screen>
     );
   const open = (recordId: string, localDraft = false) => {
+    if (id === 'cutlist' && localDraft && cutlistId(recordId)) {
+      router.push(batchPath('cutlist', recordId) as Href);
+      return;
+    }
     if (id === 'quotations' && localDraft && recordId === 'working-quotation') {
       router.push('/quotations');
       return;
@@ -99,6 +104,11 @@ export default function Register() {
             title="Prepare quotation"
             onPress={() => router.push('/quotations')}
             disabled={!store}
+          />
+        ) : id === 'cutlist' ? (
+          <Button
+            title="New cutlist"
+            onPress={() => open('batch-' + Crypto.randomUUID(), true)}
           />
         ) : id === 'projects' ? (
           <Button

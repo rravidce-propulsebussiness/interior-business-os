@@ -210,6 +210,15 @@ cache policy permits cache writes only on trusted `business-os-v3` pushes after
 an observed Maven Central HTTP 429 failure. Dependency pins, TLS and artifact
 acceptance remain unchanged.
 
+The [Android emulator job for e781ee1](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51928174967/job/160555763599)
+passed on the development APK. Its offline smoke artifact records absence of a
+default network, process restart recovery, quotation and BOQ calculations and
+recovery, and matching presentation across network changes. The encryption
+artifact records both wrong-key and missing-key rejection, preservation of
+committed data and successful reopening after restoration. This synthetic
+emulator evidence does not verify live sync, later commits, physical devices
+or a production release. The browser job on that revision failed separately.
+
 ## Parity and retained work
 
 The integrated new-lead slice has passed 603 universal auth/domain tests,

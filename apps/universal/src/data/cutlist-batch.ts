@@ -31,3 +31,17 @@ export function withoutPanelInputs(
     Object.entries(inputs).filter(([key]) => !key.startsWith(panelId + ':')),
   );
 }
+
+const batchId =
+  /^batch-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+export function cutlistId(value: unknown) {
+  if (value === undefined || value === 'working-cutlist')
+    return 'working-cutlist';
+  return typeof value === 'string' && batchId.test(value) ? value : null;
+}
+
+export function batchPath(page: 'cutlist' | 'manufacturing', id: string) {
+  if (!cutlistId(id)) throw Error('Invalid manufacturing batch');
+  return '/' + page + (id === 'working-cutlist' ? '' : '?batch=' + id);
+}

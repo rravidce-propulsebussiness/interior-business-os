@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  batchPath,
+  cutlistId,
   boardPageIndex,
   validPanelNumber,
   withinPieceLimit,
@@ -35,4 +37,16 @@ test('removing a panel clears only its own retained edits', () => {
   const inputs = { 'a:length': '', 'a:W1': '2', 'aa:width': '100' };
   assert.deepEqual(withoutPanelInputs(inputs, 'a'), { 'aa:width': '100' });
   assert.equal(inputs['a:length'], '');
+});
+
+test('cutlist and settings preserve batch identity and original drafts', () => {
+  const id = 'batch-00000000-0000-4000-8000-000000000001';
+  assert.equal(cutlistId(undefined), 'working-cutlist');
+  assert.equal(batchPath('cutlist', 'working-cutlist'), '/cutlist');
+  assert.equal(cutlistId(id), id);
+  for (const page of ['manufacturing', 'cutlist'])
+    assert.equal(batchPath(page, id), '/' + page + '?batch=' + id);
+  for (const value of ['', id + '/other', [id], null, 'working-quotation'])
+    assert.equal(cutlistId(value), null);
+  assert.throws(() => batchPath('cutlist', 'invalid'));
 });

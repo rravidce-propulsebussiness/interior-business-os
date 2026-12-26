@@ -922,3 +922,33 @@ test('BOQ rejects an outdated preview after another tab edits the quote', async 
   await click('Replace BOQ floors');
   await expect(copied).toHaveValue('36');
 });
+
+test('named cutlists keep separate edits and return from settings offline', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/cutlist');
+  await offlineReady(page);
+  await context.setOffline(true);
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).click();
+  const title = page.getByRole('textbox', { name: 'Batch name' });
+  const unit = page.getByRole('textbox', { name: 'Unit name' });
+  await title.fill('Kitchen batch');
+  await click('New cutlist');
+  await expect(title).toHaveValue(/^Cutlist /);
+  await title.fill('Bedroom batch');
+  await unit.fill('Wardrobe B');
+  await click('Manufacturing settings');
+  await click('Back to cutlist');
+  await expect(unit).toHaveValue('Wardrobe B');
+  await click('Saved cutlists');
+  await click('Open Kitchen batch');
+  await expect(unit).toHaveValue('Wardrobe 1');
+  await click('Saved cutlists');
+  await click('Open Bedroom batch');
+  await expect(title).toHaveValue('Bedroom batch');
+  await page.reload();
+  await expect(unit).toHaveValue('Wardrobe B');
+  await context.setOffline(false);
+});
