@@ -4,7 +4,8 @@ import {
   matchesEvidence,
   type EvidenceTarget,
 } from '../data/milestone-evidence';
-import { useLocalRows, useWorkspace } from '../data/WorkspaceProvider';
+import { useWorkspace } from '../data/WorkspaceProvider';
+import { useWorkspaceRows } from '../data/use-workspace-rows';
 import { Button, Notice, ui } from './components';
 import { useAttachmentCapture } from './useAttachmentCapture';
 
@@ -15,10 +16,12 @@ export function MilestoneEvidence({
   target: EvidenceTarget;
   saved: boolean;
 }) {
-  const { devices } = useWorkspace();
+  const workspace = useWorkspace();
+  const { devices } = workspace;
   const [offset, setOffset] = useState(0);
   const { task, capture } = useAttachmentCapture(target);
-  const { drafts, loading, error, moreDrafts } = useLocalRows(
+  const { drafts, loading, error, moreDrafts } = useWorkspaceRows(
+    workspace,
     'attachments',
     target.milestoneId,
     offset,
