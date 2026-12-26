@@ -33,6 +33,9 @@ before(async () => {
         async flush() {},
       }]));
       fixture.currentStore = fixture.stores.A;
+      fixture.callReads=[];
+      if(new URL(location.href).searchParams.get('mode')==='calling')window.fetch=(url,init)=>{const request=new URL(url);if(request.origin!=='https://staging.example.test'||request.pathname!=='/api/universal/calling/read'||init.method!=='GET')throw Error('Unexpected calling request');const pending=deferred();fixture.callReads.push({query:Object.fromEntries(request.searchParams),scope:fixture.auth.scope.capture(),...pending});return pending.promise;};
+      fixture.respondCalling=(index,value)=>{const item=fixture.callReads[index];item.resolve(Response.json({version:1,requestId:item.query.requestId,scope:{userId:item.scope.userId,organizationId:item.scope.organizationId},action:item.query.action,...value}));};
     `,
     'react-native': `
       import React from 'react';
@@ -124,20 +127,24 @@ before(async () => {
       loader: 'tsx',
       resolveDir: directory,
       contents: `
-        import React,{useLayoutEffect} from 'react';import {createRoot} from 'react-dom/client';
+        import React,{useLayoutEffect,useState,useSyncExternalStore} from 'react';import {createRoot} from 'react-dom/client';
         import {fixture} from 'test-runtime';import {FixtureWorkspace,useWorkspace} from '../data/WorkspaceProvider';
         import '../auth/client';import SignIn from './app/login';import Dashboard from './app/index';
         import {WorkspaceFrame} from './ui/WorkspaceFrame';import {NativeFields} from './ui/NativeFields';
         import {UpdateProvider,useUpdates} from './ui/UpdateProvider';
+        import {StagingCallingRead} from './ui/StagingCallingRead';
+        const subscribeCalling=listener=>fixture.auth.scope.subscribe(listener);const callingEpoch=()=>fixture.auth.scope.capture().epoch;
+        function CallingProbe(){const epoch=useSyncExternalStore(subscribeCalling,callingEpoch,callingEpoch);const [online,setOnline]=useState(true);fixture.setCallingOnline=setOnline;return <StagingCallingRead key={epoch} online={online} disabled={false}/>;}
         function UpdateProbe(){const updates=useUpdates();const {store}=useWorkspace();fixture.updates=updates;return <output id="status">{store.key+':'+updates.status.state}</output>;}
         function Contents(){const {store}=useWorkspace();const mode=new URL(location.href).searchParams.get('mode');
           useLayoutEffect(()=>{fixture.commits.push({store:store.key,text:document.getElementById('root').textContent});});
           if(mode==='login')return <SignIn/>;
+          if(mode==='calling')return <CallingProbe/>;
           if(mode==='navigation')return <WorkspaceFrame><p>Business screen</p></WorkspaceFrame>;
           if(mode==='update')return <UpdateProvider><UpdateProbe/></UpdateProvider>;
           return <><Dashboard/><NativeFields fields={[{key:'projectId',label:'Project',reference:'projects'}]} values={{}} onChange={()=>{}}/></>;
         }
-        async function start(){await fixture.authenticate('a');createRoot(document.getElementById('root')).render(<FixtureWorkspace><Contents/></FixtureWorkspace>);fixture.started=true;}
+        async function start(){await fixture.authenticate('a');if(new URL(location.href).searchParams.get('mode')==='calling')fixture.auth.selectOrganization('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');createRoot(document.getElementById('root')).render(<FixtureWorkspace><Contents/></FixtureWorkspace>);fixture.started=true;}
         void start();
       `,
     },
@@ -565,4 +572,108 @@ test('native startup restores the saved named cutlist and tracks a new batch on 
     ),
     [first, second],
   );
+});
+
+const reviewedLine = '33333333-3333-4333-8333-333333333333';
+
+async function callingFixture(t) {
+  const page = await openFixture(t, 'calling');
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page
+    .getByRole('button', { name: 'Refresh reviewed calling lines' })
+    .waitFor();
+  return page;
+}
+
+async function readCallingLines(page) {
+  await page
+    .getByRole('button', { name: 'Refresh reviewed calling lines' })
+    .click();
+  await page.waitForFunction(() => window.fixture.callReads.length === 1);
+  await page.evaluate(
+    (line) => window.fixture.respondCalling(0, { lines: [line] }),
+    reviewedLine,
+  );
+  return page.getByRole('button', { name: 'Check line 1 · 33333333' });
+}
+
+test('calling screen makes no automatic reads and checks only a selected reviewed line', async (t) => {
+  const page = await callingFixture(t);
+  assert.equal(await page.evaluate(() => window.fixture.callReads.length), 0);
+  const line = await readCallingLines(page);
+  await line.click();
+  await page.waitForFunction(() => window.fixture.callReads.length === 2);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const { action, connectionId, organizationId } =
+        window.fixture.callReads[1].query;
+      return { action, connectionId, organizationId };
+    }),
+    { action: 'incoming', connectionId: reviewedLine, organizationId: orgA.id },
+  );
+  await page.evaluate(
+    (connectionId) =>
+      window.fixture.respondCalling(1, {
+        connectionId,
+        call: { id: 'wacid.fixture', remainingMs: 2000 },
+      }),
+    reviewedLine,
+  );
+  await page.getByText(/An eligible incoming call was observed/).waitFor();
+  await page.getByText(/The observed ring window expired/).waitFor();
+  assert.equal(await page.evaluate(() => window.fixture.callReads.length), 2);
+});
+
+test('calling screen retires a delayed directory on account replacement', async (t) => {
+  const page = await callingFixture(t);
+  await page
+    .getByRole('button', { name: 'Refresh reviewed calling lines' })
+    .click();
+  await page.waitForFunction(() => window.fixture.callReads.length === 1);
+  await page.evaluate(async (organizationId) => {
+    await window.fixture.authenticate('b');
+    window.fixture.auth.selectOrganization(organizationId);
+  }, orgB.id);
+  await page.evaluate(
+    (line) => window.fixture.respondCalling(0, { lines: [line] }),
+    reviewedLine,
+  );
+  await page
+    .getByRole('button', { name: 'Refresh reviewed calling lines' })
+    .waitFor();
+  assert.equal(await page.getByRole('button', { name: /Check line/ }).count(), 0);
+  await page
+    .getByRole('button', { name: 'Refresh reviewed calling lines' })
+    .click();
+  await page.waitForFunction(() => window.fixture.callReads.length === 2);
+  assert.equal(
+    await page.evaluate(() => window.fixture.callReads[1].query.organizationId),
+    orgB.id,
+  );
+  await page.evaluate(() => window.fixture.respondCalling(1, { lines: [] }));
+  await page.getByText('No reviewed connected lines available.').waitFor();
+});
+
+test('calling screen clears line choices on background and connection changes', async (t) => {
+  const page = await callingFixture(t);
+  const line = await readCallingLines(page);
+  await line.waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await line.waitFor({ state: 'detached' });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page
+    .getByRole('button', { name: 'Refresh reviewed calling lines' })
+    .click();
+  await page.waitForFunction(() => window.fixture.callReads.length === 2);
+  await page.evaluate(() => window.fixture.setCallingOnline(false));
+  await page.evaluate(
+    (id) => window.fixture.respondCalling(1, { lines: [id] }),
+    reviewedLine,
+  );
+  await page.evaluate(() => window.fixture.setCallingOnline(true));
+  await page
+    .getByRole('button', { name: 'Refresh reviewed calling lines' })
+    .waitFor();
+  assert.equal(await line.count(), 0);
 });
