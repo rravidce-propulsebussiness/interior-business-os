@@ -6,6 +6,9 @@ import {
   UNIVERSAL_CALLING_RESPONSE_MAX_BYTES,
   UNIVERSAL_CALLING_WINDOW_SECONDS,
   universalCallingQuerySchema,
+  universalCallingLinesQuerySchema,
+  universalCallingLinesResponseSchema,
+  type UniversalCallingLinesQuery,
   universalCallingResponseSchema,
   type UniversalCallingQuery,
 } from '@business-os/core/universal-calling-read';
@@ -45,7 +48,7 @@ const connectionSchema = z
   })
   .strict();
 
-function reviewedLine(query: UniversalCallingQuery): ReviewedLine {
+function reviewedLines(): ReviewedLine[] {
   requireUniversalStaging();
   if (process.env.BUSINESS_OS_UNIVERSAL_STAGING_CALLING_ENABLED !== 'true')
     throw new DomainError('INTERNAL_ERROR');
@@ -68,7 +71,11 @@ function reviewedLine(query: UniversalCallingQuery): ReviewedLine {
       .size !== parsed.data.length
   )
     throw new DomainError('INTERNAL_ERROR');
-  const line = parsed.data.find(
+  return parsed.data;
+}
+
+function reviewedLine(query: UniversalCallingQuery): ReviewedLine {
+  const line = reviewedLines().find(
     (line) =>
       line.organizationId === query.organizationId &&
       line.connectionId === query.connectionId,
@@ -119,21 +126,98 @@ async function currentCallingScope(
   return { userId: services.user.id, connection: connection.data };
 }
 
+/** Directory choices disclose only connection IDs permitted by the same
+ * canonical manager/assigned-line rule. No provider IDs or tokens leave here. */
+async function callingLineChoices(
+  request: Request,
+  query: UniversalCallingLinesQuery,
+) {
+  const reviewed = reviewedLines().filter(
+    (line) => line.organizationId === query.organizationId,
+  );
+  if (!universalStagingOrganizations().includes(query.organizationId))
+    throw new DomainError('FORBIDDEN');
+  const services = await universalServices(request);
+  await universalOrganization(services, query.organizationId);
+  const access = await whatsappAccessForClient(
+    services.client,
+    query.organizationId,
+  );
+  const eligible = reviewed.filter(
+    (line) => access.manager || access.line === line.connectionId,
+  );
+  const choices = await Promise.all(
+    eligible.map(async (line) => {
+      const result = await services.client
+        .from('whatsapp_business_connections')
+        .select('id,organization_id,waba_id,phone_number_id,status')
+        .eq('id', line.connectionId)
+        .eq('organization_id', query.organizationId)
+        .eq('status', 'connected')
+        .maybeSingle();
+      if (result.error)
+        throw new DomainError(
+          result.error.code === '42501' ? 'FORBIDDEN' : 'INTERNAL_ERROR',
+        );
+      if (!result.data) return null;
+      const connection = connectionSchema.safeParse(result.data);
+      if (!connection.success) throw new DomainError('INTERNAL_ERROR');
+      if (
+        connection.data.id !== line.connectionId ||
+        connection.data.organization_id !== line.organizationId ||
+        connection.data.waba_id !== line.wabaId ||
+        connection.data.phone_number_id !== line.phoneNumberId
+      )
+        return null;
+      return line;
+    }),
+  );
+  return {
+    userId: services.user.id,
+    reviewed,
+    choices: choices.filter((line): line is ReviewedLine => line !== null),
+  };
+}
+
+async function callingLines(
+  request: Request,
+  query: UniversalCallingLinesQuery,
+) {
+  const first = await callingLineChoices(request, query);
+  const latest = await callingLineChoices(request, query);
+  if (latest.userId !== first.userId)
+    throw new DomainError('UNAUTHENTICATED');
+  if (JSON.stringify(first) !== JSON.stringify(latest))
+    throw new DomainError('FORBIDDEN');
+  const checked = universalCallingLinesResponseSchema.parse({
+    version: 1,
+    requestId: query.requestId,
+    scope: { userId: first.userId, organizationId: query.organizationId },
+    action: 'lines',
+    lines: first.choices.map((line) => line.connectionId),
+  });
+  return universalJson(checked);
+}
+
 /** Fixed recent read operations only. No control request can reach a provider,
  * claim/presence RPC, TURN credential issuer or business writer through here.
  */
 export async function universalCallingRead(request: Request) {
   try {
     requireUniversalStaging();
-    const parsed = universalCallingQuerySchema.safeParse(
-      universalQuery(request, [
-        'organizationId',
-        'connectionId',
-        'requestId',
-        'action',
-        'callId',
-      ]),
-    );
+    const values = universalQuery(request, [
+      'organizationId',
+      'connectionId',
+      'requestId',
+      'action',
+      'callId',
+    ]);
+    if (values.action === 'lines') {
+      const parsed = universalCallingLinesQuerySchema.safeParse(values);
+      if (!parsed.success) throw new DomainError('VALIDATION_FAILED');
+      return await callingLines(request, parsed.data);
+    }
+    const parsed = universalCallingQuerySchema.safeParse(values);
     if (!parsed.success) throw new DomainError('VALIDATION_FAILED');
     const query = parsed.data;
     const reviewed = reviewedLine(query);

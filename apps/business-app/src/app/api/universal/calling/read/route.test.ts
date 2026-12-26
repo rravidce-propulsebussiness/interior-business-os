@@ -559,3 +559,117 @@ describe('fixed staging calling reads', () => {
     expect(await response.json()).toEqual({ error: 'UNAVAILABLE' });
   });
 });
+
+describe('reviewed calling line directory', () => {
+  const secondLine = {
+    ...line,
+    connectionId: otherId,
+    phoneNumberId: '20000000000002',
+  };
+  const directory = { organizationId, requestId, action: 'lines' };
+
+  function twoLines() {
+    vi.stubEnv(
+      'BUSINESS_OS_UNIVERSAL_STAGING_WHATSAPP_LINES',
+      JSON.stringify([line, secondLine]),
+    );
+    state.rows.set('whatsapp_business_connections', [
+      connection,
+      {
+        ...connection,
+        id: otherId,
+        phone_number_id: secondLine.phoneNumberId,
+        token_ciphertext: 'not a directory field',
+      },
+    ]);
+  }
+
+  it('lists exact reviewed connected lines for a manager without provider data', async () => {
+    twoLines();
+    const response = await route.GET(request(directory));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      version: 1,
+      requestId,
+      scope: { userId, organizationId },
+      action: 'lines',
+      lines: [connectionId, otherId],
+    });
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    expect(state.verify).toHaveBeenCalledTimes(2);
+    expect(state.owner).not.toHaveBeenCalled();
+    expect(state.network).not.toHaveBeenCalled();
+  });
+
+  it('only reads the exact assigned line for a non-manager', async () => {
+    twoLines();
+    state.rpc.mockResolvedValue({
+      data: { manager: false, line: otherId, roles: [] },
+      error: null,
+    });
+    expect(
+      await (await route.GET(request(directory))).json(),
+    ).toMatchObject({ lines: [otherId] });
+    expect(state.reads).toHaveLength(2);
+    expect(
+      state.reads.every((read) =>
+        read.filters.some(
+          ([key, op, id]) => key === 'id' && op === 'eq' && id === otherId,
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it('does not read any line rows for a user without WhatsApp access', async () => {
+    twoLines();
+    state.rpc.mockResolvedValue({
+      data: { manager: false, line: null, roles: [] },
+      error: null,
+    });
+    expect(
+      await (await route.GET(request(directory))).json(),
+    ).toMatchObject({ lines: [] });
+    expect(state.publicFrom).not.toHaveBeenCalled();
+    expect(state.owner).not.toHaveBeenCalled();
+  });
+
+  it('excludes disconnected, mismatched and unreviewed provider mappings', async () => {
+    twoLines();
+    state.rows.set('whatsapp_business_connections', [
+      { ...connection, status: 'disconnected' },
+      { ...connection, id: otherId },
+    ]);
+    expect(
+      await (await route.GET(request(directory))).json(),
+    ).toMatchObject({ lines: [] });
+  });
+
+  it('suppresses a directory result on permission change', async () => {
+    twoLines();
+    state.rpc
+      .mockResolvedValueOnce({
+        data: { manager: true, line: null, roles: [] },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: { manager: false, line: otherId, roles: [] },
+        error: null,
+      });
+    const response = await route.GET(request(directory));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: 'FORBIDDEN' });
+  });
+
+  it('rejects production, foreign organizations and extra parameters', async () => {
+    expect(
+      (await route.GET(request({ ...directory, connectionId }))).status,
+    ).toBe(400);
+    expect(
+      (await route.GET(request({ ...directory, organizationId: otherId })))
+        .status,
+    ).toBe(403);
+    vi.stubEnv('APP_ENV', 'production');
+    expect((await route.GET(request(directory))).status).toBe(503);
+    expect(state.verify).not.toHaveBeenCalled();
+  });
+});

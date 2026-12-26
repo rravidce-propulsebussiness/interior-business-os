@@ -91,3 +91,35 @@ export type UniversalCallingResponse = z.infer<
   typeof universalCallingResponseSchema
 >;
 export type UniversalCallingEvent = z.infer<typeof universalCallingEventSchema>;
+
+/** Reviewed line choices are not call authority or durable workspace grants. */
+export const universalCallingLinesQuerySchema = z
+  .object({
+    organizationId: universalCallingIdentitySchema,
+    requestId: universalCallingIdentitySchema,
+    action: z.literal('lines'),
+  })
+  .strict();
+
+export const universalCallingLinesResponseSchema = z
+  .object({
+    version: z.literal(1),
+    requestId: universalCallingIdentitySchema,
+    scope: z
+      .object({
+        userId: universalCallingIdentitySchema,
+        organizationId: universalCallingIdentitySchema,
+      })
+      .strict(),
+    action: z.literal('lines'),
+    lines: z.array(universalCallingIdentitySchema).max(50),
+  })
+  .strict()
+  .refine((value) => new Set(value.lines).size === value.lines.length);
+
+export type UniversalCallingLinesQuery = z.infer<
+  typeof universalCallingLinesQuerySchema
+>;
+export type UniversalCallingLinesResponse = z.infer<
+  typeof universalCallingLinesResponseSchema
+>;
