@@ -810,7 +810,10 @@ describe('reviewed staging WhatsApp conversations', () => {
         data: { manager: false, line: connectionId, roles: [] },
         error: null,
       })
-      .mockResolvedValueOnce({ data: { rows: [preview], total: 1 }, error: null })
+      .mockResolvedValueOnce({
+        data: { rows: [preview], total: 1 },
+        error: null,
+      })
       .mockResolvedValueOnce({
         data: { manager: false, line: null, roles: [] },
         error: null,

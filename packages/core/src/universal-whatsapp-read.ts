@@ -92,7 +92,9 @@ export const whatsappReadResponseSchema = z.discriminatedUnion('action', [
       rows: z.array(whatsappMessageSchema).max(100),
     })
     .strict()
-    .refine(({ rows }) => new Set(rows.map((row) => row.id)).size === rows.length),
+    .refine(
+      ({ rows }) => new Set(rows.map((row) => row.id)).size === rows.length,
+    ),
 ]);
 export type WhatsAppReadResponse = z.infer<typeof whatsappReadResponseSchema>;
 export type WhatsAppInboxRow = z.infer<typeof whatsappInboxRowSchema>;
