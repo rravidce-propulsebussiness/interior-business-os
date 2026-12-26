@@ -1,3 +1,6 @@
+import { isEstimateDraft } from '../../../data/estimate-drafts';
+import { BoqEditor } from '../../../ui/BoqEditor';
+import { QuotationEditor } from '../../../ui/QuotationEditor';
 import { DraftRecovery } from '../../../ui/DraftRecovery';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Text } from 'react-native';
@@ -28,6 +31,15 @@ export default function Record() {
     return <VerifiedLeadRecord id={id} />;
   if (store?.mode === 'verified' && moduleId === 'projects')
     return <VerifiedProjectGate id={id} />;
+  if (
+    store?.mode === 'fixture' &&
+    isEstimateDraft(id) &&
+    store.can('draft:read', moduleId, { id }) &&
+    store.can('draft:write', moduleId, { id })
+  ) {
+    if (moduleId === 'quotations') return <QuotationEditor key={id} id={id} />;
+    if (moduleId === 'boq') return <BoqEditor key={id} id={id} />;
+  }
   return store?.mode === 'fixture' &&
     store.can('draft:read', moduleId, { id }) &&
     store.can('draft:write', moduleId, { id }) ? (

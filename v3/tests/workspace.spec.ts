@@ -711,3 +711,37 @@ test('a conflicting quotation keeps unsaved edits until confirmed discard', asyn
   await expect(other.getByText('Draft saved on this device')).toBeVisible();
   await other.close();
 });
+
+test('separate local quotations retain independent linked BOQs offline', async ({
+  page,
+  context,
+}) => {
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const field = (name: string) =>
+    page.getByRole('textbox', { name, exact: true });
+  await page.goto('/quotations');
+  await offlineReady(page);
+  await context.setOffline(true);
+  for (const length of ['18', '35']) {
+    await page.goto('/quotations');
+    await button('New quotation').click();
+    await expect(page).toHaveURL(/\/modules\/quotations\/estimate-/);
+    await field('Quotation title').fill('Estimate ' + length);
+    await field('Floor 1 length (ft)').fill(length);
+    await button('Open linked BOQ').click();
+    await expect(page).toHaveURL(/\/modules\/boq\/estimate-/);
+    await button('Preview saved quotation floors').click();
+    await button('Replace BOQ floors').click();
+    await expect(field('Length (ft) · 1')).toHaveValue(length);
+    await expect(page.getByText('Local draft', { exact: true })).toBeVisible();
+  }
+  await page.goto('/modules/quotations');
+  await button('Open Estimate 18').click();
+  await expect(field('Floor 1 length (ft)')).toHaveValue('18');
+  await button('Open linked BOQ').click();
+  await expect(field('Length (ft) · 1')).toHaveValue('18');
+  await page.reload();
+  await expect(field('Length (ft) · 1')).toHaveValue('18');
+  await context.setOffline(false);
+});

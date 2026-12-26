@@ -54,6 +54,10 @@ export default function Register() {
       router.push('/quotations');
       return;
     }
+    if (id === 'boq' && localDraft && recordId === 'working-boq') {
+      router.push('/boq');
+      return;
+    }
     router.push(`/modules/${id}/${recordId}` as Href);
   };
   const rows = entries.map((entry) =>
