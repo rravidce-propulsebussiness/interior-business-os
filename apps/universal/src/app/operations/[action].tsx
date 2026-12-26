@@ -47,10 +47,11 @@ export default function OperationDraft() {
     definition ? (emptyOperationValues(action) as WorkspaceData) : {},
   );
   const { data, update, ready, status } = draft;
-  const attempt = useRef(0);
+  const attempt = useRef({ sequence: 0 });
   useLayoutEffect(() => {
+    const requests = attempt.current;
     return () => {
-      attempt.current++;
+      requests.sequence++;
     };
   }, [store, data, generation, action, id]);
   const [review, setReview] = useState<{
@@ -72,9 +73,10 @@ export default function OperationDraft() {
   async function reviewDraft(selected?: string) {
     if (!store || !ready || !isCurrentScope(store, undefined, generation))
       return;
-    const token = ++attempt.current;
+    const token = ++attempt.current.sequence;
     const live = () =>
-      token === attempt.current && isCurrentScope(store, undefined, generation);
+      token === attempt.current.sequence &&
+      isCurrentScope(store, undefined, generation);
     const show = (valid: boolean, issues: FormIssues) => {
       if (live()) setReview({ action, data, generation, valid, issues });
     };

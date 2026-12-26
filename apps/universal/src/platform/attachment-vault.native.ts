@@ -201,6 +201,7 @@ export function createNativeAttachmentVault(owner: DeviceScope) {
   }
   return {
     saveBytes,
+    readBytes,
     savePickedUri,
     discardPickedUri,
     exportForOs,

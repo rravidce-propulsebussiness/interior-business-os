@@ -1,3 +1,4 @@
+import { textPreview } from './text-preview.ts';
 import { createBrowserAttachmentVault } from './attachment-vault.web.ts';
 import {
   ALLOWED_ATTACHMENT_TYPES,
@@ -182,6 +183,7 @@ export function createDeviceServices(
         anchor.remove();
       }
     },
+    previewText: (file) => textPreview(file, vault.read, owner.check),
     deleteAttachment: vault.remove,
     async openPhoneDialer(phoneNumber) {
       owner.check();

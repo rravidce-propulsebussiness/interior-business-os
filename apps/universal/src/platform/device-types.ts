@@ -65,6 +65,9 @@ export interface DeviceServices {
     document: DocumentSpec,
     beforePrint?: () => Promise<void>,
   ): Promise<void>;
+  previewText(
+    attachment: LocalAttachment,
+  ): Promise<{ text: string; truncated: boolean }>;
   printAttachment(attachment: LocalAttachment): Promise<void>;
   shareAttachment(attachment: LocalAttachment): Promise<void>;
   deleteAttachment(attachment: LocalAttachment): Promise<void>;

@@ -1,3 +1,4 @@
+import { textPreview } from './text-preview.ts';
 import * as Device from 'expo-device';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
@@ -172,6 +173,7 @@ export function createDeviceServices(
           : {}),
       });
     },
+    previewText: (file) => textPreview(file, vault.readBytes, owner.check),
     deleteAttachment: vault.remove,
     async openPhoneDialer(phoneNumber) {
       owner.check();
