@@ -83,6 +83,42 @@ const groupKey = (panel: CutlistPanel | BoardLayout) =>
     panel.finish,
   ]);
 
+function panelOrientations(panel: CutlistPanel, allowRotation: boolean) {
+  const { length, width, grain } = panel;
+  const canRotate = allowRotation && grain !== 'length';
+  const canUseOriginal = grain !== 'width';
+  return [
+    ...(canUseOriginal ? [{ length, width, rotated: false }] : []),
+    ...(!canRotate || (canUseOriginal && length === width)
+      ? []
+      : [{ length: width, width: length, rotated: true }]),
+  ];
+}
+
+export function checkBoardFit(
+  panels: readonly CutlistPanel[],
+  board: BoardSize,
+  trim: number,
+) {
+  const fits = (panel: CutlistPanel, sheet: BoardSize) =>
+    panelOrientations(panel, true).some(
+      ({ length, width }) =>
+        length <= sheet.length - trim * 2 && width <= sheet.width - trim * 2,
+    );
+  const missing = panels.filter((panel) => !fits(panel, board));
+  if (!missing.length) return;
+  const alternative = BOARD_SIZES.find((sheet) =>
+    panels.every((panel) => fits(panel, sheet)),
+  );
+  const codes = missing.slice(0, 5).map((panel) => panel.code);
+  const extra =
+    missing.length > 5 ? ' and ' + (missing.length - 5) + ' more' : '';
+  const advice = alternative
+    ? `Select the ${alternative.label} in Board optimization to fit all panels.`
+    : 'No listed board fits all panels. Check trim, grain and panel dimensions.';
+  throw Error('Unplaced panels: ' + codes.join(', ') + extra + '. ' + advice);
+}
+
 /** Rotation-aware largest-first nesting with trim and saw-kerf allowances. */
 export function optimizeBoardLayout(
   panels: readonly CutlistPanel[],
@@ -102,17 +138,8 @@ export function optimizeBoardLayout(
     })),
   );
   pieces.sort((a, b) => b.area - a.area);
-  const orientations = (panel: CutlistPanel) => {
-    const { length, width, grain } = panel;
-    const canRotate = allowRotation && grain !== 'length';
-    const canUseOriginal = grain !== 'width';
-    return [
-      ...(canUseOriginal ? [{ length, width, rotated: false }] : []),
-      ...(!canRotate || (canUseOriginal && length === width)
-        ? []
-        : [{ length: width, width: length, rotated: true }]),
-    ];
-  };
+  const orientations = (panel: CutlistPanel) =>
+    panelOrientations(panel, allowRotation);
 
   for (const piece of pieces) {
     const key = groupKey(piece.panel);

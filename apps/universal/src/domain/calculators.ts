@@ -12,6 +12,7 @@ import {
   BOARD_SIZES,
   CUTLIST_ITEMS,
   DEFAULT_CUTLIST_OPTIONS,
+  checkBoardFit,
   createCutlistPanel,
   cutlistPanels,
   generateWardrobePanels,
@@ -277,13 +278,10 @@ export function boardPlan(
       throw new Error('Trim and kerf must be from 0 to 100 mm.');
     return Number(value);
   };
-  const layouts = optimizeBoardLayout(
-    panels,
-    board,
-    allowance(trim),
-    allowance(kerf),
-    true,
-  );
+  const trimMm = allowance(trim);
+  const kerfMm = allowance(kerf);
+  checkBoardFit(panels, board, trimMm);
+  const layouts = optimizeBoardLayout(panels, board, trimMm, kerfMm, true);
   assertBoardCoverage(panels, layouts);
   return { board, layouts };
 }

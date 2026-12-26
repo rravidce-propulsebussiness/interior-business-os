@@ -650,6 +650,7 @@ test('factory labels print one complete piece per selected paper size', async ({
     .getByRole('button', { name: 'Print draft / save PDF', exact: true })
     .last();
   await expect(page.getByText(/Unplaced panels: WR-BP/)).toBeVisible();
+  await expect(page.getByText(/Select the 8 × 6 ft board/)).toBeVisible();
   await expect(printLabels).toBeDisabled();
   await page.getByRole('button', { name: '8 × 6 ft board' }).click();
   await expect(page.getByTestId('board-count')).toContainText('7 pieces');

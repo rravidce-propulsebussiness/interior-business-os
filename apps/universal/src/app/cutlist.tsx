@@ -595,6 +595,7 @@ function BatchEditor({ id }: { id: string }) {
           onPress={addCustomPanel}
         />
       </Card>
+      {plan.error && <Notice error>{plan.error}</Notice>}
       {!!panels.length && (
         <Card title={`Factory panels · ${panels.length} rows`}>
           <DocumentActions
@@ -927,7 +928,6 @@ function BatchEditor({ id }: { id: string }) {
             onChange={(kerf) => update({ kerf })}
           />
         </View>
-        {plan.error && <Notice error>{plan.error}</Notice>}
         {plan.value && (
           <>
             <Text testID="board-count" style={ui.body}>

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { optimizeBoardLayout } from '../../../../packages/cutlist-engine/src/board-optimizer.ts';
+import {
+  BOARD_SIZES,
+  checkBoardFit,
+  optimizeBoardLayout,
+} from '../../../../packages/cutlist-engine/src/board-optimizer.ts';
 import { assertBoardCoverage } from './board-coverage.ts';
 
 const board = { length: 2440, width: 1220 };
@@ -40,4 +44,15 @@ test('material separators cannot combine incompatible sheet finishes', () => {
   const boards = plan([a, b]);
   assert.equal(boards.length, 2);
   assertBoardCoverage([a, b], boards);
+});
+
+test('board advice respects both trimmed edges, grain and all panels', () => {
+  const back = { ...panel, length: 2100, width: 1764, grain: 'length' };
+  const check = (items, t = 10) => checkBoardFit(items, BOARD_SIZES[0], t);
+  assert.throws(() => check([back]), /Select the 8 × 6 ft board/);
+  assert.doesNotThrow(() => checkBoardFit([back], BOARD_SIZES[1], 33));
+  assert.throws(() => check([back], 34), /No listed board/);
+  const side = { ...panel, length: 700, width: 2600 };
+  assert.throws(() => check([back, side]), /Select the 9 × 6 ft board/);
+  assert.throws(() => check([{ ...back, grain: 'width' }]), /No listed board/);
 });
