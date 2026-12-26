@@ -64,6 +64,8 @@ test('quotation import rejects interior and incomplete or oversized drafts', () 
     null,
     [],
     [null],
+    [{ ...rows[0], kind: 'additional' }],
+    [{ ...rows[0], unit: 'wall_sqft' }],
     [{ ...rows[0], widthFeet: ' ' }],
     [{ ...rows[0], name: {} }],
     Array(maxFloors + 1).fill(rows[0]),

@@ -1,3 +1,7 @@
+import {
+  constructionSummary,
+  interiorSummary,
+} from '../data/quotation-summary';
 import { appendFloor, maxFloors, removeFloor } from '../data/floor-rows';
 import { DraftRecovery } from '../ui/DraftRecovery';
 import { router, type Href } from 'expo-router';
@@ -49,14 +53,17 @@ export default function Quotations() {
   const rows = (Array.isArray(data[key]) ? data[key] : []) as WorkspaceData[];
   const result = useMemo(() => {
     try {
-      return {
-        value: construction
-          ? constructionQuote(data).total
-          : interiorQuote(data).totals.final_amount,
-        error: '',
-      };
+      const summary = construction
+        ? constructionSummary(constructionQuote(data), inr)
+        : interiorSummary(interiorQuote(data), String(data.discount), inr);
+      return { ...summary, error: '' };
     } catch (error) {
-      return { value: '', error: calculationError(error) };
+      return {
+        value: '',
+        details: [],
+        totals: [],
+        error: calculationError(error),
+      };
     }
   }, [data, construction]);
   const editRow = (index: number, patch: WorkspaceData) =>
@@ -233,6 +240,23 @@ export default function Quotations() {
             </Card>
           )}
           <Card title="Calculated estimate">
+            {result.details.map((line, index) => (
+              <Text key={index} style={ui.body}>
+                {line.join(' · ')}
+              </Text>
+            ))}
+            {result.totals.map((line) => (
+              <Text key={line[0]} style={ui.body}>
+                {line.join(' · ')}
+              </Text>
+            ))}
+            {!construction && !result.error && (
+              <Text style={ui.muted}>
+                The total uses unrounded amounts. Displayed amounts are rounded
+                to the nearest paisa.
+              </Text>
+            )}
+            <Text style={ui.muted}>Total before tax</Text>
             <Text
               testID="quotation-total"
               style={{ ...ui.section, fontSize: 30 }}
@@ -272,14 +296,16 @@ export default function Quotations() {
                     ),
                   },
                   {
+                    heading: 'Calculated amounts',
+                    columns: ['Description', 'Measurement', 'Amount'],
+                    rows: result.details,
+                  },
+                  {
                     heading: 'Estimate',
-                    columns: ['Description', 'Amount'],
+                    columns: ['Description', 'Value'],
                     rows: [
+                      ...result.totals,
                       ['Total before tax', inr(result.value || 0)],
-                      [
-                        'Discount (%)',
-                        construction ? 'Not applied' : String(data.discount),
-                      ],
                     ],
                   },
                 ],

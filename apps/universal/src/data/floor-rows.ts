@@ -44,6 +44,11 @@ export function quotationFloors(data: WorkspaceData): WorkspaceData[] {
   return rows.map((row) => {
     if (!row || typeof row !== 'object' || Array.isArray(row))
       throw new Error('Check the saved floor details.');
+    if (
+      (row.kind !== undefined && row.kind !== 'floor') ||
+      (row.unit !== undefined && row.unit !== 'sqft')
+    )
+      throw new Error('Only construction floors can be copied to a BOQ.');
     const floor: WorkspaceData = {};
     for (const key of [
       'name',

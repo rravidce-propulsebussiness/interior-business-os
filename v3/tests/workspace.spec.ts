@@ -389,6 +389,7 @@ test('quotation uses shared decimal calculations and retains its inputs', async 
   await page
     .getByRole('textbox', { name: 'Quotation discount (%)', exact: true })
     .fill('10');
+  await expect(page.getByText('Discount (10%) · ₹12.56')).toBeVisible();
   await expect(page.getByTestId('quotation-total')).toHaveText('₹113.06');
   await expect(page.getByText('Draft saved on this device')).toBeVisible();
   await page.reload();
@@ -653,6 +654,10 @@ test('offline quotation floors replace BOQ inputs only after confirmation', asyn
   await field('Floor 1 height (ft)').fill('11');
   await button('Copy floor 1').click();
   await expect(field('Floor 2 width (ft)')).toHaveValue('55');
+  await expect(page.getByText('Built-up area · 1980.00 sqft')).toBeVisible();
+  await expect(page.getByTestId('quotation-total')).toHaveText(
+    '₹35,64,000.00',
+  );
   await expect(page.getByText('Draft saved on this device')).toBeVisible();
   await page.goto('/boq');
   await button('Preview saved quotation floors').click();
