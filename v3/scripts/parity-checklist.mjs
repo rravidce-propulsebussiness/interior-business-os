@@ -16,6 +16,12 @@ const observations = {
     'apps/universal/src/data/site-quantities.test.mjs',
     'Verify subcontractor authorization, measurement review and certification',
   ],
+  project_snags: [
+    'Local assignment and repair notes stay with the selected snag version',
+    'local',
+    'apps/universal/src/data/operation-source.test.mjs',
+    'Verify assignment permissions, resolution evidence and closure on staging',
+  ],
   project_inspections: [
     'Draft decision checks against the original inspection checklist',
     'local',

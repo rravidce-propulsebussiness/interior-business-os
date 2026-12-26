@@ -1280,3 +1280,26 @@ test('attendance stays with the selected date offline', async ({
   await expect(page.getByText(/Attendance draft saved locally/)).toBeVisible();
   await context.setOffline(false);
 });
+
+test('offline snag assignment cannot move to another defect', async ({
+  page,
+  context,
+}) => {
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).click();
+  await page.goto('/operations/snag_assign');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await click('Villa door gap');
+  await expect(page.getByText('Selected version 1')).toBeVisible();
+  await click('Villa inspector');
+  await saved(page);
+  await page.reload();
+  await click('Villa window gap');
+  await expect(
+    page.getByText(/Use a separate draft for another snag/).first(),
+  ).toBeVisible();
+  await click('Validate draft');
+  await expect(page.getByText(/draft passes the existing/)).toBeVisible();
+  await context.setOffline(false);
+});

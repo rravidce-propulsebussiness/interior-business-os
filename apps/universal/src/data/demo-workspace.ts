@@ -154,6 +154,50 @@ export async function seedDemoWorkspace(store: ScopedWorkspaceStore) {
         designation: 'Supervisor',
       },
     },
+    {
+      kind: 'upsert',
+      module: 'vendors',
+      id: '00000000-0000-4000-8000-000000000116',
+      revision: 1,
+      status: 'active',
+      data: {
+        name: second ? 'Office joinery' : 'Villa joinery',
+        version: 1,
+      },
+    },
+    {
+      kind: 'upsert',
+      module: 'members',
+      id: '00000000-0000-4000-8000-000000000115',
+      revision: 1,
+      status: 'active',
+      data: {
+        name: second ? 'Office inspector' : 'Villa inspector',
+        version: 1,
+      },
+    },
+    {
+      kind: 'upsert',
+      module: 'project_snags',
+      id: '00000000-0000-4000-8000-000000000114',
+      revision: 1,
+      status: 'open',
+      data: {
+        title: second ? 'Office window gap' : 'Villa window gap',
+        version: 1,
+      },
+    },
+    {
+      kind: 'upsert',
+      module: 'project_snags',
+      id: '00000000-0000-4000-8000-000000000113',
+      revision: 1,
+      status: 'open',
+      data: {
+        title: second ? 'Office door gap' : 'Villa door gap',
+        version: 1,
+      },
+    },
   ];
   await store.applyChangeBatch({
     scope: store.scope,

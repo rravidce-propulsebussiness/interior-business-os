@@ -110,3 +110,15 @@ export async function missingReferences(
   await visit(fields, data, '');
   return issues;
 }
+
+// Reassigning a draft must not copy another defect's repair or sign-off.
+export function snagNeedsSeparateDraft(
+  data: Readonly<Record<string, unknown>>,
+  next: { id: string; version: string },
+) {
+  if (!data.id || (data.id === next.id && data.version === next.version))
+    return false;
+  return ['assigned_to', 'vendor_id', 'resolution', 'verification'].some(
+    (key) => !!data[key],
+  );
+}

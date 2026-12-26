@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   missingReferences,
   operationSource,
+  snagNeedsSeparateDraft,
   verifyOperationSource,
 } from './operation-source.ts';
 
@@ -105,4 +106,18 @@ test('lookup cache distinguishes pairs containing colons', async () => {
     () => true,
   );
   assert.deepEqual(Object.keys(issues), ['b']);
+});
+
+test('snag edits stay with the selected defect and revision', () => {
+  const link = { id: 'door', version: '3' };
+  const other = { ...link, id: 'window' };
+  assert.equal(snagNeedsSeparateDraft(link, other), false);
+  const keys = ['assigned_to', 'vendor_id', 'resolution', 'verification'];
+  for (const key of keys) {
+    const draft = { ...link, [key]: 'saved' };
+    assert.equal(snagNeedsSeparateDraft(draft, link), false);
+    assert.equal(snagNeedsSeparateDraft(draft, other), true);
+    const revised = { ...link, version: '4' };
+    assert.equal(snagNeedsSeparateDraft(draft, revised), true);
+  }
 });

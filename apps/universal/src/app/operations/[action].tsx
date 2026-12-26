@@ -2,6 +2,7 @@ import { checklistIssues, frozenChecklist } from '../../data/checklist-review';
 import {
   missingReferences,
   readOperationSource,
+  snagNeedsSeparateDraft,
 } from '../../data/operation-source';
 import * as Crypto from 'expo-crypto';
 import { stockPatch } from '../../data/stock-draft';
@@ -96,6 +97,15 @@ export default function OperationDraft() {
         );
         const same = data.id === key && data.version === row.link.version;
         if (selected) {
+          if (
+            source === 'project_snags' &&
+            snagNeedsSeparateDraft(data, row.link)
+          ) {
+            show(false, {
+              id: 'Use a separate draft for another snag or version.',
+            });
+            return;
+          }
           if (checklist) {
             if (Array.isArray(data.results) && data.results.length) {
               if (!same)
