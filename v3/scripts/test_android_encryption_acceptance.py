@@ -233,19 +233,21 @@ class FixedScopeAndProvenance(unittest.TestCase):
             with self.assertRaises(native.EncryptionAcceptanceError) as caught:
                 native.under_root(device, '2000', action)
             self.assertEqual(caught.exception.reason, 'root-unavailable')
-            self.assertEqual(sleep.call_count, 5)
+            self.assertEqual(sleep.call_count, 11)
         action.assert_not_called()
         self.assertEqual(device.uid, '2000')
 
     def test_unavailable_root_or_failed_restoration_cannot_pass(self):
         device = Device(); device.root_available = False
         action = Mock()
-        with self.assertRaises(native.EncryptionAcceptanceError):
+        with self.assertRaises(native.EncryptionAcceptanceError) as caught:
             native.under_root(device, '2000', action)
+        self.assertEqual(caught.exception.reason, 'root-unavailable')
+        self.assertEqual(caught.exception.root_exit_code, 1)
         action.assert_not_called()
         self.assertEqual(device.uid, '2000')
         device = Device(); device.restore_available = False
-        with self.assertRaises(native.EncryptionAcceptanceError) as caught:
+        with patch.object(native.time, 'sleep'), self.assertRaises(native.EncryptionAcceptanceError) as caught:
             native.under_root(device, '2000', lambda: True)
         self.assertEqual(caught.exception.reason, 'shell-restoration')
 

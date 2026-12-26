@@ -385,9 +385,18 @@ class Guards(unittest.TestCase):
         self.assertEqual(emulator.calls.count(('wait-for-device',)), 2)
         self.assertEqual(emulator.uid, '2000')
 
+    def test_probe_waits_for_delayed_uid_without_replaying_elevation(self):
+        emulator = SyntheticEmulator()
+        with tempfile.TemporaryDirectory() as temp, patch.object(emulator, 'shell_uid', side_effect=['2000', '2000', '0', '0', '2000']), patch.object(smoke.encryption_acceptance.time, 'sleep'):
+            record = emulator.observe_capabilities('a' * 40, Path(temp))
+        self.assertTrue(record['rootCapability']['available'])
+        self.assertTrue(record['originalShellUidRestored'])
+        self.assertEqual(emulator.calls.count(('root',)), 1)
+        self.assertEqual(emulator.calls.count(('unroot',)), 1)
+
     def test_successful_root_command_without_uid_zero_is_not_root_capability(self):
         emulator = SyntheticEmulator(root_allowed=False)
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory() as temp, patch.object(smoke.encryption_acceptance.time, 'sleep'):
             record = emulator.observe_capabilities('a' * 40, Path(temp))
         self.assertEqual(record['rootCapability']['rootCommand']['exitCode'], 0)
         self.assertFalse(record['rootCapability']['available'])
@@ -426,7 +435,7 @@ class Guards(unittest.TestCase):
 
     def test_restore_failure_is_retained_and_aborts_before_installation(self):
         emulator = SyntheticEmulator(restore=False)
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory() as temp, patch.object(smoke.encryption_acceptance.time, 'sleep'):
             with self.assertRaisesRegex(RuntimeError, 'not restored'):
                 emulator.observe_capabilities('a' * 40, Path(temp))
             record = json.loads((Path(temp) / 'emulator-runtime.json').read_text())

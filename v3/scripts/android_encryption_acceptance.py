@@ -189,16 +189,22 @@ def stopped(device):
         raise EncryptionAcceptanceError('prerequisite')
 
 
-def wait_for_shell_identity(device, expected, reason):
-    # The transport may reconnect before the disposable AVD finishes switching
-    # identities. Observe only; never replay the private action or elevation.
-    for attempt in range(6):
+def observe_shell_identity(device, expected):
+    # ADB can reconnect to the old daemon before the disposable emulator
+    # finishes switching identities. Observe only; do not repeat elevation.
+    for attempt in range(12):
         device.require_emulator()
-        if device.shell_uid() == expected:
-            return
-        if attempt < 5:
-            time.sleep(0.4)
-    raise EncryptionAcceptanceError(reason)
+        observed = device.shell_uid()
+        if observed == expected:
+            return observed
+        if attempt < 11:
+            time.sleep(0.5)
+    return observed
+
+
+def wait_for_shell_identity(device, expected, reason):
+    if observe_shell_identity(device, expected) != expected:
+        raise EncryptionAcceptanceError(reason)
 
 
 def under_root(device, original_uid, action):
@@ -210,7 +216,9 @@ def under_root(device, original_uid, action):
         device.adb('wait-for-device')
         device.require_emulator()
         if result.returncode != 0:
-            raise EncryptionAcceptanceError('root-unavailable')
+            error = EncryptionAcceptanceError('root-unavailable')
+            error.root_exit_code = result.returncode
+            raise error
         wait_for_shell_identity(device, '0', 'root-unavailable')
         if device.adb('shell', 'pidof', PACKAGE, check=False).strip():
             raise EncryptionAcceptanceError('prerequisite')
@@ -565,9 +573,19 @@ def run_acceptance(device, source, apk_digest, output, runtime):
         error = None
         try:
             stopped(device)
-            under_root(device, original_uid, files.prepare)
-            phase = 'mutate'
-            under_root(device, original_uid, files.mutate)
+
+            def prepare_and_mutate():
+                nonlocal phase
+                files.prepare()
+                phase = 'mutate'
+                # Both private operations independently verify the package,
+                # stopped process, root UID and guarded filesystem state.
+                files.mutate()
+
+            # No application launch occurs between these two guarded steps.
+            # Avoid a redundant adbd restart, while keeping failure phases and
+            # the independent restoration path intact.
+            under_root(device, original_uid, prepare_and_mutate)
             phase = 'negative-open'
             device.observe_default_network('after-offline', connected=False)
             phase = 'negative-launch'
@@ -602,6 +620,7 @@ def run_acceptance(device, source, apk_digest, output, runtime):
                 (Path(output) / 'native-encryption-failure.json').write_text(json.dumps({
                     'version': 1, 'sourceCommit': source, 'case': case, 'phase': phase,
                     'passed': False, 'reason': error.reason,
+                    'rootCommandExitCode': getattr(error, 'root_exit_code', None),
                     'previewProcessObserved': preview_running,
                     'restorationAttempted': files.mutation_attempted,
                     'restorationVerified': files.restored,

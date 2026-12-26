@@ -285,7 +285,7 @@ class Emulator:
                 evidence['rootCapability']['rootCommand'] = command_observation(result)
                 self.adb('wait-for-device')
                 evidence['rootCapability']['qemuAfterReconnect'] = self.require_emulator()
-                uid = self.shell_uid()
+                uid = encryption_acceptance.observe_shell_identity(self, '0')
                 evidence['rootCapability']['observedUid'] = uid
                 evidence['rootCapability']['available'] = result.returncode == 0 and uid == '0'
             except (subprocess.SubprocessError, OSError, RuntimeError, ValueError) as error:
@@ -295,7 +295,7 @@ class Emulator:
                 if before == '2000':
                     self.adb('unroot')
                     self.adb('wait-for-device')
-                restored = self.shell_uid()
+                restored = encryption_acceptance.observe_shell_identity(self, before)
                 evidence['rootCapability']['restoredUid'] = restored
                 if restored != before:
                     raise RuntimeError('The original emulator shell identity was not restored')
