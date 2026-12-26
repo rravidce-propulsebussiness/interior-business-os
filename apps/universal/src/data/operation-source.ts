@@ -41,7 +41,11 @@ export async function readOperationSource(
     Number(version) >= Number.MAX_SAFE_INTEGER
   )
     throw Error('The record has no usable source version.');
-  return { link: { id, version: String(version) }, data: row.data };
+  return {
+    link: { id, version: String(version) },
+    data: row.data,
+    status: row.status,
+  };
 }
 
 export async function operationSource(

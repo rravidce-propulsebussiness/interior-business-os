@@ -7,6 +7,8 @@ function units(value: unknown) {
   return BigInt(whole + fraction.padEnd(6, '0'));
 }
 
+export { units as siteQuantityUnits };
+
 export function siteQuantityIssues(
   action: string,
   input: Readonly<Record<string, unknown>>,

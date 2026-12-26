@@ -6,6 +6,7 @@ import {
 } from '../../data/operation-source';
 import * as Crypto from 'expo-crypto';
 import { stockPatch } from '../../data/stock-draft';
+import { materialApprovalIssues } from '../../data/material-approval';
 import { useWorkspace } from '../../data/WorkspaceProvider';
 import { OperationPicker } from '../../ui/OperationPicker';
 import { DraftRecovery } from '../../ui/DraftRecovery';
@@ -83,6 +84,8 @@ export default function OperationDraft() {
       if (live()) setReview({ action, data, generation, valid, issues });
     };
     setReview(null);
+    let reviewedSource: Awaited<ReturnType<typeof readOperationSource>> | null =
+      null;
     if (source) {
       try {
         const key = selected ?? data.id;
@@ -121,6 +124,7 @@ export default function OperationDraft() {
           show(false, { id: 'Select the current source record and version.' });
           return;
         }
+        reviewedSource = row;
         if (checklist) {
           const errors = checklistIssues(action, row.data, data);
           if (Object.keys(errors).length) return show(false, errors);
@@ -139,7 +143,23 @@ export default function OperationDraft() {
       data,
       live,
     );
-    show(!Object.keys(missing).length, missing);
+    if (Object.keys(missing).length) return show(false, missing);
+    if (action === 'request_approve' && reviewedSource) {
+      try {
+        const approvalIssues = await materialApprovalIssues(
+          store,
+          reviewedSource,
+          data,
+          live,
+        );
+        return show(!Object.keys(approvalIssues).length, approvalIssues);
+      } catch {
+        return show(false, {
+          items: 'The reviewed request items could not be read.',
+        });
+      }
+    }
+    show(true, {});
   }
   return (
     <Screen

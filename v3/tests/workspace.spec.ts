@@ -1400,12 +1400,31 @@ test('offline material approvals stay with the chosen request', async ({
   ).toBeVisible();
   await quantity.fill('0');
   await saved(page);
+  await click('Validate draft');
+  await expect(
+    page.getByText(/Approve a positive quantity or reject the request/).first(),
+  ).toBeVisible();
+  await quantity.fill('12.000002');
+  await saved(page);
+  await click('Validate draft');
+  await expect(
+    page.getByText(/Approved quantity cannot exceed the requested/).first(),
+  ).toBeVisible();
+  await quantity.fill('1.000001');
+  await click('Villa paint line');
+  await saved(page);
+  await click('Validate draft');
+  await expect(
+    page.getByText(/Choose an item from the selected request/).first(),
+  ).toBeVisible();
+  await click('Villa timber line');
+  await saved(page);
   await page.reload();
   await click('Villa paint request');
   await expect(
     page.getByText(/Use a separate draft for another request/).first(),
   ).toBeVisible();
-  await expect(quantity).toHaveValue('0');
+  await expect(quantity).toHaveValue('1.000001');
   await click('Validate draft');
   await expect(page.getByText(/draft passes the existing/)).toBeVisible();
   await context.setOffline(false);

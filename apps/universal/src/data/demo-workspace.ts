@@ -251,6 +251,7 @@ export async function seedDemoWorkspace(store: ScopedWorkspaceStore) {
       status: 'submitted',
       data: {
         name: second ? 'Office timber request' : 'Villa timber request',
+        project_id: '00000000-0000-4000-8000-000000000103',
         version: 1,
       },
     },
@@ -262,6 +263,7 @@ export async function seedDemoWorkspace(store: ScopedWorkspaceStore) {
       status: 'submitted',
       data: {
         name: second ? 'Office paint request' : 'Villa paint request',
+        project_id: '00000000-0000-4000-8000-000000000103',
         version: 1,
       },
     },
@@ -273,6 +275,25 @@ export async function seedDemoWorkspace(store: ScopedWorkspaceStore) {
       status: 'submitted',
       data: {
         name: second ? 'Office timber line' : 'Villa timber line',
+        request_id: '00000000-0000-4000-8000-000000000121',
+        project_id: '00000000-0000-4000-8000-000000000103',
+        quantity: '12.000001',
+        approved_quantity: null,
+        version: 1,
+      },
+    },
+    {
+      kind: 'upsert',
+      module: 'material_issue_request_items',
+      id: '00000000-0000-4000-8000-000000000124',
+      revision: 1,
+      status: 'submitted',
+      data: {
+        name: second ? 'Office paint line' : 'Villa paint line',
+        request_id: '00000000-0000-4000-8000-000000000122',
+        project_id: '00000000-0000-4000-8000-000000000103',
+        quantity: '3',
+        approved_quantity: null,
         version: 1,
       },
     },
