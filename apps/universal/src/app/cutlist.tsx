@@ -19,6 +19,7 @@ import {
 } from 'react-native';
 import {
   BOARD_SIZES,
+  boardOrder,
   CUTLIST_ITEMS,
   type CutlistPanel,
 } from '@business-os/cutlist-engine';
@@ -182,6 +183,10 @@ function BatchEditor({ id }: { id: string }) {
       return { value: null, error: calculationError(cause) };
     }
   }, [panels, data.boardKey, data.trim, data.kerf, incompletePanel]);
+  const order = useMemo(
+    () => boardOrder(plan.value?.layouts ?? []),
+    [plan.value],
+  );
   const blockExport =
     !plan.value || incompletePanel || oversized || !ready || status !== 'saved';
   const boardIndex = boardPageIndex(boardPage, plan.value?.layouts.length ?? 0);
@@ -600,6 +605,31 @@ function BatchEditor({ id }: { id: string }) {
                 'DRAFT · All dimensions in mm · Face A = inner / Face B = outer',
               sections: [
                 {
+                  heading: `Board order · ${plan.value?.board.label ?? ''} · Trim ${data.trim} mm · Kerf ${data.kerf} mm`,
+                  columns: [
+                    'Board',
+                    'Face A',
+                    'Face B',
+                    'Application',
+                    'Match sides',
+                    'Backing',
+                    'Finish',
+                    'Sheets',
+                    'Pieces',
+                  ],
+                  rows: order.map(({ stock, sheets, pieces }) => [
+                    `${stock.material} ${stock.thickness} mm`,
+                    `${stock.innerLaminate} ${stock.innerLaminateThickness} mm`,
+                    `${stock.outerLaminate} ${stock.outerLaminateThickness} mm`,
+                    stock.laminateApplication,
+                    stock.matchLaminateSides ? 'Yes' : 'No',
+                    stock.backingThickness,
+                    stock.finish,
+                    sheets,
+                    pieces,
+                  ]),
+                },
+                {
                   heading: 'Factory panels',
                   columns: [
                     'Code',
@@ -903,6 +933,9 @@ function BatchEditor({ id }: { id: string }) {
             <Text testID="board-count" style={ui.body}>
               {plan.value.layouts.length} boards ·{' '}
               {panels.reduce((sum, panel) => sum + panel.quantity, 0)} pieces
+            </Text>
+            <Text testID="stock-count" style={ui.muted}>
+              Board order · Stock groups {order.length}
             </Text>
             <View style={s.boardGrid}>
               {plan.value.layouts

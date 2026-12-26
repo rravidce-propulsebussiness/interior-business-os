@@ -69,7 +69,7 @@ type WorkingBoard = {
   groupKey: string;
 };
 const area = (length: number, width: number) => length * width;
-const groupKey = (panel: CutlistPanel) =>
+const groupKey = (panel: CutlistPanel | BoardLayout) =>
   JSON.stringify([
     panel.material,
     panel.thickness,
@@ -300,4 +300,19 @@ export function optimizeBoardLayout(
       finish: entry.placements[0]?.finish ?? '',
     };
   });
+}
+
+export function boardOrder(layouts: readonly BoardLayout[]) {
+  const groups = new Map<
+    string,
+    { stock: BoardLayout; sheets: number; pieces: number }
+  >();
+  for (const layout of layouts) {
+    const key = groupKey(layout);
+    const group = groups.get(key) ?? { stock: layout, sheets: 0, pieces: 0 };
+    group.sheets++;
+    group.pieces += layout.placements.length;
+    groups.set(key, group);
+  }
+  return Array.from(groups.values());
 }
