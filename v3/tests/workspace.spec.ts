@@ -902,6 +902,11 @@ test('expense draft survives offline register navigation', async ({
   await page.goto('/modules/reports');
   await page.getByRole('button', { name: 'Finance draft summary' }).click();
   await expect(page.getByText('Expenses · 1 · INR 1,270.55')).toBeVisible();
+  await fill(/^From date/, '2028-03-01');
+  await expect(page.getByText('Expenses · 0 · INR 0.00')).toBeVisible();
+  await fill(/^From date/, '2028-02-29');
+  await fill(/^Through date/, '2028-02-29');
+  await expect(page.getByText('Expenses · 1 · INR 1,270.55')).toBeVisible();
   await page.getByRole('button', { name: 'Back to reports' }).click();
   await page.goto('/modules/expenses');
   await page.getByRole('button', { name: 'Open EXP-001' }).click();

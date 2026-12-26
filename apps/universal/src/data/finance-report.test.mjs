@@ -68,3 +68,24 @@ test('repeated IDs and unsafe sums cannot produce a report', async () => {
   for (const finance of [[entry(1), entry(1)], large])
     await assert.rejects(financeReport(source({ finance }), () => true));
 });
+
+test('inclusive report dates match the exported period', async () => {
+  const store = source({
+    expenses: [
+      entry(1, { date: '2028-02-28' }),
+      entry(2),
+      entry(3, { date: '2028-03-01' }),
+      entry(4, { date: '2028-03-02' }),
+      entry(5, { date: 'unknown' }),
+    ],
+  });
+  const read = (from, to) => financeReport(store, () => true, from, to);
+  const report = await read('2028-02-29', '2028-03-01');
+  assert.equal(report.range, '2028-02-29 through 2028-03-01');
+  assert.deepEqual(report.rows[1], ['Expenses', '2', 'INR 0.22']);
+  assert.equal(report.excluded, 1);
+  assert.equal((await read('', '2028-02-28')).rows[1][1], '1');
+  assert.equal((await read('2028-03-02', '')).rows[1][1], '1');
+  await assert.rejects(read('2027-02-29', ''));
+  await assert.rejects(read('2028-03-01', '2028-02-29'));
+});

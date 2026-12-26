@@ -1,3 +1,4 @@
+import { calendarDate } from './calendar-date.ts';
 import { money, reviewFinance } from './finance-draft.ts';
 import type { ScopedWorkspaceStore } from './workspace-types.ts';
 
@@ -12,7 +13,23 @@ export function canReviewFinance(store: Source) {
   );
 }
 
-export async function financeReport(store: Source, current: () => boolean) {
+export function reportRange(from: string, to: string) {
+  if ((from && !calendarDate(from)) || (to && !calendarDate(to))) return null;
+  if (from && to && from > to) return null;
+  if (from && to) return from + ' through ' + to;
+  if (from) return 'From ' + from;
+  if (to) return 'Through ' + to;
+  return 'All dates';
+}
+
+export async function financeReport(
+  store: Source,
+  current: () => boolean,
+  from = '',
+  to = '',
+) {
+  const range = reportRange(from, to);
+  if (!range) throw Error('Invalid report dates');
   const check = () => {
     if (!current() || !canReviewFinance(store))
       throw Error('Report access changed');
@@ -35,6 +52,9 @@ export async function financeReport(store: Source, current: () => boolean) {
       for (const { id, data } of page) {
         if (!id || seen.has(id)) throw Error('Invalid report cursor');
         seen.add(id);
+        const date = typeof data.date === 'string' ? data.date.trim() : '';
+        if (calendarDate(date) && ((from && date < from) || (to && date > to)))
+          continue;
         const amount = reviewFinance(moduleKey, data)?.paise;
         if (!id.startsWith('financial-') || amount == null) {
           excluded++;
@@ -58,6 +78,7 @@ export async function financeReport(store: Source, current: () => boolean) {
     }
   }
   return {
+    range,
     excluded,
     rows: Object.entries(totals).map(([label, { count, amount }]) => [
       label,
