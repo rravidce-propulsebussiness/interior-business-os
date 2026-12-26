@@ -697,6 +697,14 @@ test('offline quotation floors replace BOQ inputs only after confirmation', asyn
   await expect(field('Width (ft) · 1')).toHaveValue('55');
   await button('Generate quantities').click();
   await expect(page.getByText(/Generated from 2 floor/)).toBeVisible();
+  const popup = page.waitForEvent('popup');
+  await button('Print draft / save PDF').click();
+  const print = await popup;
+  await expect(print.getByText('Floor schedule')).toBeVisible();
+  const floors = print.locator('section').first().locator('tbody tr');
+  await expect(floors).toHaveCount(2);
+  await expect(print.getByText('Work quantities')).toBeVisible();
+  await print.close();
   await field('Slab thickness (in)').fill('6');
   await expect(page.getByText(/Generated from 2 floor/)).toHaveCount(0);
   await button('Generate quantities').click();

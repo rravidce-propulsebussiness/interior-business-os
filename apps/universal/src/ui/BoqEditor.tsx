@@ -1,3 +1,4 @@
+import { boqSections, readableBoq } from '../data/boq-report';
 import { sourceQuotationId } from '../data/estimate-drafts';
 import {
   appendFloor,
@@ -11,7 +12,6 @@ import { DraftRecovery } from '../ui/DraftRecovery';
 import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import type { QuotationBoqResult } from '@business-os/core/construction-boq';
 import { useWorkspace } from '../data/WorkspaceProvider';
 import { useDraft } from '../data/use-draft';
 import {
@@ -191,12 +191,7 @@ export function BoqEditor({ id }: { id: string }) {
   const { data, update, ready, status } = draft;
   const [error, setError] = useState('');
   const rows = (Array.isArray(data.rows) ? data.rows : []) as WorkspaceData[];
-  const result =
-    data.result &&
-    typeof data.result === 'object' &&
-    !Array.isArray(data.result)
-      ? (data.result as unknown as QuotationBoqResult)
-      : null;
+  const result = readableBoq(data.result);
   function changeFloors(
     next: WorkspaceData[],
     title?: string,
@@ -323,6 +318,12 @@ export function BoqEditor({ id }: { id: string }) {
         Structural allowances are preliminary estimates. A structural engineer’s
         approved design and bar-bending schedule remain necessary for execution.
       </Notice>
+      {data.result != null && !result && (
+        <Notice error>
+          Saved quantities are incomplete. Check the floor inputs and generate
+          quantities again.
+        </Notice>
+      )}
       {result && (
         <>
           <Card title={`${result.lines.length} calculated work items`}>
@@ -330,7 +331,21 @@ export function BoqEditor({ id }: { id: string }) {
               Generated from {result.floors.length} floor(s). Quantities and
               units follow the shared Business OS calculation engine.
             </Text>
-            {result.warnings.slice(0, 10).map((warning, i) => (
+            {result.floors.map((floor, index) => (
+              <Text key={index} style={ui.body}>
+                {floor.name} · {floor.areaSqft} sqft · {floor.heightFeet} ft
+                {floor.heightAssumed ? ' (assumed)' : ''}
+              </Text>
+            ))}
+            {!!result.steel.length && (
+              <Text style={ui.section}>Steel by diameter</Text>
+            )}
+            {result.steel.map(({ diameter, kg, bars }) => (
+              <Text key={diameter} style={ui.body}>
+                {diameter} mm · {kg} kg · {bars} rods
+              </Text>
+            ))}
+            {result.warnings.map((warning, i) => (
               <Text key={i} style={ui.muted}>
                 {warning}
               </Text>
@@ -340,15 +355,7 @@ export function BoqEditor({ id }: { id: string }) {
               document={{
                 title: String(data.title || 'Construction BOQ draft'),
                 subtitle: `${result.floors.length} floor(s) · Slab ${String(data.slabThicknessIn ?? '5')} in · Preliminary quantities`,
-                sections: result.lines.map((line) => ({
-                  heading: line.name,
-                  columns: ['Output', 'Quantity', 'Unit'],
-                  rows: line.outputs.map((output) => [
-                    output.name,
-                    Number(output.quantity.toFixed(3)),
-                    output.unit,
-                  ]),
-                })),
+                sections: boqSections(result),
                 footer:
                   'Local draft. Structural quantities require the approved design and bar-bending schedule before execution.',
               }}
@@ -361,6 +368,7 @@ export function BoqEditor({ id }: { id: string }) {
                 <View key={i} style={ui.row}>
                   <Text style={{ ...ui.body, flex: 1, minWidth: 160 }}>
                     {output.name}
+                    {output.order ? ' · ' + output.order : ''}
                   </Text>
                   <Text style={ui.body}>
                     {Number(output.quantity.toFixed(3)).toLocaleString('en-IN')}{' '}
