@@ -219,7 +219,7 @@ class FixedScopeAndProvenance(unittest.TestCase):
     def test_delayed_emulator_identity_does_not_replay_private_work(self):
         device = Device()
         action = Mock(return_value='ok')
-        with patch.object(device, 'shell_uid', side_effect=['2000', '2000', '0', '0', '2000']), patch.object(native.time, 'sleep'):
+        with patch.object(device, 'shell_uid', side_effect=['2000', '2000', '2000', '0', '0', '2000']), patch.object(native.time, 'sleep'):
             self.assertEqual(native.under_root(device, '2000', action), 'ok')
         action.assert_called_once_with()
         self.assertEqual(device.events.count(('root',)), 1)
@@ -246,10 +246,46 @@ class FixedScopeAndProvenance(unittest.TestCase):
         self.assertEqual(caught.exception.root_exit_code, 1)
         action.assert_not_called()
         self.assertEqual(device.uid, '2000')
+        self.assertEqual(device.events.count(('root',)), 1)
         device = Device(); device.restore_available = False
         with patch.object(native.time, 'sleep'), self.assertRaises(native.EncryptionAcceptanceError) as caught:
             native.under_root(device, '2000', lambda: True)
         self.assertEqual(caught.exception.reason, 'shell-restoration')
+
+    def test_transient_root_transport_retries_only_elevation_and_never_private_work(self):
+        device = Device()
+        original = device.adb_result
+        action = Mock(return_value='verified')
+        attempts = []
+
+        def root(*args, check=True):
+            attempts.append(args)
+            if len(attempts) == 1:
+                return subprocess.CompletedProcess([], 1, '', 'adb: device offline\n')
+            return original(*args, check=check)
+
+        with patch.object(device, 'adb_result', side_effect=root), patch.object(native.time, 'sleep'):
+            self.assertEqual(native.under_root(device, '2000', action), 'verified')
+        self.assertEqual(attempts, [('root',), ('root',)])
+        action.assert_called_once_with()
+        self.assertEqual(device.uid, '2000')
+
+    def test_transport_retry_cannot_run_private_work_on_exhaustion_or_ambiguous_root(self):
+        for change_identity in (False, True):
+            device = Device()
+            action = Mock()
+
+            def root(*args, check=True):
+                if change_identity:
+                    device.uid = '0'
+                return subprocess.CompletedProcess([], 1, '', 'adb: device offline')
+
+            with patch.object(device, 'adb_result', side_effect=root) as command, patch.object(native.time, 'sleep'):
+                with self.assertRaises(native.EncryptionAcceptanceError):
+                    native.under_root(device, '2000', action)
+                self.assertEqual(command.call_count, 1 if change_identity else 3)
+            action.assert_not_called()
+            self.assertEqual(device.uid, '2000')
 
     def test_public_package_uid_is_exact_and_production_package_is_forbidden(self):
         for value in ('package:other uid:10001\n', 'package:' + native.PACKAGE + ' uid:20001\n',

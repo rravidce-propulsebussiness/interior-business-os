@@ -207,19 +207,50 @@ def wait_for_shell_identity(device, expected, reason):
         raise EncryptionAcceptanceError(reason)
 
 
+def transient_root_transport(result, serial):
+    # Only fixed public ADB transport failures permit another elevation
+    # attempt. Production-build refusal, ambiguous output and ordinary
+    # permission errors remain failures.
+    if result.returncode == 0:
+        return False
+    detail = '\n'.join((result.stdout or '', result.stderr or '')).strip()
+    return detail in (
+        'adb: device offline',
+        "adb: device '" + serial + "' not found",
+        'adb: no devices/emulators found',
+        'error: device offline',
+    )
+
+
+def enter_root(device, original_uid):
+    # A root command may race a transport reconnect on a loaded CI host.
+    # Retry only the public elevation command, never a filesystem action.
+    # Every retry must prove the same emulator and unchanged shell identity.
+    for attempt in range(3):
+        device.require_emulator()
+        if device.shell_uid() != original_uid:
+            raise EncryptionAcceptanceError('prerequisite')
+        result = device.adb_result('root', check=False)
+        device.adb('wait-for-device')
+        device.require_emulator()
+        if result.returncode == 0:
+            wait_for_shell_identity(device, '0', 'root-unavailable')
+            return
+        if (attempt < 2 and transient_root_transport(result, device.serial)
+                and device.shell_uid() == original_uid):
+            time.sleep(0.5)
+            continue
+        error = EncryptionAcceptanceError('root-unavailable')
+        error.root_exit_code = result.returncode
+        raise error
+
+
 def under_root(device, original_uid, action):
     device.require_emulator()
     if device.shell_uid() != original_uid:
         raise EncryptionAcceptanceError('prerequisite')
     try:
-        result = device.adb_result('root', check=False)
-        device.adb('wait-for-device')
-        device.require_emulator()
-        if result.returncode != 0:
-            error = EncryptionAcceptanceError('root-unavailable')
-            error.root_exit_code = result.returncode
-            raise error
-        wait_for_shell_identity(device, '0', 'root-unavailable')
+        enter_root(device, original_uid)
         if device.adb('shell', 'pidof', PACKAGE, check=False).strip():
             raise EncryptionAcceptanceError('prerequisite')
         return action()
