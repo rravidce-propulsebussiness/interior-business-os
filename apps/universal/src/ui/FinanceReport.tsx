@@ -8,6 +8,7 @@ import { DocumentActions } from './DocumentActions';
 export function FinanceReport({ close }: { close(): void }) {
   const { store, generation, switching, isCurrentScope } = useWorkspace();
   const [attempt, retry] = useState(0);
+  const permitted = !!store && canReviewFinance(store);
   const [snapshot, setSnapshot] = useState<{
     store: typeof store;
     generation: number;
@@ -15,7 +16,7 @@ export function FinanceReport({ close }: { close(): void }) {
     report: Awaited<ReturnType<typeof financeReport>> | null;
   } | null>(null);
   useEffect(() => {
-    if (!store || switching) return;
+    if (!store || switching || !permitted) return;
     let active = true;
     const current = () =>
       active && isCurrentScope(store, undefined, generation);
@@ -31,7 +32,7 @@ export function FinanceReport({ close }: { close(): void }) {
     return () => {
       active = false;
     };
-  }, [store, generation, switching, isCurrentScope, attempt]);
+  }, [store, generation, switching, isCurrentScope, attempt, permitted]);
   const report =
     store &&
     !switching &&
@@ -48,7 +49,11 @@ export function FinanceReport({ close }: { close(): void }) {
       subtitle="All dates on this device. Confirmed transactions are excluded."
       actions={<Button title="Back to reports" secondary onPress={close} />}
     >
-      {report === undefined ? (
+      {store && !switching && !permitted ? (
+        <Notice error>
+          Finance draft summary is not available in this workspace.
+        </Notice>
+      ) : report === undefined ? (
         <Notice>Reading saved drafts…</Notice>
       ) : report === null ? (
         <Button title="Retry report" onPress={() => retry(attempt + 1)} />

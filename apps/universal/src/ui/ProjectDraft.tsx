@@ -1,7 +1,6 @@
 import { router, type Href } from 'expo-router';
 import { SiteDiary } from './SiteDiary';
 import { ProjectLink } from './ProjectLink';
-import { useState } from 'react';
 import { Text } from 'react-native';
 import { projectSource, readProjectSource } from '../data/project-source';
 import { useDraft } from '../data/use-draft';
@@ -10,41 +9,45 @@ import { constructionQuote, interiorQuote, inr } from '../domain/calculators';
 import { Badge, Button, Card, Field, Notice, Screen, ui } from './components';
 import { ProjectTimeline } from './ProjectTimeline';
 import { DraftRecovery } from './DraftRecovery';
+import { useScopedTask } from './useScopedTask';
 
 export function ProjectDraft({ quoteId }: { quoteId: string }) {
-  const { store, isCurrentScope } = useWorkspace();
+  const { store, generation, isCurrentScope } = useWorkspace();
   const draft = useDraft('projects', 'project-' + quoteId, {});
   const { data, update, ready, status } = draft;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const linked = data.quotationId === quoteId;
+  const task = useScopedTask('project:' + quoteId + ':' + generation);
   async function start() {
-    if (!store || !isCurrentScope(store) || busy || !ready) return;
-    setBusy(true);
-    setError('');
+    if (!ready || linked || status !== 'saved') return;
+    const attempt = task.begin();
+    if (!attempt) return;
+    let error = '';
     try {
-      const { quote, customer } = await readProjectSource(store, quoteId);
-      if (!isCurrentScope(store)) return;
+      const { quote, customer } = await readProjectSource(attempt.store, quoteId);
+      if (
+        !attempt.isCurrent() ||
+        !isCurrentScope(attempt.store, attempt.devices, generation)
+      )
+        return;
       const amount =
         quote.data.mode === 'construction'
           ? constructionQuote(quote.data).total
           : interiorQuote(quote.data).totals.final_amount;
       update(projectSource(quote, customer, amount));
     } catch {
-      setError(
-        'Check the saved estimate and link the current customer again before starting a project.',
-      );
+      error =
+        'Check the saved estimate and link the current customer again before starting a project.';
     } finally {
-      setBusy(false);
+      attempt.finish(error);
     }
   }
-  const linked = data.quotationId === quoteId;
   return (
     <Screen
       title="Project draft"
       subtitle="Local planning only. A final approved quotation is required before project submission."
     >
       <DraftRecovery draft={draft} />
-      {error && <Notice error>{error}</Notice>}
+      {task.message && <Notice error>{task.message}</Notice>}
       {ready && !linked && (
         <Card title="Link saved quotation">
           <Notice>
@@ -53,7 +56,8 @@ export function ProjectDraft({ quoteId }: { quoteId: string }) {
           </Notice>
           <Button
             title="Create linked project draft"
-            busy={busy}
+            busy={task.busy}
+            disabled={!task.available || status !== 'saved'}
             onPress={() => void start()}
           />
         </Card>
@@ -107,7 +111,7 @@ export function ProjectDraft({ quoteId }: { quoteId: string }) {
         <Button
           title="Open source quotation"
           secondary
-          disabled={!ready || busy}
+          disabled={!ready || task.busy}
           onPress={() =>
             router.push(
               (quoteId === 'working-quotation'

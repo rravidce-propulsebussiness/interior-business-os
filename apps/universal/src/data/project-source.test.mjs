@@ -98,3 +98,32 @@ test('project navigation rejects reassigned quotations in either direction', asy
   assert.ok(await linked(customer.id, 'interior'));
   assert.equal(await linked(customer.id, 'interior', true), false);
 });
+
+test('project source rejects mismatched saved identities and reassignment', async () => {
+  const reader = (selected, linked, latest = selected) => {
+    let reads = 0;
+    return {
+      getDraft: async (module) =>
+        module === 'quotations' ? (reads++ ? latest : selected) : linked,
+      get: async () => null,
+    };
+  };
+  await assert.rejects(
+    readProjectSource(reader({ ...quote, id: 'other' }, customer), quote.id),
+    /saved customer/,
+  );
+  await assert.rejects(
+    readProjectSource(reader(quote, { ...customer, id: 'other' }), quote.id),
+    /Customer unavailable/,
+  );
+  await assert.rejects(
+    readProjectSource(
+      reader(quote, customer, {
+        ...quote,
+        data: { ...quote.data, customerId: 'other' },
+      }),
+      quote.id,
+    ),
+    /quotation changed/,
+  );
+});

@@ -63,16 +63,21 @@ type SourceReader = Pick<ScopedWorkspaceStore, 'get' | 'getDraft'>;
 export async function readProjectSource(store: SourceReader, quoteId: string) {
   const quote = await store.getDraft('quotations', quoteId);
   const id = quote?.data.customerId;
-  if (!quote || typeof id !== 'string' || !id)
+  if (!quote || quote.id !== quoteId || typeof id !== 'string' || !id)
     throw new Error('Select a saved customer.');
   // The customer register gives a local edit precedence over the base record.
   // Do not silently fall back to a base row hidden by a more recent edit.
   const customer =
     (await store.getDraft('customers', id)) ??
     (await store.get('customers', id));
-  if (!customer) throw new Error('Customer unavailable.');
+  if (!customer || customer.id !== id)
+    throw new Error('Customer unavailable.');
   const latest = await store.getDraft('quotations', quoteId);
-  if (latest?.revision !== quote.revision)
+  if (
+    latest?.id !== quoteId ||
+    latest.revision !== quote.revision ||
+    latest.data.customerId !== id
+  )
     throw new Error('The quotation changed during selection.');
   return { quote, customer };
 }
