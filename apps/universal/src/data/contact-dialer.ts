@@ -27,7 +27,7 @@ export function confirmedContactPhone(
 
 /** Re-read the confirmed record through the scoped store, never a local draft. */
 export async function openConfirmedContactDialer(
-  store: Pick<ScopedWorkspaceStore, 'get'>,
+  store: Pick<ScopedWorkspaceStore, 'get' | 'scope'>,
   devices: Pick<DeviceServices, 'openPhoneDialer'>,
   assertCurrent: () => void,
   moduleId: string,
@@ -38,7 +38,13 @@ export async function openConfirmedContactDialer(
   const row = await store.get(moduleId, id);
   assertCurrent();
   const phone = confirmedContactPhone(row, moduleId, id);
-  if (!phone || phone !== displayedPhone)
+  if (
+    !phone ||
+    phone !== displayedPhone ||
+    !row ||
+    row.scope.userId !== store.scope.userId ||
+    row.scope.organizationId !== store.scope.organizationId
+  )
     throw new Error('The confirmed contact is unavailable or has changed');
   await devices.openPhoneDialer(phone);
 }

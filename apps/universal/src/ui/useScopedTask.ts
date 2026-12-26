@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWorkspace } from '../data/WorkspaceProvider';
 
 /** Fence asynchronous device/UI work to the committed view and its scope/document. */
-export function useScopedTask(identity = '') {
+function useWorkspaceTask(identity: string, requiresDevices: boolean) {
   const { store, devices, switching, isCurrentScope } = useWorkspace();
   const target = useMemo(
     () => ({ store, devices, identity }),
@@ -29,9 +29,9 @@ export function useScopedTask(identity = '') {
   function begin() {
     if (
       !store ||
-      !devices ||
+      (requiresDevices && !devices) ||
       committed.current !== target ||
-      !isCurrentScope(store, devices) ||
+      !isCurrentScope(store, requiresDevices ? devices : undefined) ||
       pending.current?.target === target
     )
       return null;
@@ -40,7 +40,9 @@ export function useScopedTask(identity = '') {
     setFeedback({ target, busy: true, message: '' });
     const ownsView = () =>
       committed.current === target && pending.current === token;
-    const isCurrent = () => ownsView() && isCurrentScope(store, devices);
+    const isCurrent = () =>
+      ownsView() &&
+      isCurrentScope(store, requiresDevices ? devices : undefined);
     return {
       store,
       devices,
@@ -62,8 +64,38 @@ export function useScopedTask(identity = '') {
   const visible = feedback?.target === target && !switching;
   return {
     begin,
-    available: !!store && !!devices && !switching,
+    available:
+      !!store &&
+      (!requiresDevices || !!devices) &&
+      !switching &&
+      isCurrentScope(store, requiresDevices ? devices : undefined),
     busy: visible && feedback.busy,
     message: visible ? feedback.message : '',
+  };
+}
+
+export function useScopedTask(identity = '') {
+  const task = useWorkspaceTask(identity, true);
+  return {
+    ...task,
+    begin() {
+      const operation = task.begin();
+      if (!operation?.devices) return null;
+      return { ...operation, devices: operation.devices };
+    },
+  };
+}
+
+/** Record-scoped operations never receive general device-service capabilities. */
+export function useScopedRecordTask(identity: string) {
+  const task = useWorkspaceTask(identity, false);
+  return {
+    ...task,
+    begin() {
+      const operation = task.begin();
+      if (!operation) return null;
+      const { store, isCurrent, assertCurrent, finish } = operation;
+      return { store, isCurrent, assertCurrent, finish };
+    },
   };
 }

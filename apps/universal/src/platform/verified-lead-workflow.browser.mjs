@@ -51,6 +51,7 @@ before(async () => {
       export const createProjectGateV2Transport=()=>{throw Error('Gate delivery is outside this lead fixture');};
     `,
     'fixture-updates': `export const useUpdates=()=>window.fixture.updates;`,
+    'fixture-phone-dialer': `export const openPhoneDialer=async phone=>{(window.fixture.dialed??=[]).push(phone);};`,
     'fixture-components': components,
   };
   const result = await build({
@@ -227,9 +228,11 @@ before(async () => {
                 ? 'fixture-client'
                 : /UpdateProvider$/.test(path)
                   ? 'fixture-updates'
-                  : /(?:^|\/)components$/.test(path)
-                    ? 'fixture-components'
-                    : path;
+                  : /(?:^|\/)phone-dialer$/.test(path)
+                    ? 'fixture-phone-dialer'
+                    : /(?:^|\/)components$/.test(path)
+                      ? 'fixture-components'
+                      : path;
             return Object.hasOwn(stubs, key)
               ? { path: key, namespace: 'fixture' }
               : undefined;
@@ -316,6 +319,29 @@ async function submit(page) {
     .getByRole('button', { name: 'Submit lead update', exact: true })
     .click();
 }
+
+test('verified contacts can open the normal dialer without general device services or internet', async (t) => {
+  const page = await fixture(t);
+  await page.evaluate(() => window.fixture.setOnline(false));
+  const button = page.getByRole('button', {
+    name: 'Normal phone call',
+    exact: true,
+  });
+  await button.click();
+  await page.waitForFunction(() => window.fixture.dialed?.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.fixture.dialed), [
+    '+919999999999',
+  ]);
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.fixture.calls.filter(
+          (call) => call.action === 'admission' || call.action === 'commit',
+        ).length,
+    ),
+    0,
+  );
+});
 
 test('verified routes require explicit editing and expose only four raw fields with no generic create action', async (t) => {
   const page = await fixture(t);

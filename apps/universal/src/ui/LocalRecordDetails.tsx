@@ -11,7 +11,8 @@ import {
   openConfirmedContactDialer,
 } from '../data/contact-dialer';
 import { Button, Card, Empty, Notice, ui } from './components';
-import { useScopedTask } from './useScopedTask';
+import { useScopedRecordTask } from './useScopedTask';
+import { openPhoneDialer } from '../platform/phone-dialer';
 
 const details = createRegisterPageCache<WorkspaceRecord>(16);
 
@@ -156,7 +157,7 @@ function ContactDialer({
   id: string;
   phone: string;
 }) {
-  const task = useScopedTask(JSON.stringify([moduleId, id, phone]));
+  const task = useScopedRecordTask(JSON.stringify([moduleId, id, phone]));
   async function call() {
     const operation = task.begin();
     if (!operation) return;
@@ -164,7 +165,7 @@ function ContactDialer({
     try {
       await openConfirmedContactDialer(
         operation.store,
-        operation.devices,
+        { openPhoneDialer },
         operation.assertCurrent,
         moduleId,
         id,

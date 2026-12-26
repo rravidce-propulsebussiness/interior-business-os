@@ -6,7 +6,8 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import * as Notifications from 'expo-notifications';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import { Linking, Platform } from 'react-native';
+import { Platform } from 'react-native';
+import { openPhoneDialer } from './phone-dialer.native.ts';
 import { createNativeAttachmentVault } from './attachment-vault.native.ts';
 import {
   ALLOWED_ATTACHMENT_TYPES,
@@ -14,7 +15,6 @@ import {
   attachmentMimeType,
   createDeviceScope,
   documentHtml,
-  normalizePhoneNumber,
   safeAttachmentName,
   validateAttachment,
 } from './device-policy.ts';
@@ -177,9 +177,7 @@ export function createDeviceServices(
     deleteAttachment: vault.remove,
     async openPhoneDialer(phoneNumber) {
       owner.check();
-      const uri = `tel:${normalizePhoneNumber(phoneNumber)}`;
-      // A normal phone call never depends on WhatsApp availability, eligibility, or billing.
-      await Linking.openURL(uri);
+      await openPhoneDialer(phoneNumber);
     },
     async requestDevicePushToken(): Promise<PushPermissionResult> {
       owner.check();

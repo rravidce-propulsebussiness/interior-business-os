@@ -1,4 +1,5 @@
 import { textPreview } from './text-preview.ts';
+import { openPhoneDialer } from './phone-dialer.web.ts';
 import { createBrowserAttachmentVault } from './attachment-vault.web.ts';
 import {
   ALLOWED_ATTACHMENT_TYPES,
@@ -6,7 +7,6 @@ import {
   createDeviceScope,
   documentHtml,
   MAX_ATTACHMENT_BYTES,
-  normalizePhoneNumber,
   validateAttachment,
 } from './device-policy.ts';
 import type {
@@ -187,7 +187,7 @@ export function createDeviceServices(
     deleteAttachment: vault.remove,
     async openPhoneDialer(phoneNumber) {
       owner.check();
-      window.location.assign(`tel:${normalizePhoneNumber(phoneNumber)}`);
+      await openPhoneDialer(phoneNumber);
     },
     async requestDevicePushToken() {
       owner.check();

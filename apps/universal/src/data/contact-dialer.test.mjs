@@ -5,8 +5,10 @@ import {
   openConfirmedContactDialer,
 } from './contact-dialer.ts';
 
+const scope = { userId: 'verified-user', organizationId: 'verified-company' };
 const phone = '+919000001234';
 const record = (module = 'leads', patch = {}) => ({
+  scope,
   confirmation: 'server',
   module,
   id: 'contact-1',
@@ -18,7 +20,7 @@ function harness(row = record()) {
   const calls = [];
   return {
     calls,
-    store: { get: async () => row },
+    store: { scope, get: async () => row },
     devices: { openPhoneDialer: async (number) => calls.push(number) },
   };
 }
@@ -64,6 +66,8 @@ test('removed, changed or unauthorized records fail without opening the dialer',
     null,
     record('leads', { data: { phone: '9000005678' } }),
     record('leads', { confirmation: 'local-draft' }),
+    record('leads', { scope: { ...scope, userId: 'other-user' } }),
+    record('leads', { scope: { ...scope, organizationId: 'other-company' } }),
   ]) {
     const { store, devices, calls } = harness(row);
     await assert.rejects(
@@ -107,7 +111,7 @@ test('an already retired scope performs no read or device action', async () => {
   let reads = 0;
   await assert.rejects(
     openConfirmedContactDialer(
-      { get: async () => (reads++, record()) },
+      { scope, get: async () => (reads++, record()) },
       devices,
       () => {
         throw Error('Scope retired');
