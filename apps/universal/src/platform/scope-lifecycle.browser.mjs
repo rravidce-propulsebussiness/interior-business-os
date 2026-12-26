@@ -453,3 +453,48 @@ test('reload cancelled by a failed account switch leaves the raw input editable 
     'Newer saved draft',
   );
 });
+
+test('first draft read resumes after a failed switch to another account', async (t) => {
+  const page = await fixture(t);
+  await page.evaluate(() => {
+    const { fixture } = window;
+    const store = fixture.context.store;
+    const read = store.getDraftState.bind(store);
+    const flush = store.flush.bind(store);
+    store.getDraftState = (...args) =>
+      new Promise((resolve) => {
+        store.getDraftState = read;
+        fixture.finishRead = async () => resolve(await read(...args));
+      });
+    store.flush = () =>
+      new Promise((_, reject) => {
+        fixture.failSwitch = () => {
+          store.flush = flush;
+          reject(new Error('fixture drain failed'));
+        };
+      });
+    fixture.changeId('interrupted');
+  });
+  await page.waitForFunction(() => !!window.fixture.finishRead);
+  await page.evaluate(() => {
+    window.fixture.result = window.fixture.context
+      .switchAccount()
+      .catch(() => undefined);
+  });
+  await page.waitForFunction(
+    () => window.fixture.context.switching && !!window.fixture.failSwitch,
+  );
+  await page.evaluate(() => window.fixture.finishRead());
+  await page.evaluate(async () => {
+    window.fixture.failSwitch();
+    await window.fixture.result;
+  });
+  await page.waitForFunction(() => window.fixture.draft.ready);
+  assert.equal(await page.evaluate(() => window.fixture.context.account), 0);
+  await page.evaluate(() => window.fixture.update({ name: 'Restored' }));
+  await page.waitForFunction(() => window.fixture.draft.status === 'saved');
+  assert.equal(
+    await page.evaluate(() => window.fixture.draft.data.name),
+    'Restored',
+  );
+});

@@ -145,9 +145,12 @@ export function useDraft(
     };
   }, [identity, key]);
 
+  // A switch can fail and restore the same owner. Restart only an interrupted
+  // first read; mounted editors keep their input and pending save callbacks.
+  const deferOpening = switching && snapshot?.identity !== identity;
   useEffect(() => {
     let active = true;
-    if (!identity.store) return;
+    if (!identity.store || deferOpening) return;
     const owner = identity.store;
     void (async () => {
       // An async boundary also makes this loading path safe for commit-phase subscriptions.
@@ -208,7 +211,7 @@ export function useDraft(
     return () => {
       active = false;
     };
-  }, [identity, key, isCurrentScope, initialData]);
+  }, [identity, key, isCurrentScope, initialData, deferOpening]);
 
   const persist = useCallback(
     (next: WorkspaceData) => {
@@ -450,7 +453,8 @@ export function useDraft(
     admissionCurrent = false;
   }
   const matching = store !== null && snapshot?.identity === identity;
-  const visible = matching && admissionCurrent;
+  const visible =
+    matching && admissionCurrent && !switching && isCurrentScope(store);
   const accessEnded = matching && !admissionCurrent;
   return {
     data: visible
