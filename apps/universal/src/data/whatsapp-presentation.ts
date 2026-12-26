@@ -1,6 +1,4 @@
-import type {
-  WhatsAppInboxRow,
-} from '@business-os/core/universal-whatsapp-read';
+import type { WhatsAppInboxRow } from '@business-os/core/universal-whatsapp-read';
 
 const mediaType = /:(image|video|audio|document|sticker|voice)\]\]$/;
 

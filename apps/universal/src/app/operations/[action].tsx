@@ -1,10 +1,14 @@
+import {
+  operationSource,
+  verifyOperationSource,
+} from '../../data/operation-source';
 import * as Crypto from 'expo-crypto';
 import { stockPatch } from '../../data/stock-draft';
 import { useWorkspace } from '../../data/WorkspaceProvider';
 import { OperationPicker } from '../../ui/OperationPicker';
 import { DraftRecovery } from '../../ui/DraftRecovery';
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Text } from 'react-native';
 import { collectIssues, type FormIssues } from '../../data/operation-issues';
 import { useDraft } from '../../data/use-draft';
@@ -22,7 +26,11 @@ export default function OperationDraft() {
   const params = useLocalSearchParams<{ action: string }>();
   const action = typeof params.action === 'string' ? params.action : '';
   const definition = operationForm(action);
-  const { store, isCurrentScope } = useWorkspace();
+  const { store, generation, isCurrentScope } = useWorkspace();
+  const source =
+    definition?.identityFields.includes('id') && definition.group !== 'save'
+      ? definition.sourceEntity
+      : null;
   const [selection, setSelection] = useState<{
     owner: typeof store;
     action: string;
@@ -39,23 +47,56 @@ export default function OperationDraft() {
     definition ? (emptyOperationValues(action) as WorkspaceData) : {},
   );
   const { data, update, ready, status } = draft;
+  const attempt = useRef(0);
+  useLayoutEffect(() => {
+    return () => {
+      attempt.current++;
+    };
+  }, [store, data, generation, action, id]);
   const [review, setReview] = useState<{
     action: string;
     data: WorkspaceData;
+    generation: number;
     issues: FormIssues;
     valid: boolean;
   } | null>(null);
   const current =
-    ready && review?.action === action && review.data === data ? review : null;
+    ready &&
+    review?.action === action &&
+    review.data === data &&
+    review.generation === generation
+      ? review
+      : null;
   const issues = current?.issues ?? {};
-  function validate() {
+
+  async function reviewDraft(selected?: string) {
+    if (!store || !ready || !isCurrentScope(store, undefined, generation))
+      return;
+    const token = ++attempt.current;
+    const live = () =>
+      token === attempt.current && isCurrentScope(store, undefined, generation);
+    const show = (valid: boolean, issues: FormIssues) => {
+      if (live()) setReview({ action, data, generation, valid, issues });
+    };
+    setReview(null);
+    if (source) {
+      try {
+        if (selected) {
+          const link = await operationSource(store, source, selected);
+          if (live()) update(link);
+          return;
+        }
+        if (!(await verifyOperationSource(store, source, data))) {
+          show(false, { id: 'Select the current source record and version.' });
+          return;
+        }
+      } catch {
+        show(false, { id: 'A current, authorized source record is required.' });
+        return;
+      }
+    }
     const result = prepareOperationForm(action, data as DraftValues);
-    setReview({
-      action,
-      data,
-      valid: result.ok,
-      issues: result.ok ? {} : collectIssues(result.issues),
-    });
+    show(result.ok, result.ok ? {} : collectIssues(result.issues));
   }
   return (
     <Screen
@@ -98,6 +139,29 @@ export default function OperationDraft() {
           )}
         </>
       )}
+      {source && ready && (
+        <Card title="Source record">
+          <NativeFields
+            key={id + ':source'}
+            fields={[
+              {
+                key: 'id',
+                label: 'Source',
+                reference: source,
+                required: true,
+              },
+            ]}
+            values={data}
+            issues={issues}
+            onChange={(patch) => {
+              if (typeof patch.id === 'string') void reviewDraft(patch.id);
+            }}
+          />
+          {typeof data.version === 'string' && !!data.version && (
+            <Text style={ui.muted}>Selected version {data.version}</Text>
+          )}
+        </Card>
+      )}
       {definition && ready && (
         <Card>
           <NativeFields
@@ -114,7 +178,11 @@ export default function OperationDraft() {
             }
             issues={issues}
           />
-          <Button title="Validate draft" onPress={validate} />
+          <Button
+            title="Validate draft"
+            disabled={status !== 'saved'}
+            onPress={() => void reviewDraft()}
+          />
         </Card>
       )}
       {!!Object.keys(issues).length && (
@@ -136,16 +204,6 @@ export default function OperationDraft() {
           on hand change only after the server confirms a movement.
         </Notice>
       )}
-      {definition?.identityFields.includes('id') &&
-        definition.group !== 'save' && (
-          <Card title="Source record required">
-            <Text style={ui.body}>
-              This action requires the current authorized source record and
-              version. Those values will be supplied by the synchronized record;
-              they cannot be typed over in this form.
-            </Text>
-          </Card>
-        )}
       <Text style={ui.muted}>
         Changing work status, stock, measurements or financial records requires
         server confirmation. An offline draft never displays a confirmed

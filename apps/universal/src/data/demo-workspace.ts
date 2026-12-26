@@ -60,6 +60,18 @@ export async function seedDemoWorkspace(store: ScopedWorkspaceStore) {
         progress: 35,
       },
     },
+    {
+      kind: 'upsert',
+      module: 'project_tasks',
+      id: '00000000-0000-4000-8000-000000000104',
+      revision: 1,
+      status: 'todo',
+      data: {
+        name: second ? 'Sample office inspection' : 'Sample villa inspection',
+        project_id: '00000000-0000-0000-0000-000000000103',
+        version: 1,
+      },
+    },
   ];
   await store.applyChangeBatch({
     scope: store.scope,

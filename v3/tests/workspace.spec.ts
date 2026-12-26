@@ -991,3 +991,27 @@ test('named cutlists keep separate edits and return from settings offline', asyn
   await expect(unit).toHaveValue('Wardrobe B');
   await context.setOffline(false);
 });
+
+test('site notes retain their source version offline', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/operations/site_note');
+  await offlineReady(page);
+  await context.setOffline(true);
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).click();
+  await click('Sample villa inspection');
+  await expect(page.getByText('Selected version 1')).toBeVisible();
+  const note = page.getByRole('textbox', { name: 'Site note *', exact: true });
+  await note.fill('Check the entrance');
+  await saved(page);
+  await page.reload();
+  await expect(note).toHaveValue('Check the entrance');
+  await expect(page.getByText('Selected version 1')).toBeVisible();
+  await click('Validate draft');
+  await expect(
+    page.getByText(/The draft passes the existing business schema/),
+  ).toBeVisible();
+  await context.setOffline(false);
+});
