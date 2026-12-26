@@ -2,59 +2,31 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalRows, useWorkspace } from '../data/WorkspaceProvider';
 import type { LocalAttachment } from '../platform/device-types';
-import { rememberAttachment } from '../ui/DocumentActions';
 import { Button, Card, Empty, Notice, Screen, ui } from '../ui/components';
-import { useScopedTask } from '../ui/useScopedTask';
+import { useAttachmentCapture } from '../ui/useAttachmentCapture';
 
 export default function Documents() {
   const { devices, store } = useWorkspace();
+  const [removal, setRemoval] = useState<{
+    owner: typeof store;
+    id: string;
+    revision: number;
+  } | null>(null);
   const [pagination, setPagination] = useState({ store, page: 0 });
   const page = pagination.store === store ? pagination.page : 0;
-  const setPage = (next: (page: number) => number) =>
+  const setPage = (next: (page: number) => number) => {
+    setRemoval(null);
     setPagination((previous) => ({
       store,
       page: next(previous.store === store ? previous.page : 0),
     }));
-  const { drafts, loading, error } = useLocalRows('attachments', '', page * 25);
-  const task = useScopedTask();
-
-  async function capture(photo: boolean) {
-    const operation = task.begin();
-    if (!operation) return;
-    let selected: LocalAttachment[] = [];
-    const remembered = new Set<string>();
-    let message = '';
-    try {
-      selected = photo
-        ? [await operation.devices.capturePhoto()].filter(
-            (value): value is LocalAttachment => value !== null,
-          )
-        : await operation.devices.pickDocuments();
-      operation.assertCurrent();
-      for (const attachment of selected) {
-        operation.assertCurrent();
-        await rememberAttachment(operation.store, attachment);
-        remembered.add(attachment.id);
-      }
-      if (selected.length)
-        message =
-          String(selected.length) + ' attachment(s) saved in this workspace.';
-    } catch {
-      message = remembered.size
-        ? String(remembered.size) +
-          ' attachment(s) were saved. The remaining files could not be stored.'
-        : 'The attachment could not be saved. Check permission and available storage.';
-    } finally {
-      // Compensate unreferenced files from an ordinary partial failure. A retired/revoked scope may
-      // defer encrypted orphan cleanup; it must never gain an authorization bypass for cleanup.
-      await Promise.allSettled(
-        selected
-          .filter((attachment) => !remembered.has(attachment.id))
-          .map((attachment) => operation.devices.deleteAttachment(attachment)),
-      );
-      operation.finish(message);
-    }
-  }
+  };
+  const { drafts, loading, error, moreDrafts } = useLocalRows(
+    'attachments',
+    '',
+    page * 25,
+  );
+  const { task, capture } = useAttachmentCapture();
 
   async function action(
     attachment: LocalAttachment,
@@ -136,6 +108,12 @@ export default function Documents() {
         if (!attachment || attachment.id !== draft.id) return null;
         return (
           <Card key={draft.id} title={attachment.name}>
+            {typeof draft.data.evidenceMilestoneName === 'string' && (
+              <Text style={ui.body}>
+                {String(draft.data.evidenceProjectName)} ·{' '}
+                {draft.data.evidenceMilestoneName}
+              </Text>
+            )}
             <Text style={ui.muted}>
               {attachment.mimeType} ·{' '}
               {(attachment.byteLength / 1024).toFixed(1)} KB · Saved on this
@@ -160,15 +138,42 @@ export default function Documents() {
                   }
                 />
               )}
-              <Button
-                title={'Remove ' + attachment.name}
-                secondary
-                busy={task.busy}
-                disabled={!task.available}
-                onPress={() =>
-                  void action(attachment, 'remove', draft.revision)
-                }
-              />
+              {removal?.owner === store &&
+              removal.id === draft.id &&
+              removal.revision === draft.revision ? (
+                <>
+                  <Notice>
+                    This removes the local file, including any milestone link.
+                  </Notice>
+                  <Button
+                    title="Keep file"
+                    disabled={task.busy}
+                    onPress={() => setRemoval(null)}
+                  />
+                  <Button
+                    title="Confirm file removal"
+                    secondary
+                    disabled={!task.available || task.busy}
+                    onPress={() => {
+                      setRemoval(null);
+                      void action(attachment, 'remove', draft.revision);
+                    }}
+                  />
+                </>
+              ) : (
+                <Button
+                  title={'Remove ' + attachment.name}
+                  secondary
+                  disabled={!task.available || task.busy}
+                  onPress={() =>
+                    setRemoval({
+                      owner: store,
+                      id: draft.id,
+                      revision: draft.revision,
+                    })
+                  }
+                />
+              )}
             </View>
           </Card>
         );
@@ -184,7 +189,7 @@ export default function Documents() {
         <Button
           title="Next documents"
           secondary
-          disabled={drafts.length < 25 || !task.available}
+          disabled={!moreDrafts || loading || !task.available}
           onPress={() => setPage((value) => value + 1)}
         />
       </View>

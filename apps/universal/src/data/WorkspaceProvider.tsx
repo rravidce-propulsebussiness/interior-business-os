@@ -217,7 +217,7 @@ export function useLocalRows(module: string, search = '', offset = 0) {
               ? owner.listDrafts(query.module, {
                   search: query.search,
                   offset: query.offset,
-                  limit: 25,
+                  limit: 26,
                 })
               : Promise.resolve([]),
           ]);
@@ -250,7 +250,8 @@ export function useLocalRows(module: string, search = '', offset = 0) {
         isCurrentScope(store, undefined, generation)));
   return {
     records: visible ? snapshot.records : [],
-    drafts: visible ? snapshot.drafts : [],
+    drafts: visible ? snapshot.drafts.slice(0, 25) : [],
+    moreDrafts: visible && snapshot.drafts.length > 25,
     error: visible ? snapshot.error : null,
     loading: !visible || snapshot.generation !== generation,
   };

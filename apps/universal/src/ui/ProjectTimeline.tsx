@@ -11,6 +11,7 @@ import type { WorkspaceData } from '../data/workspace-types';
 import { operationForm } from '../domain/operation-form';
 import { Button, Card, Notice, ui } from './components';
 import { DocumentActions } from './DocumentActions';
+import { MilestoneEvidence } from './MilestoneEvidence';
 import { NativeFields } from './NativeFields';
 
 const fields = operationForm('save_project_milestones')?.fields.filter(
@@ -77,6 +78,16 @@ export function ProjectTimeline({
                     });
                   }}
                 />
+                <MilestoneEvidence
+                  key={id}
+                  saved={saved && !Object.keys(issues).length}
+                  target={{
+                    projectId: 'project-' + String(data.quotationId),
+                    milestoneId: id,
+                    projectName: String(data.name),
+                    milestoneName: name,
+                  }}
+                />
                 <View style={ui.row}>
                   {([-1, 1] as const).map((step) => (
                     <Button
@@ -91,6 +102,9 @@ export function ProjectTimeline({
                   ))}
                   {remove === id ? (
                     <>
+                      <Notice>
+                        Removing this milestone keeps its files in Documents.
+                      </Notice>
                       <Button
                         title="Keep milestone"
                         onPress={() => setRemove(null)}

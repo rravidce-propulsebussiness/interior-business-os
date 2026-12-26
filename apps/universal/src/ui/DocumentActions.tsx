@@ -1,3 +1,7 @@
+import {
+  evidenceFields,
+  type EvidenceTarget,
+} from '../data/milestone-evidence';
 import { View } from 'react-native';
 import { useWorkspace } from '../data/WorkspaceProvider';
 import { sameScope } from '../data/outbox';
@@ -9,6 +13,7 @@ import { useScopedTask } from './useScopedTask';
 export async function rememberAttachment(
   store: NonNullable<ReturnType<typeof useWorkspace>['store']>,
   attachment: LocalAttachment,
+  target?: EvidenceTarget,
 ) {
   if (
     !sameScope(store.scope, attachment.scope) ||
@@ -19,7 +24,11 @@ export async function rememberAttachment(
   await store.saveDraft(
     'attachments',
     attachment.id,
-    serializableData({ title: attachment.name, attachment }),
+    serializableData({
+      title: attachment.name,
+      attachment,
+      ...evidenceFields(target),
+    }),
     null,
   );
 }

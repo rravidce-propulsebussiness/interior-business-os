@@ -452,6 +452,8 @@ test('attachments persist and remain isolated between workspaces', async ({
   await expect(
     page.getByRole('button', { name: 'Share site-note.txt' }),
   ).toBeVisible();
+  await page.getByRole('button', { name: 'Remove site-note.txt' }).click();
+  await page.getByRole('button', { name: 'Keep file' }).click();
   await page.reload();
   await expect(
     page.getByRole('button', { name: 'Share site-note.txt' }),
@@ -771,12 +773,27 @@ test('a local project pins its customer and quotation amount offline', async ({
   await expect(
     page.getByText('Saved on this device', { exact: true }),
   ).toBeVisible();
+  const chooser = page.waitForEvent('filechooser');
+  await click('Attach evidence');
+  await (
+    await chooser
+  ).setFiles({
+    name: 'inspection-note.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Synthetic milestone evidence'),
+  });
+  await expect(page.getByText('inspection-note.txt')).toBeVisible();
   await page.goto('/modules/projects');
   await click('Open East villa');
   await expect(page.getByRole('button', { name: '1. Site' })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue(
     'East villa',
   );
+  await click('1. Site');
+  await expect(page.getByText('inspection-note.txt')).toBeVisible();
+  await page.reload();
+  await click('1. Site');
+  await expect(page.getByText('inspection-note.txt')).toBeVisible();
   await click('Open source quotation');
   await page.getByRole('textbox', { name: 'Floor 1 length (ft)' }).fill('18');
   await click('Open project draft');
