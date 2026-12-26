@@ -59,6 +59,82 @@ class EncryptionAcceptanceError(RuntimeError):
         super().__init__('Synthetic native encryption acceptance failed: ' + self.reason)
 
 
+FAILURE_PHASES = frozenset({
+    'prepare', 'mutate', 'negative-open', 'negative-launch',
+    'negative-storage-message', 'negative-offline-indicator',
+    'negative-canary-check', 'preservation', 'restore', 'reopen',
+})
+DIAGNOSTIC_SLOTS = ('a-db', 'a-wal', 'b-db', 'b-wal', 'secure', 'secure-bak')
+MAX_FAILURE_SUMMARY_BYTES = 4096
+
+
+def public_exit_code(value):
+    return value if type(value) is int and -255 <= value <= 255 else None
+
+
+def public_enum(value, allowed):
+    return value if type(value) is str and value in allowed else 'unknown'
+
+
+def failure_detail(error, phase):
+    if error is None:
+        return None
+    return {
+        'phase': public_enum(phase, FAILURE_PHASES),
+        'reason': public_enum(getattr(error, 'reason', None), REASONS),
+        'rootCommandExitCode': public_exit_code(getattr(error, 'root_exit_code', None)),
+        'commandExitCode': public_exit_code(getattr(error, 'command_exit_code', getattr(error, 'returncode', None))),
+    }
+
+
+def print_failure_summary(report):
+    """Retain fixed diagnostics only; logging must not replace the fatal error."""
+    if type(report) is not dict:
+        return
+    source = report.get('sourceCommit')
+    summary = {
+        'version': 1,
+        'sourceCommit': source if type(source) is str and re.fullmatch(r'[0-9a-f]{40}', source) else None,
+        'passed': False,
+        'case': public_enum(report.get('case'), CASE_NAMES),
+        'phase': public_enum(report.get('phase'), FAILURE_PHASES),
+        'reason': public_enum(report.get('reason'), REASONS),
+        'rootCommandExitCode': public_exit_code(report.get('rootCommandExitCode')),
+        'privateBytesExported': False,
+        'productionReleaseAccepted': False,
+    }
+    for name in ('primaryFailure', 'restorationFailure'):
+        detail = report.get(name)
+        summary[name] = None if type(detail) is not dict else {
+            'phase': public_enum(detail.get('phase'), FAILURE_PHASES),
+            'reason': public_enum(detail.get('reason'), REASONS),
+            'rootCommandExitCode': public_exit_code(detail.get('rootCommandExitCode')),
+            'commandExitCode': public_exit_code(detail.get('commandExitCode')),
+        }
+    for name in ('previewProcessObserved', 'restorationAttempted', 'restorationVerified'):
+        value = report.get(name)
+        summary[name] = value if type(value) is bool else None
+    changed = report.get('changedSlots')
+    summary['changedSlots'] = [name for name in DIAGNOSTIC_SLOTS if name in changed] if type(changed) is list and len(changed) <= len(DIAGNOSTIC_SLOTS) else []
+    changes = report.get('preservationChanges')
+    summary['preservationChanges'] = []
+    if type(changes) is list and len(changes) <= len(DIAGNOSTIC_SLOTS):
+        for slot in DIAGNOSTIC_SLOTS:
+            for change in changes:
+                fields = ('beforePresent', 'afterPresent', 'contentChanged')
+                if (type(change) is dict and change.get('slot') == slot and
+                        all(type(change.get(name)) is bool for name in fields)):
+                    summary['preservationChanges'].append({'slot': slot, **{name: change[name] for name in fields}})
+                    break
+    try:
+        payload = json.dumps(summary, separators=(',', ':'), sort_keys=True)
+        if len(payload.encode('utf-8')) > MAX_FAILURE_SUMMARY_BYTES:
+            payload = '{"passed":false,"summaryOmitted":"size-limit"}'
+        print('V3_NATIVE_ENCRYPTION_FAILURE ' + payload, flush=True)
+    except (OSError, ValueError):
+        pass
+
+
 def scope_digest(scope):
     if scope not in SCOPES:
         raise EncryptionAcceptanceError('prerequisite')
@@ -122,8 +198,11 @@ def bounded_private_command(serial, script):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise EncryptionAcceptanceError('command-timeout')
-            if process.wait(timeout=remaining) != 0:
-                raise EncryptionAcceptanceError('filesystem-guard')
+            exit_code = process.wait(timeout=remaining)
+            if exit_code != 0:
+                error = EncryptionAcceptanceError('filesystem-guard')
+                error.command_exit_code = exit_code
+                raise error
         return output.decode('ascii', 'strict')
     except subprocess.TimeoutExpired:
         raise EncryptionAcceptanceError('command-timeout') from None
@@ -641,26 +720,33 @@ def run_acceptance(device, source, apk_digest, output, runtime):
                 except Exception:
                     preview_running = None
         finally:
+            primary_error = error
+            restoration_error = None
             if files.mutation_attempted:
                 try:
                     stopped(device)
                     under_root(device, original_uid, files.restore)
-                except Exception:
+                except Exception as caught:
+                    restoration_error = caught
                     error = EncryptionAcceptanceError('restoration')
             if error is not None:
-                (Path(output) / 'native-encryption-failure.json').write_text(json.dumps({
+                failure = {
                     'version': 1, 'sourceCommit': source, 'case': case, 'phase': phase,
                     'passed': False, 'reason': error.reason,
-                    'rootCommandExitCode': getattr(error, 'root_exit_code', None),
+                    'rootCommandExitCode': public_exit_code(getattr(error, 'root_exit_code', None)),
+                    'primaryFailure': failure_detail(primary_error, phase),
+                    'restorationFailure': failure_detail(restoration_error, 'restore'),
                     'previewProcessObserved': preview_running,
                     'restorationAttempted': files.mutation_attempted,
                     'restorationVerified': files.restored,
                     'preservationChanges': files.preservation_changes,
                     # Fixed slot names only: no hashes, values, paths or key bytes.
                     'changedSlots': [name for name in ('a-db', 'a-wal', 'b-db', 'b-wal', 'secure', 'secure-bak')
-                                     if name in getattr(error, 'changed_slots', ())],
+                                     if name in getattr(primary_error or error, 'changed_slots', ())],
                     'privateBytesExported': False, 'productionReleaseAccepted': False,
-                }, indent=2) + '\n')
+                }
+                (Path(output) / 'native-encryption-failure.json').write_text(json.dumps(failure, indent=2) + '\n')
+                print_failure_summary(failure)
         if error is not None:
             raise error from None
         try:
@@ -670,12 +756,14 @@ def run_acceptance(device, source, apk_digest, output, runtime):
             verify_canary(device, 'B')
             verify_canary(device, 'A')
         except Exception:
-            (Path(output) / 'native-encryption-failure.json').write_text(json.dumps({
+            failure = {
                 'version': 1, 'sourceCommit': source, 'case': case, 'phase': 'reopen',
                 'passed': False, 'reason': 'canary-missing',
                 'restorationAttempted': True, 'restorationVerified': files.restored,
                 'privateBytesExported': False, 'productionReleaseAccepted': False,
-            }, indent=2) + '\n')
+            }
+            (Path(output) / 'native-encryption-failure.json').write_text(json.dumps(failure, indent=2) + '\n')
+            print_failure_summary(failure)
             raise EncryptionAcceptanceError('canary-missing') from None
         completed.append({
             'case': case, 'failedClosed': True, 'committedDataPreserved': True,

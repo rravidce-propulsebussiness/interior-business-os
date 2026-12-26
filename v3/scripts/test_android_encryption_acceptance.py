@@ -586,6 +586,13 @@ class BoundedCommandChecks(unittest.TestCase):
                 self.run_process(script, timeout)
             self.assertNotIn('PRIVATE', str(caught.exception))
 
+    def test_nonzero_private_command_retains_only_its_numeric_exit_code(self):
+        with self.assertRaises(native.EncryptionAcceptanceError) as caught:
+            self.run_process('import sys;sys.stdout.write("PRIVATE");sys.stderr.write("PRIVATE");sys.exit(23)')
+        self.assertEqual(caught.exception.reason, 'filesystem-guard')
+        self.assertEqual(caught.exception.command_exit_code, 23)
+        self.assertNotIn('PRIVATE', str(caught.exception))
+
     def test_physical_targets_and_unbounded_scripts_start_no_process(self):
         with patch.object(native.subprocess, 'Popen') as process:
             for serial, script in (('physical', ''), ('emulator-5554', 'x' * 32769)):
@@ -728,6 +735,135 @@ class OrchestrationChecks(unittest.TestCase):
             self.assertEqual(device.uid, '2000')
             self.assertFalse((Path(temp) / 'native-encryption-acceptance.json').exists())
             device.launch.assert_not_called()
+
+    def test_primary_and_restoration_failures_survive_as_redacted_fatal_diagnostics(self):
+        device, instances, Files = self.setup_case()
+        diagnostic = [{
+            'slot': 'secure', 'beforePresent': False, 'afterPresent': True,
+            'contentChanged': False,
+        }]
+        def changed(files):
+            files.preservation_changes = diagnostic
+            error = native.EncryptionAcceptanceError('preservation')
+            error.changed_slots = ['secure']
+            raise error
+        def restore_failed(files):
+            files.restore_calls += 1
+            error = native.EncryptionAcceptanceError('filesystem-guard')
+            error.root_exit_code = 'PRIVATE'
+            error.command_exit_code = 23
+            raise error
+        Files.verify_failure_preserved = changed
+        Files.restore = restore_failed
+        with tempfile.TemporaryDirectory() as temp, patch.object(native, 'NativeFiles', Files), patch.object(native, 'create_canary'), patch.object(native, 'verify_canary'), patch.object(native, 'app_contains', return_value=False), patch('builtins.print') as output:
+            with self.assertRaises(native.EncryptionAcceptanceError) as caught:
+                native.run_acceptance(device, SOURCE, DIGEST, Path(temp), runtime())
+            self.assertEqual(caught.exception.reason, 'restoration')
+            failure = json.loads((Path(temp) / 'native-encryption-failure.json').read_text())
+            self.assertEqual(failure['primaryFailure'], {
+                'phase': 'preservation', 'reason': 'preservation',
+                'rootCommandExitCode': None, 'commandExitCode': None,
+            })
+            self.assertEqual(failure['restorationFailure'], {
+                'phase': 'restore', 'reason': 'filesystem-guard',
+                'rootCommandExitCode': None, 'commandExitCode': 23,
+            })
+            self.assertEqual(failure['changedSlots'], ['secure'])
+            self.assertEqual(failure['preservationChanges'], diagnostic)
+            self.assertFalse(failure['restorationVerified'])
+            self.assertFalse(failure['passed'])
+            self.assertFalse((Path(temp) / 'native-encryption-acceptance.json').exists())
+            self.assertEqual(instances[0].restore_calls, 1)
+            self.assertEqual(device.uid, '2000')
+            device.launch.assert_not_called()
+            output.assert_called_once()
+            line = output.call_args.args[0]
+            self.assertTrue(line.startswith('V3_NATIVE_ENCRYPTION_FAILURE '))
+            summary = json.loads(line.split(' ', 1)[1])
+            self.assertEqual(summary['primaryFailure'], failure['primaryFailure'])
+            self.assertEqual(summary['restorationFailure'], failure['restorationFailure'])
+            self.assertNotIn('PRIVATE', line)
+
+    def test_restoration_only_failure_is_fatal_even_when_diagnostic_output_fails(self):
+        for log_fails in (False, True):
+            with self.subTest(log_fails=log_fails):
+                device, instances, Files = self.setup_case()
+                def restore_failed(files):
+                    files.restore_calls += 1
+                    raise RuntimeError('PRIVATE restoration output')
+                Files.restore = restore_failed
+                with tempfile.TemporaryDirectory() as temp, patch.object(native, 'NativeFiles', Files), patch.object(native, 'create_canary'), patch.object(native, 'verify_canary'), patch.object(native, 'app_contains', return_value=False), patch('builtins.print', side_effect=OSError('PRIVATE output unavailable') if log_fails else None) as output:
+                    with self.assertRaises(native.EncryptionAcceptanceError) as caught:
+                        native.run_acceptance(device, SOURCE, DIGEST, Path(temp), runtime())
+                    self.assertEqual(caught.exception.reason, 'restoration')
+                    failure = json.loads((Path(temp) / 'native-encryption-failure.json').read_text())
+                    self.assertIsNone(failure['primaryFailure'])
+                    self.assertEqual(failure['restorationFailure'], {
+                        'phase': 'restore', 'reason': 'unknown',
+                        'rootCommandExitCode': None, 'commandExitCode': None,
+                    })
+                    self.assertFalse(failure['restorationVerified'])
+                    self.assertFalse((Path(temp) / 'native-encryption-acceptance.json').exists())
+                    self.assertEqual(instances[0].restore_calls, 1)
+                    self.assertEqual(device.uid, '2000')
+                    device.launch.assert_not_called()
+                    output.assert_called_once()
+                    self.assertNotIn('PRIVATE', output.call_args.args[0])
+
+    def test_failure_summary_rejects_private_values_malformed_fields_and_oversize_input(self):
+        private = 'PRIVATE /data/user/0/keys ' * 10000
+        report = {
+            'sourceCommit': private, 'case': private, 'phase': private,
+            'reason': private, 'rootCommandExitCode': private,
+            'passed': True, 'privateBytesExported': True,
+            'productionReleaseAccepted': True, 'previewProcessObserved': 1,
+            'restorationAttempted': True, 'restorationVerified': False,
+            'primaryFailure': {
+                'phase': private, 'reason': private, 'rootCommandExitCode': True,
+                'commandExitCode': 99999, 'message': private,
+            },
+            'restorationFailure': {
+                'phase': 'restore', 'reason': 'root-unavailable',
+                'rootCommandExitCode': 1, 'commandExitCode': -9,
+                'stderr': private,
+            },
+            'changedSlots': ['secure', private],
+            'preservationChanges': [
+                {'slot': 'secure', 'beforePresent': False, 'afterPresent': True,
+                 'contentChanged': False, 'raw': private},
+                {'slot': private, 'beforePresent': False, 'afterPresent': True,
+                 'contentChanged': False},
+                {'slot': 'a-db', 'beforePresent': 'PRIVATE', 'afterPresent': True,
+                 'contentChanged': False},
+            ],
+        }
+        with patch('builtins.print') as output:
+            native.print_failure_summary(report)
+        output.assert_called_once()
+        line = output.call_args.args[0]
+        payload = line.split(' ', 1)[1]
+        self.assertLessEqual(len(payload.encode('utf-8')), native.MAX_FAILURE_SUMMARY_BYTES)
+        self.assertNotIn('PRIVATE', line)
+        self.assertNotIn('/data/', line)
+        summary = json.loads(payload)
+        self.assertIsNone(summary['sourceCommit'])
+        self.assertIsNone(summary['rootCommandExitCode'])
+        self.assertIsNone(summary['previewProcessObserved'])
+        self.assertEqual(summary['primaryFailure'], {
+            'phase': 'unknown', 'reason': 'unknown',
+            'rootCommandExitCode': None, 'commandExitCode': None,
+        })
+        self.assertEqual(summary['restorationFailure'], {
+            'phase': 'restore', 'reason': 'root-unavailable',
+            'rootCommandExitCode': 1, 'commandExitCode': -9,
+        })
+        self.assertEqual(summary['changedSlots'], ['secure'])
+        self.assertEqual(summary['preservationChanges'], [{
+            'slot': 'secure', 'beforePresent': False, 'afterPresent': True,
+            'contentChanged': False,
+        }])
+        for field in ('passed', 'privateBytesExported', 'productionReleaseAccepted'):
+            self.assertIs(summary[field], False)
 
     def test_both_ci_gates_include_the_new_suite_and_positive_launch_remains_strict(self):
         root = Path(__file__).parents[2]
