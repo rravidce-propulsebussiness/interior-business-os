@@ -253,3 +253,321 @@ test('verified keyset reads still filter resource grants and reject retirement d
   assert.equal(reads.length, 1);
   assert.ok(reads[0].ids.length <= 50);
 });
+
+const projectionCursor = (revision) => ({
+  generation: id(99),
+  revision: String(revision),
+});
+const projectionRecord = (recordId, branchId = id(20)) => ({
+  id: recordId,
+  body: JSON.stringify({
+    name: 'Synchronized lead ' + recordId,
+    amount: '00113.0600',
+    raw: 'किरण café 100% _ \\value',
+  }),
+  target: { branchId },
+});
+
+// Synthetic authority only; production admissions come from trusted adapters.
+async function verifiedProjection(t, count = 16) {
+  const grant = testWorkspaceAuthority(scope, {
+    capabilities: [
+      {
+        module: 'leads',
+        domain: 'lead',
+        projection: 'lead-root-v1',
+        scope: { kind: 'organization' },
+        actions: [
+          'record:read',
+          'projection:replace',
+          'draft:read',
+          'draft:write',
+        ],
+      },
+      {
+        module: 'leads',
+        domain: 'lead',
+        projection: 'lead-root-v1',
+        scope: { kind: 'branch', branchId: id(20) },
+        actions: ['projection:delta'],
+      },
+    ],
+  });
+  let authority = grant;
+  let clock = 1000;
+  const options = {
+    scope,
+    access: {
+      kind: 'verified',
+      fingerprint: grant.fingerprint,
+      getAuthority: () => authority,
+    },
+    now: () => clock,
+  };
+  const open = fixture(t);
+  const connection = await open(options);
+  const batch = {
+    scope,
+    domain: 'lead',
+    authorityFingerprint: grant.fingerprint,
+    projection: 'lead-root-v1',
+  };
+  const records = Array.from({ length: count }, (_, n) =>
+    projectionRecord(id(n + 1000), id(n % 2 ? 21 : 20)),
+  );
+  await connection.store.replaceSnapshot({
+    ...batch,
+    expected: null,
+    next: projectionCursor(1),
+    records,
+  });
+  connection.reads.length = 0;
+  return {
+    ...connection,
+    grant,
+    batch,
+    records,
+    open: () => open(options),
+    storedRows: () =>
+      connection.raw
+        .prepare('SELECT * FROM v3_workspace_rows ORDER BY kind, module, id')
+        .all(),
+    delta: (records = [], deleteIds = [], from = 1, to = 2) => ({
+      ...batch,
+      expected: projectionCursor(from),
+      next: projectionCursor(to),
+      records,
+      upsertIds: records.map((record) => record.id),
+      deleteIds,
+    }),
+    expire() {
+      clock = grant.expiresAt;
+    },
+    revoke() {
+      authority = null;
+    },
+    restore() {
+      authority = grant;
+      clock = 1000;
+    },
+  };
+}
+
+test('verified upsert-only delta reads one SQLite backend image and preserves untouched rows', async (t) => {
+  const { store, reads, records, delta, storedRows } =
+    await verifiedProjection(t, 1024);
+  const before = storedRows();
+  const changed = {
+    ...records[0],
+    body: JSON.stringify({ name: 'Changed', amount: '00113.0600' }),
+  };
+  const added = projectionRecord(id(5000));
+  await store.applyDelta(delta([changed, added]));
+  assert.equal(reads.length, 1);
+  assert.deepEqual(
+    reads[0].ids,
+    records.map((record) => record.id),
+  );
+  assert.deepEqual(reads[0].params, [
+    'verified',
+    scope.userId,
+    scope.organizationId,
+    'leads',
+  ]);
+  assert.deepEqual(
+    storedRows().filter((row) => row.id !== changed.id && row.id !== added.id),
+    before.filter((row) => row.id !== changed.id),
+  );
+  assert.deepEqual((await store.get('leads', changed.id)).data, {
+    name: 'Changed',
+    amount: '00113.0600',
+  });
+  assert.deepEqual(
+    (await store.get('leads', added.id)).data,
+    JSON.parse(added.body),
+  );
+  assert.deepEqual(await store.cursor('lead'), projectionCursor(2));
+});
+
+test('verified empty delta reads one SQLite backend image and changes only its checkpoint', async (t) => {
+  const { store, reads, records, delta, storedRows } =
+    await verifiedProjection(t);
+  const before = storedRows();
+  await store.applyDelta(delta());
+  assert.equal(reads.length, 1);
+  assert.deepEqual(
+    reads[0].ids,
+    records.map((record) => record.id),
+  );
+  assert.deepEqual(storedRows(), before);
+  assert.deepEqual(await store.cursor('lead'), projectionCursor(2));
+});
+
+test('verified snapshots retain removal reads, tombstones and equal-revision image checks', async (t) => {
+  const { store, reads, records, batch, storedRows } =
+    await verifiedProjection(t);
+  const omitted = records[1];
+  await store.saveDraft('leads', omitted.id, { name: 'Unfinished' }, null);
+  const retained = records.filter((record) => record.id !== omitted.id);
+  await store.replaceSnapshot({
+    ...batch,
+    expected: projectionCursor(1),
+    next: projectionCursor(2),
+    records: retained,
+  });
+  assert.equal(reads.length, 2);
+  assert.ok(reads.every((read) => read.ids.length === records.length));
+  const tombstone = storedRows().find(
+    (row) => row.kind === 'record' && row.id === omitted.id,
+  );
+  assert.equal(tombstone.deleted, 1);
+  assert.deepEqual(JSON.parse(tombstone.authorization_json), {
+    fingerprint: batch.authorityFingerprint,
+    projection: batch.projection,
+    branchId: id(21),
+  });
+  assert.equal(await store.get('leads', omitted.id), null);
+  assert.equal(
+    (await store.getDraft('leads', omitted.id)).data.name,
+    'Unfinished',
+  );
+  const before = storedRows();
+  reads.length = 0;
+  await assert.rejects(
+    store.replaceSnapshot({
+      ...batch,
+      expected: projectionCursor(2),
+      next: projectionCursor(2),
+      records: [
+        { ...retained[0], body: '{"name":"Conflicting same revision"}' },
+        ...retained.slice(1),
+      ],
+    }),
+    /Conflicting snapshot/,
+  );
+  assert.equal(reads.length, 2);
+  assert.deepEqual(storedRows(), before);
+  assert.deepEqual(await store.cursor('lead'), projectionCursor(2));
+});
+
+test('verified deletions retain the stored target read and preserve local drafts', async (t) => {
+  const { store, reads, records, batch, delta, storedRows } =
+    await verifiedProjection(t);
+  const removed = records[0];
+  await store.saveDraft('leads', removed.id, { name: 'Unfinished' }, null);
+  await store.applyDelta(delta([], [removed.id]));
+  assert.equal(reads.length, 2);
+  assert.ok(reads.every((read) => read.ids.length === records.length));
+  const tombstone = storedRows().find(
+    (row) => row.kind === 'record' && row.id === removed.id,
+  );
+  assert.equal(tombstone.deleted, 1);
+  assert.deepEqual(JSON.parse(tombstone.authorization_json), {
+    fingerprint: batch.authorityFingerprint,
+    projection: batch.projection,
+    branchId: id(20),
+  });
+  assert.equal(await store.get('leads', removed.id), null);
+  assert.equal(
+    (await store.getDraft('leads', removed.id)).data.name,
+    'Unfinished',
+  );
+  assert.deepEqual(await store.cursor('lead'), projectionCursor(2));
+});
+
+test('verified deltas still deny unauthorized upserts, stored deletions and unknown targets', async (t) => {
+  const { store, reads, records, delta, storedRows } =
+    await verifiedProjection(t);
+  const before = storedRows();
+  for (const [update, readCount] of [
+    [delta([records[1]]), 0],
+    [delta([], [records[1].id]), 1],
+    [delta([], [id(5000)]), 1],
+  ]) {
+    reads.length = 0;
+    await assert.rejects(store.applyDelta(update), /does not permit/);
+    assert.equal(reads.length, readCount);
+    assert.deepEqual(storedRows(), before);
+    assert.deepEqual(await store.cursor('lead'), projectionCursor(1));
+  }
+});
+
+test('verified upsert-only and empty deltas retain SQLite checkpoint CAS across connections', async (t) => {
+  const first = await verifiedProjection(t);
+  const second = await first.open();
+  const added = projectionRecord(id(5000));
+  await first.store.applyDelta(first.delta([added]));
+  const before = first.storedRows();
+  for (const records of [[projectionRecord(id(5001))], []]) {
+    second.reads.length = 0;
+    await assert.rejects(
+      second.store.applyDelta(first.delta(records, [], 1, 3)),
+      /Stale feed checkpoint/,
+    );
+    assert.equal(second.reads.length, 1);
+    assert.equal(second.reads[0].ids.length, first.records.length + 1);
+    assert.deepEqual(first.storedRows(), before);
+    assert.deepEqual(await second.store.cursor('lead'), projectionCursor(2));
+  }
+});
+
+for (const retirement of ['expire', 'revoke']) {
+  test(`verified upsert-only delta retires during its backend read: ${retirement}`, async (t) => {
+    const fixture = await verifiedProjection(t);
+    fixture.onRead(() => fixture[retirement]());
+    await assert.rejects(
+      fixture.store.applyDelta(fixture.delta([projectionRecord(id(5000))])),
+      /authority|expired|revoked|closed/i,
+    );
+    assert.equal(fixture.reads.length, 1);
+    fixture.restore();
+    assert.equal(fixture.store.isActive(), false);
+    await assert.rejects(fixture.store.cursor('lead'), /closed/);
+    await fixture.store.close();
+  });
+}
+
+test('verified delta rechecks its transport admission after the backend read before writing', async (t) => {
+  const { store, reads, delta, storedRows, onRead } =
+    await verifiedProjection(t);
+  const before = storedRows();
+  let admitted = true;
+  let notifications = 0;
+  store.subscribe(() => notifications++);
+  onRead(() => {
+    admitted = false;
+  });
+  await assert.rejects(
+    store.applyDelta(delta([projectionRecord(id(5000))]), () => {
+      if (!admitted) throw new Error('Feed admission retired');
+    }),
+    /Feed admission retired/,
+  );
+  onRead(undefined);
+  assert.equal(reads.length, 1);
+  assert.deepEqual(storedRows(), before);
+  assert.deepEqual(await store.cursor('lead'), projectionCursor(1));
+  assert.equal(notifications, 0);
+});
+
+test('verified upsert-only delta rolls back earlier writes and checkpoint on SQLite failure', async (t) => {
+  const { store, raw, reads, delta, storedRows } = await verifiedProjection(t);
+  const before = storedRows();
+  let notifications = 0;
+  store.subscribe(() => notifications++);
+  raw.exec(
+    "CREATE TRIGGER reject_projection BEFORE INSERT ON v3_workspace_rows " +
+      "WHEN NEW.id = '00000000-0000-0000-0000-000000005001' " +
+      "BEGIN SELECT RAISE(ABORT, 'synthetic projection failure'); END;",
+  );
+  await assert.rejects(
+    store.applyDelta(
+      delta([projectionRecord(id(5000)), projectionRecord(id(5001))]),
+    ),
+    /synthetic projection failure/,
+  );
+  assert.equal(reads.length, 1);
+  assert.deepEqual(storedRows(), before);
+  assert.deepEqual(await store.cursor('lead'), projectionCursor(1));
+  assert.equal(notifications, 0);
+});

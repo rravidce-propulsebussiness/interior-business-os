@@ -321,6 +321,166 @@
   },
   "checks": [
     {
+      "id": "projection-upsert-empty-delta-read-reduction",
+      "status": "reviewed_pending_ci",
+      "reviewCommit": "07b2c3193fe1f6c48f52d40aa105a767541080d6",
+      "preparedAgainst": "fd0b8771a02d9845f639d898f9951d312cba0c5b",
+      "newSqliteCases": 10,
+      "scope": "Skip the core's redundant full-domain target read only for verified deltas with no deletions. The existing persistence layer still reads and validates the complete image and cursor inside its transaction. Snapshots and deletion batches keep stored-target authorization reads.",
+      "regressionScope": [
+        "1024-row upsert and raw-value preservation",
+        "empty checkpoint-only delta",
+        "snapshot omissions and equal-revision conflicts",
+        "deletion tombstones and local drafts",
+        "branch and unknown-target denial",
+        "two-connection cursor CAS",
+        "permanent expiry and revocation",
+        "transport admission retirement",
+        "SQLite rollback and observer silence"
+      ],
+      "limitation": "Prepared real-SQLite instrumentation tests are not executed yet. This removes one redundant read; it does not establish normalized domain storage, O(delta) persistence, elapsed-time improvement, device speed or persistent offline authorization."
+    },
+    {
+      "id": "published-fd0b-source",
+      "status": "failed_two_test_snapshot_prototypes",
+      "sourceCommit": "fd0b8771a02d9845f639d898f9951d312cba0c5b",
+      "checkoutCommit": "3d8b1a0f0885c9eec26ef1382f607ed02cb6fa30",
+      "runId": 52023915311,
+      "jobId": 160854384874,
+      "counts": {
+        "node": 568,
+        "nodePassed": 566,
+        "nodeFailed": 2,
+        "nodeSkipped": 0,
+        "migration": 6,
+        "androidHarness": 108,
+        "iosHarness": 63,
+        "universal": 652,
+        "universalFiles": 35,
+        "canonical": 1754,
+        "canonicalFiles": 69,
+        "reachableQuotationRendering": 3,
+        "webhook": 13,
+        "dependency": 3
+      },
+      "formatting": "passed",
+      "lint": "passed",
+      "strictTypes": "passed",
+      "catalogEquality": "passed",
+      "failure": "Two helper expectation snapshots use structuredClone, which replaces the Xcode parser's null prototypes. Full deep-strict comparison fails on the expectation type rather than changed field values.",
+      "fixPrepared": "Take independent parser snapshots before the action and retain strict complete-object comparison; do not loosen assertion semantics or change signing.",
+      "nativeAndExports": "skipped_by_source_gate",
+      "limitation": "The overall source gate failed. Passing portable iOS63 and quotation3 cases do not establish new native execution or full Foundation.",
+      "pushRunId": 52023911017,
+      "pushJobId": 160854371556,
+      "exactHeadAndPrMergeAgree": true
+    },
+    {
+      "id": "published-2d6-android-runtime",
+      "status": "passed_synthetic_emulator",
+      "sourceCommit": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
+      "checkoutCommit": "9c1bc93c184645f74879846f3507600e9b205ca3",
+      "runId": 52020590389,
+      "jobId": 160850098384,
+      "artifactId": 17941951917,
+      "artifactBytes": 2798,
+      "artifactZipSha256": "4e20002b4ba11ecd96e273da503d13d382a5873a113af6d41212ae1ad05743cc",
+      "deviceKind": "ephemeral Android emulator with synthetic fixtures",
+      "timing": {
+        "firstLaunchAndroidReported": {
+          "launchState": "COLD",
+          "status": "observed",
+          "totalTimeMs": 3260,
+          "waitTimeMs": 3280
+        },
+        "firstLaunchToOfflineIndicatorObservedMs": 7742,
+        "firstLocalLeadNavigationObservedMs": 7959,
+        "forceStopRelaunchAndroidReported": {
+          "launchState": "COLD",
+          "status": "observed",
+          "totalTimeMs": 1378,
+          "waitTimeMs": 1387
+        },
+        "forceStopRelaunchToDraftRecoveredObservedMs": 16146,
+        "largeDatasetMeasured": false,
+        "memoryMeasured": false,
+        "productionPerformanceAccepted": false,
+        "qualification": "One synthetic emulator sample. Host durations include ADB and UIAutomator overhead; the offline indicator alone does not prove workspace readiness.",
+        "version": 1,
+        "warmStartMeasured": false
+      },
+      "scope": "The actual smoke command completed successfully after mandatory offline observation, draft/calculation recovery, network presentation and native wrong-key/missing-key preservation/restoration checks. The timing marker is emitted only after those checks pass.",
+      "evidenceBoundary": "Terminal log and unchanged mandatory acceptance control flow were inspected. Four earlier failure markers are portable test fixtures with an all-a source, not actual runtime failures. The uploaded artifact JSON was not independently downloaded/decoded in this inspection.",
+      "physicalDeviceVerified": false,
+      "productionPerformanceAccepted": false,
+      "productionReleaseAccepted": false
+    },
+    {
+      "id": "published-93ef-android-runtime",
+      "status": "failed",
+      "sourceCommit": "93ef40fd075f457a2146006b34507b3ef35f5a54",
+      "checkoutCommit": "2c60a8aa1e26133515bbadbc60dd4822193c5b88",
+      "runId": 52019798328,
+      "jobId": 160847205545,
+      "artifactId": 17941037211,
+      "artifactBytes": 3400,
+      "artifactZipSha256": "d3112deca8537d9f488b74352d6c0e53d192de903be86549d917d71d8fa53f54",
+      "phase": "encryption-canary-creation",
+      "observedFailure": "Expected synthetic canary Open label was not found before encryption negative scenarios.",
+      "scope": "The actual run failed in create_canary('A') before wrong-key and missing-key scenarios. Portable test failure fixtures in earlier log lines use the all-a source and are not this native run.",
+      "nativeEncryptionAccepted": false,
+      "performanceSampleAccepted": false,
+      "limitation": "The failure does not identify a native-storage defect or prove a root-transport cause. The artifact was uploaded, but its current bytes were not independently downloaded here."
+    },
+    {
+      "id": "published-93ef-ios-runtime",
+      "status": "failed",
+      "sourceCommit": "93ef40fd075f457a2146006b34507b3ef35f5a54",
+      "checkoutCommit": "2c60a8aa1e26133515bbadbc60dd4822193c5b88",
+      "runId": 52019798328,
+      "jobId": 160842686589,
+      "reportJobId": 160852508323,
+      "result": {
+        "cleanupFailure": "not-recorded",
+        "commandGroupSettled": true,
+        "deletedOwnedSimulator": true,
+        "failure": "runtime-xcodebuild-failed",
+        "iosJobResult": "failure",
+        "offlineVerified": false,
+        "phase": "xctest-runtime",
+        "physicalDeviceVerified": false,
+        "productionReleaseAccepted": false,
+        "reportStatus": "present",
+        "reportedPassed": false,
+        "simulatorStep": "not-recorded",
+        "sourceCommit": "2c60a8aa1e26133515bbadbc60dd4822193c5b88",
+        "stages": [
+          "launch",
+          "diag-nav-failure",
+          "diag-nav-hittable-yes",
+          "diag-link-scoped-no",
+          "diag-link-scoped-hit-no",
+          "diag-link-global-no",
+          "diag-link-global-hit-no",
+          "diag-ready-content-no",
+          "diag-storage-error-yes",
+          "diag-storage-loading-no",
+          "diag-storage-key-read"
+        ],
+        "testDiagnostics": [
+          {
+            "category": "assertion-failure",
+            "column": null,
+            "line": 126,
+            "source": "StandalonePreviewTests.swift"
+          }
+        ],
+        "xcodebuildExitCode": 65
+      },
+      "scope": "Old unsigned simulator source again reached protected-storage failure at key-read; later signing correction is a separate source checkpoint.",
+      "limitation": "No SecureStore OSStatus captured. No navigation-selector, storage-bypass or runtime-pass inference."
+    },
+    {
       "id": "published-2d6-android-compilation",
       "status": "compiled_artifact_verified_runtime_separate",
       "sourceCommit": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
@@ -350,7 +510,7 @@
     },
     {
       "id": "ios-simulator-signing-correction",
-      "status": "reviewed_pending_ci",
+      "status": "portable_ios_passed_node_snapshot_correction_pending",
       "configurationReviewCommit": "fd399aae86bd9a096f472a98175c91394e31f9b2",
       "verifierReviewCommit": "2b8fbfd3be4526290cb00e6b6069d69d112f1eae",
       "preparedAgainst": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
@@ -361,16 +521,29 @@
       "productionConfigurationChanged": false,
       "scope": "Configure only the generated application Release simulator target for ad-hoc signing during Xcode build. Preserve the source entitlement plist and add an isolated CI copy with the exact app identifier and sole keychain group. Verify standard code signatures and actual embedded XML entitlement identity per architecture before packaging; reverify before simulator setup.",
       "unchangedGuards": "Application secure storage, SQLCipher, runtime navigation, ownership, timeouts, retries, exact result requirements and production-false flags are unchanged.",
-      "limitation": "Source review and prepared tests only. No new Node, Python, macOS build, secure-storage or runtime acceptance is claimed. DER presence is recorded but DER values are not decoded. This is not Apple production signing or physical-device evidence."
+      "limitation": "The63portable iOS cases passed, including all11new verifier/integration cases. Two Node expectation snapshots failed only on null prototypes and are corrected with independent pre-action parser snapshots retaining strict equality. The corrected18helper cases and actual macOS build/runtime await execution. DER values are not decoded; no production signing or physical-device claim.",
+      "actualIosHarnessPassed": 63,
+      "actualNodeHelperCasesPassed": 15,
+      "actualNodeHelperCasesFailed": 2,
+      "verifiedSourceCommit": "fd0b8771a02d9845f639d898f9951d312cba0c5b",
+      "correctionReviewCommit": "2da47138731fc3e18a45a786790c4c5523698b2e",
+      "additionalSharedReferenceCase": 1
     },
     {
       "id": "reachable-construction-quotation-guidance",
-      "status": "reviewed_pending_ci",
+      "status": "rendering_cases_passed_live_workflow_partial",
       "reviewCommit": "18fb944fb8c22d18138761cfc707206d266f5811",
       "files": 3,
       "newRenderingCases": 3,
       "scope": "Add materials and existing Finance Expenses guidance through the actual PaymentScheduleEditor to ConstructionProgramEditor path. Rendering cases exercise the real parent, saved start/payment fields, and the unchanged read-only issued-quotation state.",
-      "limitation": "The company-settings-synced work sequence remains read only. This does not restore or retire PR235's unique quotation-specific editing proposal or complete universal quotation parity."
+      "limitation": "The company-settings-synced work sequence remains read only. This does not restore or retire PR235's unique quotation-specific editing proposal or complete universal quotation parity.",
+      "verifiedSourceCommit": "fd0b8771a02d9845f639d898f9951d312cba0c5b",
+      "verifiedCheckoutCommit": "3d8b1a0f0885c9eec26ef1382f607ed02cb6fa30",
+      "runId": 52023915311,
+      "jobId": 160854384874,
+      "actualRenderingCasesPassed": 3,
+      "canonicalCasesPassed": 1754,
+      "canonicalFiles": 69
     },
     {
       "id": "published-2d6-ios-runtime-abandoned",
@@ -3666,12 +3839,12 @@
     "Process-independent native attachment export cleanup after owner A process death and owner B startup"
   ],
   "publishedCiCheckpoint": {
-    "commit": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
-    "tree": "b0183b2772a86682c6c2ea692dd8caf4f56237e7",
+    "commit": "fd0b8771a02d9845f639d898f9951d312cba0c5b",
+    "tree": "fa1b3c0db1e1f32eb63e011a8e39a9cfa081ebc9",
     "migrationPullRequest": 760,
     "productionDeployment": false,
     "validationPendingAtPublication": false,
-    "scope": "Last executed source checkpoint: exact-head and PR-merge source checks, browser exports and the archived iOS artifact inspection passed. Native runtime and full Foundation results remain separate; no production acceptance follows.",
+    "scope": "Most recently executed source has two test-only parser-prototype expectation failures; other source gates and three reachable quotation rendering cases passed. Native/export jobs were skipped. The previous2d6 source/browser/Android runtime checkpoints passed independently.",
     "executionWorkspace": {
       "status": "offline",
       "errorCode": "environment_offline",
@@ -3682,7 +3855,7 @@
       "recoveryArchiveLibraryRetentionVerified": false
     },
     "latestSuccessfulSourceCheckpoint": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
-    "overallSourceGatePassed": true
+    "overallSourceGatePassed": false
   },
   "databaseEvidenceArtifacts": [
     {
@@ -3883,24 +4056,20 @@
     "scope": "Branch inventory, later exact tree and later complete PR list are separately dated; repository/history size is the GitHub provider metric, not tracked-file or artifact bytes."
   },
   "currentSourceBatch": {
-    "baseCommit": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
-    "preservedSharedCommit": "93ef40fd075f457a2146006b34507b3ef35f5a54",
-    "iosSimulatorConfigurationReview": "fd399aae86bd9a096f472a98175c91394e31f9b2",
-    "iosBuiltSigningVerificationReview": "2b8fbfd3be4526290cb00e6b6069d69d112f1eae",
-    "reachableQuotationGuidanceReview": "18fb944fb8c22d18138761cfc707206d266f5811",
-    "independentReviews": 2,
-    "newPortableCases": {
-      "node": 17,
-      "iosSigning": 7,
-      "iosIntegration": 4,
-      "quotationRendering": 3
-    },
-    "removedTemporaryInspectorCases": 5,
+    "baseCommit": "fd0b8771a02d9845f639d898f9951d312cba0c5b",
+    "iosHelperCorrectionReview": "2da47138731fc3e18a45a786790c4c5523698b2e",
+    "projectionReadReductionReview": "07b2c3193fe1f6c48f52d40aa105a767541080d6",
+    "sourcePaths": 4,
+    "scope": "Preserve the Xcode parser's null prototypes in two pre-action strict test snapshots, reject uncommented shared configuration references, and avoid one redundant target read for upsert-only/empty deltas.",
     "expectedSourceCountsNotYetExecuted": {
-      "node": 568,
-      "androidHarness": 108,
+      "node": 579,
       "iosHarness": 63,
+      "androidHarness": 108,
       "canonical": 1754
+    },
+    "newCases": {
+      "sharedConfigurationReference": 1,
+      "sqliteProjection": 10
     },
     "status": "reviewed_pending_ci",
     "localExecutionAvailable": false,

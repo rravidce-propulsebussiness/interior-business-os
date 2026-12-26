@@ -1392,7 +1392,11 @@ export function createWorkspaceStore(
       id: string;
       projection?: string;
     })[] = [];
-    if (projection.authorization) {
+    // Only removals need stored targets; backend image and cursor checks remain.
+    if (
+      projection.authorization &&
+      (projection.kind === 'snapshot' || projection.deleteIds.length > 0)
+    ) {
       const before = await persistence.getProjection(projection.domain);
       check();
       const incoming = new Set(projection.rows.map((row) => row.id));

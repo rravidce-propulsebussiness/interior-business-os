@@ -24,6 +24,10 @@ function unquote(value) {
     : value;
 }
 
+function referenceId(reference) {
+  return typeof reference === 'string' ? reference : reference?.value;
+}
+
 function entries(section) {
   assert.ok(section && typeof section === 'object', 'Missing Xcode section');
   return Object.entries(section).filter(([key]) => !key.endsWith('_comment'));
@@ -105,7 +109,8 @@ export function planSimulatorSigning(project, projectName) {
     1,
     'Application configuration list must not be shared',
   );
-  const configurations = list.buildConfigurations.map(({ value }) => {
+  const configurations = list.buildConfigurations.map((reference) => {
+    const value = referenceId(reference);
     const configuration = objects.XCBuildConfiguration?.[value];
     assert.equal(configuration?.isa, 'XCBuildConfiguration');
     assert.equal(
@@ -130,7 +135,9 @@ export function planSimulatorSigning(project, projectName) {
   const [releaseId, release] = releases[0];
   assert.equal(
     entries(objects.XCConfigurationList).filter(([, item]) =>
-      item.buildConfigurations?.some(({ value }) => value === releaseId),
+      item.buildConfigurations?.some(
+        (reference) => referenceId(reference) === releaseId,
+      ),
     ).length,
     1,
     'Application Release config must not be shared',

@@ -165,10 +165,9 @@ function expectRejected(f) {
 
 test('real Xcode round trip changes only Release simulator settings', (t) => {
   const f = fixture(t);
-  const before = f.read().hash.project;
+  const expected = f.read().hash.project;
   const source = readFileSync(f.source, 'utf8');
   const result = configureGeneratedSimulator(f.root, tools);
-  const expected = structuredClone(before);
   Object.assign(
     expected.objects.XCBuildConfiguration[ids.appRelease].buildSettings,
     simulatorBuildSettings(),
@@ -251,6 +250,20 @@ test('shared Release configuration objects are rejected', (t) => {
     ids.libraryList
   ].buildConfigurations.push({ value: ids.appRelease, comment: 'Release' });
   f.write(project);
+  expectRejected(f);
+});
+
+test('uncommented shared Release references are rejected', (t) => {
+  const f = fixture(t);
+  const project = f.read();
+  project.hash.project.objects.XCConfigurationList[
+    ids.libraryList
+  ].buildConfigurations.push(ids.appRelease);
+  f.write(project);
+  const references =
+    f.read().hash.project.objects.XCConfigurationList[ids.libraryList]
+      .buildConfigurations;
+  assert.equal(references.at(-1), ids.appRelease);
   expectRejected(f);
 });
 
@@ -366,7 +379,7 @@ test('a CI copy symlink cannot write through to another file', (t) => {
 test('planning is pure and every new key is simulator-qualified', (t) => {
   const f = fixture(t);
   const project = f.read();
-  const before = structuredClone(project.hash);
+  const before = f.read().hash;
   const plan = planSimulatorSigning(project, 'Preview');
   assert.deepEqual(project.hash, before);
   assert.equal(plan.source, 'App/App.entitlements');

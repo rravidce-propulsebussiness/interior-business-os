@@ -13,7 +13,7 @@ acceptance remain **false**. The matrix has 260 screen/handler entries requiring
 behavioral acceptance and 273 server actions requiring implementation and
 reachability review. Partial workflows do not certify the remaining modules.
 
-The latest executed source is
+The previous fully passing source gate is
 [2d6e8d3e](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af).
 Its exact push checkout and PR merge passed formatting, lint, strict types,
 generated inventory equality, 551 Node cases, six migration guards, 108 Android
@@ -26,6 +26,19 @@ Its browser/export job passed 123 real Chromium storage cases, 34 Playwright
 workflows and all three JavaScript exports. The queued-open attachment-vault
 regression passed against actual IndexedDB. These scoped fixture results do not
 establish hosted provider integration or all-module parity.
+
+The most recent source checkpoint, fd0b8771, executed 568 Node cases:
+566 passed and two failed because structuredClone removed the Xcode parser's
+null prototypes from expected test snapshots. Formatting, lint, strict types,
+catalog equality, 108 Android and 63 iOS portable cases, 652 universal cases,
+1,754 canonical cases in 69 files and the other source gates passed. All three
+new reachable quotation rendering cases passed. Native and export jobs were
+skipped because the overall source gate failed.
+
+This follow-up takes independent parser snapshots before the tested actions
+while retaining full strict equality. It also rejects uncommented shared Xcode
+configuration references and adds ten actual-SQLite projection regression cases.
+The expected total is 579 Node cases; rerun results remain pending.
 
 The 19a source checkpoint's two formatter-only failures and skipped later jobs
 remain recorded. Shared commit 93ef40fd applied exactly those two layout
@@ -80,15 +93,19 @@ before simulator setup. Simulator application entitlements and the host
 code-signature entitlement dictionary are distinct. DER presence is reported
 without inferring its values.
 
-These changes have two independent source reviews, 17 new Node guards, seven
-new signing-verifier cases and four integration cases. Their execution is
-pending. After removing the five one-use inspector guards, the expected iOS
-portable total is 63; that is a planned count, not a passed result.
+These changes have independent source reviews. All 63 portable iOS cases passed
+at fd0b, including seven new signing-verifier cases and four integration cases.
+The corrected 18 Node helper cases require a rerun. Actual macOS compilation,
+built-entitlement verification and secure-storage runtime acceptance remain
+pending.
 No selector, swipe count, deadline, encryption rule or runtime requirement is
 weakened. Simulator signing is not production Apple signing.
 
-The 2d6 Android development preview compiled and passed artifact validation;
-its emulator result is separate. The 2d6 iOS job was abandoned/cancelled before
+The 2d6 Android development preview compiled, passed artifact validation and
+passed the actual synthetic emulator's offline recovery and wrong-key/missing-key
+preservation/restoration gate. The final timing marker was emitted only after
+all mandatory checks completed. The uploaded artifact's digest matched its API
+metadata, but its JSON files were not independently downloaded in this review. The 2d6 iOS job was abandoned/cancelled before
 step evidence was available and supplied no runtime result. It is neither a
 new runtime pass nor a demonstrated application failure.
 
@@ -129,7 +146,7 @@ company-settings-synced ConstructionProgramEditor. It does not invoke the
 retained StageRequirementsEditor or MilestoneWorkflowBuilder. This batch adds
 materials guidance and the existing Finance Expenses link to that actual form,
 with three rendering cases covering saved fields and issued/read-only behavior.
-Those three cases await execution. The existing read-only work sequence and
+Those three cases passed in the fd0b canonical suite. The existing read-only work sequence and
 persistence contract remain intact. PR235's unique quotation-specific editing
 proposal stays preserved and unresolved; the PR remains open. This extraction
 does not complete universal quotation-module parity.
@@ -137,9 +154,20 @@ does not complete universal quotation-module parity.
 Android timing observations reuse existing launch and UI actions. Three new
 portable cases passed; no extra ADB command, navigation attempt, retry or timeout
 is added. Observations are emitted only after existing runtime/encryption
-acceptance succeeds. No successful sample from the new timing path is recorded
-here. Host intervals include ADB and UIAutomator overhead; warm startup, memory,
+acceptance succeeds. The actual 2d6 emulator produced one sample: Android reported 3,260 ms for
+its first COLD launch and 1,378 ms after force-stop. Host-observed intervals were
+7,742 ms to the offline indicator, 7,959 ms for the first local-lead navigation
+and 16,146 ms from relaunch to the recovered draft. Host intervals include ADB
+and UIAutomator overhead; they are not app-only timings. Warm startup, memory,
 large databases and representative physical devices remain unmeasured.
+
+Incremental projection commits now avoid a redundant core full-domain read
+when a verified delta contains no deletions. The backend still validates the
+full image and cursor inside its transaction. Snapshots, deletions, grants,
+expiry, revocation, transport admission and rollback checks remain unchanged.
+Ten added cases use actual SQLite instrumentation, including a 1,024-row fixture;
+their execution is pending. This is a read-count improvement, not proof of
+incremental backend complexity or device performance.
 
 ## Repository consolidation
 
