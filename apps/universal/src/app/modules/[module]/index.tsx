@@ -93,6 +93,11 @@ export default function Register() {
             onPress={() => router.push('/quotations')}
             disabled={!store}
           />
+        ) : id === 'projects' ? (
+          <Button
+            title="Start from a quotation"
+            onPress={() => router.push('/quotations')}
+          />
         ) : definition.fields.length ? (
           <Button
             title="New local draft"

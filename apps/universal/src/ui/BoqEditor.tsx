@@ -98,8 +98,8 @@ function QuotationImport({
         {preview.rows.map((row, index) => (
           <Text key={index} style={ui.body}>
             {String(row.name)} · {String(row.lengthFeet)} ×{' '}
-            {String(row.widthFeet)} ft · Height {String(row.heightFeet)} ft ·{' '}
-            ₹{String(row.ratePerSqft)}/sqft
+            {String(row.widthFeet)} ft · Height {String(row.heightFeet)} ft · ₹
+            {String(row.ratePerSqft)}/sqft
           </Text>
         ))}
         <Notice>

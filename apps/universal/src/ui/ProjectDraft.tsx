@@ -1,0 +1,105 @@
+import { router, type Href } from 'expo-router';
+import { useState } from 'react';
+import { Text } from 'react-native';
+import { projectSource } from '../data/project-source';
+import { useDraft } from '../data/use-draft';
+import { useWorkspace } from '../data/WorkspaceProvider';
+import { constructionQuote, interiorQuote, inr } from '../domain/calculators';
+import { Badge, Button, Card, Field, Notice, Screen, ui } from './components';
+import { DraftRecovery } from './DraftRecovery';
+
+export function ProjectDraft({ quoteId }: { quoteId: string }) {
+  const { store, isCurrentScope } = useWorkspace();
+  const draft = useDraft('projects', 'project-' + quoteId, {});
+  const { data, update, ready, status } = draft;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function start() {
+    if (!store || !isCurrentScope(store) || busy || !ready) return;
+    setBusy(true);
+    setError('');
+    try {
+      const quote = await store.getDraft('quotations', quoteId);
+      const id = quote?.data.customerId;
+      if (!quote || typeof id !== 'string') throw new Error();
+      const customer =
+        quote.data.customerSource === 'local-draft'
+          ? await store.getDraft('customers', id)
+          : await store.get('customers', id);
+      if (!customer || !isCurrentScope(store)) throw new Error();
+      const amount =
+        quote.data.mode === 'construction'
+          ? constructionQuote(quote.data).total
+          : interiorQuote(quote.data).totals.final_amount;
+      update(projectSource(quote, customer, amount));
+    } catch {
+      setError(
+        'Check the saved estimate and link the current customer again before starting a project.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  const linked = data.quotationId === quoteId;
+  return (
+    <Screen
+      title="Project draft"
+      subtitle="Local planning only. A final approved quotation is required before project submission."
+    >
+      <DraftRecovery draft={draft} />
+      {error && <Notice error>{error}</Notice>}
+      {ready && !linked && (
+        <Card title="Link saved quotation">
+          <Notice>
+            Use the latest saved revision and its linked customer. Later
+            quotation edits will not change the project estimate.
+          </Notice>
+          <Button
+            title="Create linked project draft"
+            busy={busy}
+            onPress={() => void start()}
+          />
+        </Card>
+      )}
+      {ready && linked && (
+        <Card title={String(data.customer)}>
+          <Badge>{status === 'saved' ? 'Saved on this device' : status}</Badge>
+          <Text style={ui.body}>
+            {String(data.quotationTitle)} · Revision{' '}
+            {String(data.quotationRevision)}
+          </Text>
+          <Text style={ui.body}>
+            Before tax · {inr(String(data.estimateBeforeTax))}
+          </Text>
+          <Field
+            label="Project name"
+            value={String(data.name)}
+            onChange={(name) => update({ name })}
+          />
+          <Field
+            label="Site address"
+            value={String(data.site_address)}
+            onChange={(value) => update({ site_address: value })}
+          />
+          <Field
+            label="Project notes"
+            multiline
+            value={String(data.notes)}
+            onChange={(notes) => update({ notes })}
+          />
+        </Card>
+      )}
+      <Button
+        title="Open source quotation"
+        secondary
+        onPress={() =>
+          router.push(
+            (quoteId === 'working-quotation'
+              ? '/quotations'
+              : `/modules/quotations/${quoteId}`) as Href,
+          )
+        }
+      />
+    </Screen>
+  );
+}

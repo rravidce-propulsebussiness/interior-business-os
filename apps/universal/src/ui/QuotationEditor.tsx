@@ -5,9 +5,10 @@ import {
   interiorSummary,
 } from '../data/quotation-summary';
 import { appendFloor, maxFloors, removeFloor } from '../data/floor-rows';
+import { CustomerPicker } from './CustomerPicker';
 import { DraftRecovery } from '../ui/DraftRecovery';
 import { router, type Href } from 'expo-router';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useDraft } from '../data/use-draft';
 import type { WorkspaceData } from '../data/workspace-types';
@@ -50,6 +51,7 @@ const template: WorkspaceData = {
 export function QuotationEditor({ id }: { id: string }) {
   const draft = useDraft('quotations', id, template);
   const { data, update, ready, status } = draft;
+  const [picking, setPicking] = useState(false);
   const construction = data.mode !== 'interior';
   const key = construction ? 'rows' : 'lines';
   const rows = (Array.isArray(data[key]) ? data[key] : []) as WorkspaceData[];
@@ -125,9 +127,29 @@ export function QuotationEditor({ id }: { id: string }) {
               <Field
                 label="Customer / prospect"
                 value={String(data.customer)}
-                onChange={(customer) => update({ customer })}
+                onChange={(customer) =>
+                  update({
+                    customer,
+                    customerId: null,
+                    customerRevision: null,
+                    customerSource: null,
+                  })
+                }
               />
             </View>
+            <Button
+              title={picking ? 'Close customer search' : 'Link customer'}
+              secondary
+              onPress={() => setPicking(!picking)}
+            />
+            {picking && (
+              <CustomerPicker
+                select={(link) => {
+                  update(link);
+                  setPicking(false);
+                }}
+              />
+            )}
           </Card>
           <Card
             title={
@@ -288,6 +310,18 @@ export function QuotationEditor({ id }: { id: string }) {
                 disabled={!!result.error || !ready || status !== 'saved'}
                 onPress={() => router.push(linkedBoqPath(id) as Href)}
               />
+            )}
+            {data.customerId ? (
+              <Button
+                title="Open project draft"
+                secondary
+                disabled={!!result.error || !ready || status !== 'saved'}
+                onPress={() =>
+                  router.push(`/modules/projects/project-${id}` as Href)
+                }
+              />
+            ) : (
+              <Notice>Link a customer to prepare a project draft.</Notice>
             )}
             <DocumentActions
               disabled={!!result.error || !ready || status !== 'saved'}

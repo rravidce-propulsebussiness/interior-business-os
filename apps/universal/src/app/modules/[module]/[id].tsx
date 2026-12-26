@@ -1,3 +1,5 @@
+import { projectQuotationId } from '../../../data/project-source';
+import { ProjectDraft } from '../../../ui/ProjectDraft';
 import { isEstimateDraft } from '../../../data/estimate-drafts';
 import { BoqEditor } from '../../../ui/BoqEditor';
 import { QuotationEditor } from '../../../ui/QuotationEditor';
@@ -31,6 +33,15 @@ export default function Record() {
     return <VerifiedLeadRecord id={id} />;
   if (store?.mode === 'verified' && moduleId === 'projects')
     return <VerifiedProjectGate id={id} />;
+  const quoteId = projectQuotationId(id);
+  if (
+    store?.mode === 'fixture' &&
+    moduleId === 'projects' &&
+    quoteId &&
+    store.can('draft:read', moduleId, { id }) &&
+    store.can('draft:write', moduleId, { id })
+  )
+    return <ProjectDraft key={id} quoteId={quoteId} />;
   if (
     store?.mode === 'fixture' &&
     isEstimateDraft(id) &&

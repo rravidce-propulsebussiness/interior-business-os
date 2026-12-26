@@ -177,6 +177,18 @@ def stopped(device):
         raise EncryptionAcceptanceError('prerequisite')
 
 
+def wait_for_shell_identity(device, expected, reason):
+    # The transport may reconnect before the disposable AVD finishes switching
+    # identities. Observe only; never replay the private action or elevation.
+    for attempt in range(6):
+        device.require_emulator()
+        if device.shell_uid() == expected:
+            return
+        if attempt < 5:
+            time.sleep(0.4)
+    raise EncryptionAcceptanceError(reason)
+
+
 def under_root(device, original_uid, action):
     device.require_emulator()
     if device.shell_uid() != original_uid:
@@ -185,8 +197,9 @@ def under_root(device, original_uid, action):
         result = device.adb_result('root', check=False)
         device.adb('wait-for-device')
         device.require_emulator()
-        if result.returncode != 0 or device.shell_uid() != '0':
+        if result.returncode != 0:
             raise EncryptionAcceptanceError('root-unavailable')
+        wait_for_shell_identity(device, '0', 'root-unavailable')
         if device.adb('shell', 'pidof', PACKAGE, check=False).strip():
             raise EncryptionAcceptanceError('prerequisite')
         return action()
@@ -196,9 +209,7 @@ def under_root(device, original_uid, action):
             if original_uid == '2000':
                 device.adb('unroot')
                 device.adb('wait-for-device')
-            device.require_emulator()
-            if device.shell_uid() != original_uid:
-                raise EncryptionAcceptanceError('shell-restoration')
+            wait_for_shell_identity(device, original_uid, 'shell-restoration')
         except Exception:
             raise EncryptionAcceptanceError('shell-restoration') from None
 

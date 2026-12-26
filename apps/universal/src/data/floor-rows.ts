@@ -10,7 +10,11 @@ export function appendFloor(
   const source = copyIndex === undefined ? undefined : rows[copyIndex];
   if (copyIndex !== undefined && !source) return rows;
   const names = new Set(
-    rows.map((row) => String(row.name ?? '').trim().toLowerCase()),
+    rows.map((row) =>
+      String(row.name ?? '')
+        .trim()
+        .toLowerCase(),
+    ),
   );
   let number = rows.length + 1;
   while (names.has(`floor ${number}`)) number++;

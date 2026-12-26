@@ -213,6 +213,27 @@ class FixedScopeAndProvenance(unittest.TestCase):
         self.assertIn(('unroot',), device.events)
         self.assertIn(('wait-for-device',), device.events)
 
+    def test_delayed_emulator_identity_does_not_replay_private_work(self):
+        device = Device()
+        action = Mock(return_value='ok')
+        with patch.object(device, 'shell_uid', side_effect=['2000', '2000', '0', '0', '2000']), patch.object(native.time, 'sleep'):
+            self.assertEqual(native.under_root(device, '2000', action), 'ok')
+        action.assert_called_once_with()
+        self.assertEqual(device.events.count(('root',)), 1)
+        self.assertEqual(device.events.count(('unroot',)), 1)
+        self.assertEqual(device.uid, '2000')
+
+    def test_stale_shell_identity_never_runs_private_action(self):
+        device = Device()
+        action = Mock()
+        with patch.object(device, 'shell_uid', return_value='2000'), patch.object(native.time, 'sleep') as sleep:
+            with self.assertRaises(native.EncryptionAcceptanceError) as caught:
+                native.under_root(device, '2000', action)
+            self.assertEqual(caught.exception.reason, 'root-unavailable')
+            self.assertEqual(sleep.call_count, 5)
+        action.assert_not_called()
+        self.assertEqual(device.uid, '2000')
+
     def test_unavailable_root_or_failed_restoration_cannot_pass(self):
         device = Device(); device.root_available = False
         action = Mock()

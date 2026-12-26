@@ -745,3 +745,33 @@ test('separate local quotations retain independent linked BOQs offline', async (
   await expect(field('Length (ft) · 1')).toHaveValue('18');
   await context.setOffline(false);
 });
+
+test('a local project pins its customer and quotation amount offline', async ({
+  page,
+  context,
+}) => {
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).click();
+  await page.goto('/quotations');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await click('Link customer');
+  await click('Select Sample customer A');
+  await click('Open project draft');
+  await click('Create linked project draft');
+  await expect(page.getByText('Before tax · ₹21,60,000.00')).toBeVisible();
+  await page.getByRole('textbox', { name: 'Project name' }).fill('East villa');
+  await expect(
+    page.getByText('Saved on this device', { exact: true }),
+  ).toBeVisible();
+  await page.goto('/modules/projects');
+  await click('Open East villa');
+  await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue(
+    'East villa',
+  );
+  await click('Open source quotation');
+  await page.getByRole('textbox', { name: 'Floor 1 length (ft)' }).fill('18');
+  await click('Open project draft');
+  await expect(page.getByText('Before tax · ₹21,60,000.00')).toBeVisible();
+  await context.setOffline(false);
+});
