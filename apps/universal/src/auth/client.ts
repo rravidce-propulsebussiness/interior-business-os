@@ -98,7 +98,11 @@ export function createLeadReadV2Transport() {
 
 /** Explicit registration only. Creating this adapter never asks for permission or registers a token. */
 export function createAndroidNotificationRegistration() {
-  return new AndroidNotificationRegistration(configuration, authController);
+  return new AndroidNotificationRegistration(
+    configuration,
+    authController,
+    admissionLifecycle,
+  );
 }
 
 /** Fixed metadata reads for an explicitly reviewed staging line. No polling or call controls. */

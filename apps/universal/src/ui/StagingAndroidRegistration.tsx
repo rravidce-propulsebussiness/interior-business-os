@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { authController } from '../auth/client';
+import { admissionLifecycle } from '../auth/admission-lifecycle';
 import {
   AndroidNotificationRegistration,
   type AndroidRegistrationAction,
@@ -41,6 +42,7 @@ export function StagingAndroidRegistration({
       new AndroidNotificationRegistration(
         authController.configuration,
         authController,
+        admissionLifecycle,
       ),
     ),
   }));
@@ -50,8 +52,10 @@ export function StagingAndroidRegistration({
   const [message, setMessage] = useState('');
   useLayoutEffect(() => {
     active.current = true;
+    const stop = admissionLifecycle.subscribe(() => setMessage(''));
     return () => {
       active.current = false;
+      stop();
     };
   }, []);
   const configuration = authController.configuration;
@@ -72,7 +76,8 @@ export function StagingAndroidRegistration({
     setMessage('');
     try {
       const result = await owner.workflow.run(action, current);
-      if (current()) setMessage(observationText(result));
+      if (current() && admissionLifecycle.isForeground())
+        setMessage(observationText(result));
     } finally {
       pending.current = false;
       if (current()) setBusy(false);

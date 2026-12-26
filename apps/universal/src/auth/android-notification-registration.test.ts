@@ -47,12 +47,35 @@ function fixture(config = configuration) {
   scope.set(userId, organizationId);
   const getAccessToken = vi.fn(async () => 'unsigned.fixture.signature');
   const fetcher = vi.fn<UniversalFetch>(async () => Response.json(reply()));
+  let foreground = true;
+  const listeners = new Set<() => void>();
+  const lifecycle = {
+    isForeground: () => foreground,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+  const lifecycleEvent = (active: boolean) => {
+    foreground = active;
+    for (const listener of [...listeners]) listener();
+  };
   const transport = new AndroidNotificationRegistration(
     config,
     { scope, getAccessToken },
+    lifecycle,
     fetcher,
   );
-  return { scope, getAccessToken, fetcher, transport };
+  return {
+    scope,
+    getAccessToken,
+    fetcher,
+    transport,
+    lifecycleEvent,
+    listeners,
+  };
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -267,6 +290,48 @@ describe('explicit scoped Android notification registration', () => {
     });
     expect(f.fetcher).toHaveBeenCalledTimes(1);
   });
+  it('does not start a registration outside the foreground', async () => {
+    const f = fixture();
+    f.lifecycleEvent(false);
+    expect(await f.transport.execute('subscribe', device, requestId)).toEqual({
+      kind: 'unknown',
+    });
+    expect(f.getAccessToken).not.toHaveBeenCalled();
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it.each(['token', 'network', 'body'] as const)(
+    'retires the pending %s observation across background and resume',
+    async (stage) => {
+      const f = fixture();
+      const bearer = deferred<string>();
+      const network = deferred<Response>();
+      if (stage === 'token')
+        f.getAccessToken.mockReturnValueOnce(bearer.promise);
+      if (stage === 'network') f.fetcher.mockReturnValueOnce(network.promise);
+      if (stage === 'body')
+        f.fetcher.mockResolvedValueOnce(
+          new Response(new ReadableStream(), {
+            headers: { 'content-type': 'application/json' },
+          }),
+        );
+      const result = f.transport.execute('subscribe', device, requestId);
+      if (stage !== 'token')
+        await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledTimes(1));
+      f.lifecycleEvent(false);
+      f.lifecycleEvent(true);
+      expect(await result).toEqual({ kind: 'unknown' });
+      bearer.resolve('unsigned.fixture.signature');
+      network.resolve(Response.json(reply()));
+      await Promise.resolve();
+      expect(f.fetcher).toHaveBeenCalledTimes(stage === 'token' ? 0 : 1);
+      expect(f.listeners.size).toBe(0);
+      expect(
+        await f.transport.execute('subscribe', device, requestId),
+      ).toMatchObject({ kind: 'confirmed' });
+    },
+  );
+
   it('does not overlap status/removal with an unresolved registration', async () => {
     const f = fixture();
     const response = deferred<Response>();

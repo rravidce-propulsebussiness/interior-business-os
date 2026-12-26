@@ -1,5 +1,6 @@
 import type { NativePushToken } from '../platform/device-types';
 import type { AuthConfiguration } from './config';
+import type { AdmissionLifecycle } from './admission-lifecycle-types';
 import { boundedJsonResponse, untilAborted } from './http-response';
 import type { ScopedTokenSource, UniversalFetch } from './scoped-api';
 import { validIdentity, type SessionScope } from './session-epoch';
@@ -44,6 +45,7 @@ export class AndroidNotificationRegistration {
   constructor(
     configuration: AuthConfiguration,
     private readonly tokens: ScopedTokenSource,
+    private readonly lifecycle: AdmissionLifecycle,
     private readonly fetcher: UniversalFetch = (url, init) => fetch(url, init),
   ) {
     this.owner = Object.freeze(tokens.scope.capture());
@@ -58,6 +60,7 @@ export class AndroidNotificationRegistration {
     if (
       !this.origin ||
       this.busy ||
+      !this.lifecycle.isForeground() ||
       !this.tokens.scope.isCurrent(this.owner) ||
       !validIdentity(this.owner.userId) ||
       !validIdentity(this.owner.organizationId) ||
@@ -95,14 +98,18 @@ export class AndroidNotificationRegistration {
     this.busy = true;
     const controller = new AbortController();
     const unsubscribe = this.tokens.scope.subscribe(() => controller.abort());
+    const stopLifecycle = this.lifecycle.subscribe(() => controller.abort());
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
+      if (controller.signal.aborted || !this.lifecycle.isForeground())
+        return unknown;
       const bearer = await untilAborted(
         this.tokens.getAccessToken(this.owner),
         controller.signal,
       );
       if (
         controller.signal.aborted ||
+        !this.lifecycle.isForeground() ||
         !this.tokens.scope.isCurrent(this.owner) ||
         typeof bearer !== 'string' ||
         bearer.length > 8192 ||
@@ -130,6 +137,7 @@ export class AndroidNotificationRegistration {
       );
       if (
         controller.signal.aborted ||
+        !this.lifecycle.isForeground() ||
         !this.tokens.scope.isCurrent(this.owner) ||
         response.status !== 200 ||
         response.redirected ||
@@ -142,6 +150,7 @@ export class AndroidNotificationRegistration {
       });
       if (
         controller.signal.aborted ||
+        !this.lifecycle.isForeground() ||
         !this.tokens.scope.isCurrent(this.owner) ||
         !exact(value, [
           'version',
@@ -174,6 +183,7 @@ export class AndroidNotificationRegistration {
     } finally {
       clearTimeout(timeout);
       unsubscribe();
+      stopLifecycle();
       controller.abort();
       this.busy = false;
     }
