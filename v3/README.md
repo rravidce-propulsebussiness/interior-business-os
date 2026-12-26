@@ -142,82 +142,115 @@ still cancel each other. This changes no deployment gate.
 ## Integration checkpoint on 26 December 2026
 
 [Draft migration PR #760](https://github.com/rravidce-propulsebussiness/interior-business-os/pull/760)
-is the single review location for the existing `business-os-v3` branch.
-The machine-readable record remains
-[acceptance-evidence.json](acceptance-evidence.json). Evidence below is tied
-to its source commit; full module parity, hosted staging, physical-device and
-production-release acceptance remain false.
+is the single review location for `business-os-v3`.
+[acceptance-evidence.json](acceptance-evidence.json) is the authoritative
+source-specific validation record. This remains an incomplete development
+candidate: full module parity, hosted staging, physical-device and production
+release acceptance are false. Compilation and selected workflow tests do not
+promote pending modules to complete.
 
-The repository refresh enumerated all 765 branches, 756 pull requests,
-four tags, four releases and 4,517 Actions artifacts at the recorded c7f5e733
-snapshot. Branch classification is a review result, not deletion approval.
-The full refreshed inventory and verified Git recovery bundle remain in the
-offline execution workspace. Their Library upload failed with
-`environment_offline`; durable external retention has not been verified.
-No cleanup deletion or production deployment followed this snapshot.
+The fresh b5b4c1c2 inventory read all nine branch pages, including the empty
+terminating page: 765 unique branches and 45 open pull requests remain.
+The original complete c7f5e733 audit covered 756 pull requests, four tags,
+four releases and 4,517 Actions artifacts. Four explained PR closures and
+one new draft migration PR account for the open-PR change. No branch has been
+deleted. The b5 source tree contains 3,971 tracked files and 42,788,170 bytes;
+GitHub reports an approximate repository size of 298,128 KiB.
 
-At c7f5e733, the Android development build and independently verified APK passed
-the offline/emulator and functional wrong-key/missing-key recovery checks.
-The iOS simulator application compiled and passed package-identity validation,
-but its launch/recovery test failed. These outcomes do not establish
-physical-device, live synchronization, production signing or upgrade acceptance.
-The new iOS CI summary emits only bounded status fields while preserving the
-runtime failure result and original artifacts.
+The detailed refreshed inventory, locally restored Git recovery bundle and
+uncommitted daily-report work remain in the disconnected execution workspace.
+Library retention failed with `environment_offline`.
+The bundle was locally verified against 771 reference/object pairs before
+disconnection; it excludes later commits and uncommitted source. It is not a
+verified externally retained recovery copy. Protected recovery references and
+fresh deletion eligibility are still required before cleanup.
 
-Useful migration-filename and webhook fixes from PRs #705 and #703 were
-integrated, with additional retry and partial-receipt regressions.
-The PR #552 adaptation moves package-height defaults into shared core and
-preserves saved heights, explicit clears and exact legacy package identity
-through quotation draft/save and BOQ recovery. Numerical SFT/BOQ calculations
-remain unchanged. Current integration validation is linked from PR #760.
+### Integrated fixes and actual test results
 
-All 24 added height/identity regression cases passed. At d2c6aaaa, both
-the branch and PR merged-checkout source validations passed: formatting, lint,
-catalog equality, strict types, six migration tests, 527 Node tests, 97 Android
-harness tests, 46 iOS harness tests, 652 universal tests, 1,733 canonical tests,
-13 webhook tests and three dependency tests. These suites overlap other
-reported checks; harness tests do not establish device acceptance.
-The [completed source run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51990497462)
-and [PR checkpoint](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51990503956)
-retain the exact source and merge-checkout evidence.
+PRs #705 and #703 supplied the migration filename guard and webhook
+receipt/retry fixes. PR #552 supplied adapted shared package-height snapshots,
+explicit-clear handling and exact package identity; all 24 added cases passed.
+PR #569 contained a required migration already byte-identical in main and V3.
+Those four PRs are closed with replacement explanations. Their branches and
+the migration are preserved.
 
-That PR checkpoint also passed three JavaScript exports, 122 real-browser
-storage/workflow tests and 33 Playwright cases using synthetic fixtures.
-The standalone Android development preview compiled and passed its package,
-test-signer and bundle checks. Its emulator result is a separate gate.
-The iOS job was cancelled before any step executed; that is unexecuted evidence,
-not an iOS compiler or runtime result. Earlier executed iOS runtime failures
-remain unresolved.
+At b5b4c1c2, both branch and PR source validations passed formatting, lint,
+catalog equality, strict types, six migration tests, 527 Node tests,
+97 Android harness tests, 46 iOS harness tests, 652 universal tests,
+1,733 canonical tests, 13 webhook tests and three dependency tests.
+These suites overlap other reported coverage and must not be added together
+as unique tests.
 
-PRs #703, #705 and #552 are closed in favor of #760 after their scoped
-replacement tests passed. PR #569 is closed because its one required migration
-is byte-identical in main and V3. All four source branches and the migration
-remain preserved. No branch deletion or production release followed these
-closures.
+The isolated PR #680 adaptation passed all 291 BOQ integrity tests, including
+16 new cases with 41 assertions. Measured sajja/shelf steel now retains physical
+cuts and installed weight. Purchased rod and concrete formulas are preserved;
+existing binding-wire and steel-labour consumers use the installed quantities.
+The zero-result fixture preserves the retained negative-zero ceil behavior.
+Manual structural-cut overrides, invalid/ambiguous/orphaned override handling
+and canonical save/report parity remain pending, so PR #680 stays open.
 
-The focused PR #704 reply fix is committed at 76a9f6e2. Only a failure while
-acquiring the first request-body stream is classified as pre-body retryable;
-guard, write, close and response uncertainty remain held. The retained Android
-debug build and JVM task passed. Seven source regression methods require
-explicit report confirmation; CI now preserves reports and verifies those
-method results. This change adds no universal WhatsApp send implementation.
+The focused PR #704 extraction treats only an exception while first obtaining
+the request-body stream as pre-body retryable. Guard, write, close and response
+uncertainty remain held. The retained Android b5 run executed 1,413 JVM tests
+with zero failures, errors or skips and explicitly passed all seven reply-safety
+methods across 196 readable reports. Debug/lint and unsigned package integrity
+also passed; production signing was skipped. A longer reply timeout and live
+lifecycle/provider validation remain pending, so PR #704 stays open. This
+retained-client fix is not universal WhatsApp-send parity.
 
-The isolated small-RCC portion of PR #680 now retains physical cuts and
-installed weight for explicitly measured sajja/shelf steel. Existing purchased
-rod and concrete formulas remain unchanged. The existing wire and steel-labour
-rules use the installed quantities, so their resulting quantities can change.
-Sixteen new cases require CI validation. Manual structural-cut overrides,
-invalid-override handling and save/report parity remain pending; PR #680 stays
-open.
+The full d2c6aaaa Foundation run passed 9,193 Vitest tests in 608 files,
+workspace builds, types, formatting, lint and configured security scans.
+A disposable PostgreSQL 17 database applied 396 migrations and passed configured
+seed/type/catalog, authorization and concurrent receipt checks. Retained
+Next.js browser suites passed 42 cases and skipped 93; all 39 instances of the
+13 live authenticated workflows were skipped. Its eight password-recovery
+fixtures are not database disaster-recovery evidence. This run neither modified
+the production database nor exercised hosted acceptance.
 
-The new SFT snapshot reader accepts historical records. Older strict readers
-need separate compatibility and rollback verification before new snapshots
-are written in production.
+### Native acceptance remains open
 
-Independent source gates now continue after an earlier failure while every
-failed gate still fails the job. Formatting diagnostics leave checked-out
-source unchanged. Locally tested daily-report changes are still uncommitted
-in the offline workspace and are not part of the published implementation.
+The d2c6aaaa universal browser job passed all three JavaScript exports,
+122 real Chromium storage/workflow tests and 33 Playwright cases with
+synthetic fixtures. Its standalone Android development preview passed compile,
+test-signer, bundle and emulator gates, including force-stop/reopen and
+functional wrong-key/missing-key restoration.
+
+The later 76a9f6e2 Android emulator run failed during the native storage test's
+restoration step. A subsequent b5b4c1c2 emulator run passed the same strict
+offline/encryption gate, while its 122 browser cases and 33 Playwright cases
+also passed. The earlier failure remains unexplained: this later success is
+not a diagnosed fix or proof of repeatability.
+The original handler hid the primary reason; a diagnostic-only patch preserves
+the original and restoration failures separately, bounded numeric exit codes
+and fixed slot names. It changes no filesystem operation, restoration attempt
+or acceptance condition. Its four new harness cases require CI execution.
+
+The 76a9f6e2 unsigned iOS Release simulator build and package/bundle checks
+passed, but its fresh-simulator runtime/recovery step failed. The large job-log
+connector returned `Transport closed`; the exact runtime phase has not yet
+been retrieved. The earlier d2 iOS job was cancelled before executing any step.
+No physical-device, live provider, production signing, app-store distribution
+or production upgrade acceptance is established by these results.
+
+### Deployed routing dependencies
+
+A read-only Cloudflare audit found an active QA Worker on
+`/auth/android/google` returning HTTP 200 with native login disabled for
+matching legacy GET requests. Legacy clients therefore use their browser
+fallback. This override has no client-version or user gate. V3's native
+provider-ID-token path does not query that legacy endpoint.
+
+A second Worker on `/.well-known/assetlinks.json` appends legacy test/QA
+associations to valid origin responses; it does not associate the V3
+development package. Both exact deployment/version references are retained in
+the evidence JSON. Neither Worker generates the general hosted 403. The exact
+failing URL/request or Ray ID is still needed to diagnose that issue.
+No route, DNS, firewall, provider credential or production setting was changed.
+
+The SFT snapshot reader accepts historical records. Older strict readers still
+need compatibility and rollback verification before new snapshots are written
+in production. All unfinished domain, authorization, synchronization, attachment,
+native-service and release requirements remain in the parity and release gates.
 
 ## Verified evidence at the 25 December 2026 checkpoint
 
@@ -367,7 +400,7 @@ alongside the source and keep the release gates below in force.
 
 [module-parity.json](module-parity.json) is the current generated inventory of the
 canonical Business application. At this checkpoint it discovers 139 screens,
-120 route handlers, 273 exported server actions, 73 module feeds, 67 editor
+121 route handlers, 273 exported server actions, 73 module feeds, 67 editor
 kinds and 13 simple editors. Every route and action keeps its unverified or
 pending status until a corresponding workflow has been exercised. Navigation
 entries, generic forms, registered feeds and passing fixtures do not constitute
@@ -451,9 +484,10 @@ The chosen Apple toolchain is documented by the
 - Complete hosted and cross-domain acceptance for the implemented lead incremental feed resets and tombstones; implement attachment transfer,
   authorization revocation and offline entitlement expiry. A paginated directory
   cursor is never a deletion certificate or proof that synchronization completed.
-- Decide the production sync engine from the documented PowerSync feasibility
-  evidence. No replication permission, hosted service or billing change follows
-  from this development implementation.
+- Complete and validate the selected shared workspace synchronization layer
+  described in the PowerSync feasibility decision. Do not add a second engine.
+  No replication permission, hosted service or billing change follows from
+  this development implementation.
 - Complete whole-application type/build/lint/format checks and run configured
   native compile jobs on the integrated commit. Test SQLCipher, wrong-key and
   key-loss behavior, secure storage, login/logout, reconnect and background work

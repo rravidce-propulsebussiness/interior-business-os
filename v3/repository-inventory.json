@@ -54,6 +54,30 @@
     "remoteArchivalTagsCreated": 0
   },
   "externalDeploymentReferences": "Hostinger, Cloudflare and Expo provider configuration not independently verified by this repository inventory.",
+  "referenceRefresh20261226": {
+    "observedAtSourceCommit": "b5b4c1c262312bbeaa27205ae41c78541f7b44cb",
+    "observedDate": "2026-12-26",
+    "branchesRead": 765,
+    "uniqueBranchNames": 765,
+    "pagesReadIncludingEmptyLastPage": 9,
+    "unchangedBranchHeads": 764,
+    "branchesDeleted": 0,
+    "branchesReportingProtection": 0,
+    "openPullRequests": 45,
+    "changedHead": {
+      "name": "business-os-v3",
+      "inventoryAnalysisSha": "2341858e4ba062f25f7caa4aee96cb2a6c9d7d2a",
+      "latestObservedSha": "b5b4c1c262312bbeaa27205ae41c78541f7b44cb",
+      "requiredAction": "Retain active migration branch; no deletion or release acceptance."
+    },
+    "pullRequestChanges": {
+      "newDraftMigrationPullRequest": 760,
+      "closedWithReplacementEvidence": "705, 703, 552 and 569",
+      "sourceBranchesRetained": true
+    },
+    "externalDeploymentAudit": "Cloudflare Worker routing dependencies were read without mutations; exact route/deployment details are recorded in acceptance-evidence.json. Hostinger deployment ownership and hosted403 remain unresolved.",
+    "scope": "Current reference and PR overlay only. All 764 other heads exactly match the rows below. Original measured ancestry, patch evidence and snapshot metadata remain dated; no row is newly certified for deletion."
+  },
   "branches": [
     {
       "name": "android/business-os-native-workspace",

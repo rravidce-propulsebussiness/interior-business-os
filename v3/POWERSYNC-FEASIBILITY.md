@@ -1,8 +1,8 @@
 # PowerSync feasibility and the V3 synchronization decision
 
-Reviewed on 25 December 2026.
+Documentation capabilities reviewed on 25 December 2026. Implementation choice clarified on 26 December 2026; the capability table remains a dated research record.
 
-**Current implementation choice: keep one scoped workspace runtime and the existing canonical-command boundary. Production synchronization acceptance remains open.**
+**Selected V3 implementation: one app-owned scoped workspace runtime and the existing canonical-command boundary. PowerSync is not adopted for this migration. Production synchronization acceptance remains open.**
 
 V3 currently uses `ScopedWorkspaceStore` for its local records, unfinished forms, settings and domain checkpoints. Native storage is opened through the SQLCipher-configured Expo SQLite adapter; browser payloads use IndexedDB and WebCrypto. The incoming record and draft APIs are facades over this store. They no longer open independent fixture databases. The visible workspace is synthetic and does not consume a production change feed.
 
@@ -22,7 +22,7 @@ PowerSync is a technically plausible alternative. Its documentation describes Re
 
 ## One implementation path
 
-Continue with the app-owned scoped projection and canonical-command interfaces for this implementation. Do not add a second active replication client or fixture database next to them. If PowerSync is selected later, replace the replication/storage composition behind these boundaries and migrate data deliberately; do not run competing download or mutation authorities for the same records.
+Complete the app-owned scoped projection and canonical-command interfaces as the single V3 synchronization path. The required PowerSync integration validation did not complete, so the migration continues with this existing foundation rather than introducing a second engine. This does not assert that PowerSync is technically incapable. Do not introduce another replication client, duplicate fixture database or mutation authority during this final architecture migration. Complete the production blockers below within the selected shared layer.
 
 The current boundaries are:
 

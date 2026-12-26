@@ -148,17 +148,356 @@
         "number": 704,
         "sourceCommit": "76a9f6e2ce32bb946665603728a164db83b16597",
         "scope": "Focused pre-body reply retry classification",
-        "status": "Android debug and JVM task passed; explicit seven-method report confirmation pending"
+        "status": "All seven exact methods and the 1413-test retained Android JVM run passed at b5. Longer timeout and live lifecycle/provider validation remain pending; PR remains open."
       },
       {
         "number": 680,
-        "sourceCommit": "e2c731042f664db7418863f3d866b91c1597d42c",
+        "sourceCommit": "b5b4c1c262312bbeaa27205ae41c78541f7b44cb",
         "scope": "Explicit measured small-RCC physical-cut metadata only",
-        "status": "Implementation and 16 new regression cases prepared for CI; manual structural overrides remain pending"
+        "status": "Sixteen new measured-quantity cases and all 291 BOQ integrity tests passed at b5. Manual structural overrides and save/report parity remain pending; PR remains open."
       }
     ]
   },
+  "repositoryRefreshAtB5": {
+    "sourceCommit": "b5b4c1c262312bbeaa27205ae41c78541f7b44cb",
+    "mainCommit": "2162fc05c75f2950621a34c6f14dd3403b1cb20d",
+    "branches": 765,
+    "branchPagesRead": 9,
+    "uniqueBranchNames": 765,
+    "branchesReportingProtection": 0,
+    "openPullRequests": 45,
+    "branchesDeleted": 0,
+    "pullRequestsClosedThisWork": 4,
+    "trackedFiles": 3971,
+    "trackedBytes": 42788170,
+    "githubRepositorySizeKiB": 298128,
+    "scope": "Fresh complete branch pagination and untruncated Git tree after four explained PR closures and creation of draft migration PR760. GitHub repository size is an approximate provider metric, not a measured fresh clone.",
+    "recoveryRetentionVerified": false,
+    "perBranchDeletionAuthorizedByRelease": false,
+    "publishedInventoryBlob": "d9507dd2c76f4061c7da3d233bf164fe524e7a2a",
+    "otherBranchHeadsUnchangedFromPublishedInventory": 764,
+    "onlyChangedBranchHead": "business-os-v3"
+  },
+  "cloudflareDeploymentAudit": {
+    "observedDate": "2026-12-26",
+    "readOnly": true,
+    "zone": "sghomesinterior.in",
+    "zoneStatus": "active",
+    "zonePaused": false,
+    "originProvider": "Hostinger",
+    "zoneMode": "full",
+    "workerRoutes": 5,
+    "legacyGoogleQaOverride": {
+      "route": "sghomesinterior.in/auth/android/google",
+      "script": "business-os-qa-disable-native-google",
+      "deploymentId": "253285b1-3e6d-438f-b8f0-c91cfe5598be",
+      "versionId": "8aca0f7a-2363-4123-84c8-fa6e74eb67ab",
+      "deployedAt": "2026-12-24T15:52:09.938417Z",
+      "behavior": "Exact HTTPS GET with no query returns HTTP200 enabled:false and disables native Google sign-in for matching legacy clients, causing browser fallback. No client-version or user gate.",
+      "affectsUniversalNativeIdTokenPath": false,
+      "retired": false
+    },
+    "androidAppLinkQaOverride": {
+      "route": "sghomesinterior.in/.well-known/assetlinks.json",
+      "script": "business-os-test-app-links-v38",
+      "deploymentId": "794b4fb0-468b-49a5-8a08-e97dd7b5806a",
+      "versionId": "ed9bf8be-018b-4bab-90d6-3c3a16087d65",
+      "deployedAt": "2026-12-24T17:28:47.46678Z",
+      "behavior": "After a valid origin HTTP200 Android association array, adds missing legacy test/QA package associations. Origin errors, including403, are forwarded unchanged. Does not add the V3 development package.",
+      "retired": false
+    },
+    "hosted403CauseEstablished": false,
+    "exactFailingRequestAvailable": false,
+    "securityControlsDisabled": false,
+    "routeOrSettingsMutations": false,
+    "scope": "Current Worker routes, exact sources and deployment versions are recorded as production dependencies. Neither inspected Worker generates the generic hosted403. Origin access, live login and V3 deployment remain unverified."
+  },
+  "nativeDiagnosticPatch": {
+    "sourceCommit": "0da4303005d57d5bb4b8ecde477554be3a625b8f",
+    "status": "prepared_for_ci",
+    "newHarnessTests": 4,
+    "expectedHarnessTotal": 101,
+    "executedAtPublication": false,
+    "runtimeBehaviorChanged": false,
+    "acceptanceRelaxed": false,
+    "scope": "Preserve primary and restoration errors, fixed slot names and bounded numeric exit codes; no private payloads, paths, key bytes, stdout or stderr. Existing root, file mutation/restoration and successful acceptance checks remain unchanged."
+  },
+  "iosDiagnosticTransport": {
+    "sourceCommit": "b2f45838adb50d39ac1f9d62ad015df0b4805910",
+    "status": "prepared_for_ci",
+    "scope": "The existing allowlisted compact runtime JSON is exposed as a job output and revalidated by a small read-only Ubuntu reporting job. No checkout, artifact reading, repository permissions or shell expression interpolation.",
+    "originalIosCommandsAndDeadlinesUnchanged": true,
+    "originalFailureRemainsAuthoritative": true,
+    "productionReleaseAccepted": false
+  },
   "checks": [
+    {
+      "id": "published-b5-android-emulator",
+      "status": "passed",
+      "sourceCommit": "b5b4c1c262312bbeaa27205ae41c78541f7b44cb",
+      "runId": 51994354426,
+      "jobId": 160766352536,
+      "checkoutCommit": "440abf61118f392d637df420a36377f115943c96",
+      "smokeStartedAt": "2026-12-26T19:24:33Z",
+      "evidenceUploadedAt": "2026-12-26T19:35:42Z",
+      "artifact": {
+        "id": 17931134495,
+        "sizeBytes": 2474,
+        "githubZipSha256": "5163a5bb0213dc880613168354b95b3ddb6c7c5b06c8d648b5649eb36e1e4e89",
+        "jsonIndependentlyUnpacked": false
+      },
+      "emulator": "API35 Google APIs x86_64 Pixel6",
+      "harnessGuards": {
+        "passed": 97,
+        "repeatedSuiteNotAdditionalUniqueCoverage": true
+      },
+      "scope": "Strict smoke gate completed: offline startup, lead draft force-stop/reopen, quotation/BOQ persistence, connection transitions, observed network absence and native key-error preservation/restoration/canary reopening.",
+      "limitation": "Point-in-time synthetic emulator success. Previous76a restoration failure is not diagnosed or fixed by this result. Physical devices, live sync, production signer and upgrade/release acceptance remain unverified."
+    },
+    {
+      "id": "published-b5-exports-and-browser",
+      "status": "passed",
+      "sourceCommit": "b5b4c1c262312bbeaa27205ae41c78541f7b44cb",
+      "runId": 51994354426,
+      "jobId": 160761128270,
+      "checkoutCommit": "440abf61118f392d637df420a36377f115943c96",
+      "expoDependencyCompatibility": "passed",
+      "webExport": "passed",
+      "androidJavaScriptExport": "passed",
+      "iosJavaScriptExport": "passed",
+      "browserStorageTests": {
+        "passed": 122,
+        "failed": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "playwrightTests": {
+        "passed": 33
+      },
+      "browserEvidenceArtifactId": 17929569896,
+      "javascriptExportsArtifactId": 17930910435,
+      "scope": "Actual Chromium and rendered exported universal workspace with synthetic fixtures.",
+      "limitation": "Local browser testing does not establish hosted staging, complete-module parity, live tenant synchronization or native/provider behavior."
+    },
+    {
+      "id": "published-b5-native-android-compilation",
+      "status": "passed",
+      "sourceCommit": "b5b4c1c262312bbeaa27205ae41c78541f7b44cb",
+      "runId": 51994354426,
+      "jobId": 160761128344,
+      "checkoutCommit": "440abf61118f392d637df420a36377f115943c96",
+      "artifactId": 17931016342,
+      "packageId": "in.sghomes.businessos.v3development",
+      "versionName": "0.0.1",
+      "versionCode": 1,
+      "apkSizeBytes": 70150739,
+      "apkSha256FromCiVerifier": "42ab0738bcb3ded14d94fed0a80a16b1d835a5faf57439104485b8ad1baa15de",
+      "testSigned": true,
+      "packageAndBundleChecks": "passed",
+      "independentlyDownloadedAndHashed": false,
+      "productionArtifact": false,
+      "deviceRuntimeVerifiedByCompilation": false,
+      "nativeEncryptionVerifiedByCompilation": false,
+      "scope": "Standalone development preview Gradle build and strict package, test-signer, architecture and embedded-JavaScript verification.",
+      "limitation": "Runtime acceptance is recorded separately. This is not a production APK/AAB, physical-device test or installation/upgrade proof."
+    },
+    {
+      "id": "published-b5-source-validation",
+      "status": "passed",
+      "sourceCommit": "b5b4c1c262312bbeaa27205ae41c78541f7b44cb",
+      "pushRunId": 51994349060,
+      "pushJobId": 160759637072,
+      "pullRequestRunId": 51994354426,
+      "pullRequestJobId": 160759654656,
+      "pullRequestCheckout": "440abf61118f392d637df420a36377f115943c96",
+      "formatting": "passed",
+      "lint": "passed",
+      "strictTypes": "passed",
+      "catalogEquality": "passed",
+      "businessApplicationTypecheck": "passed",
+      "migrationTests": {
+        "passed": 6
+      },
+      "nodeTests": {
+        "passed": 527
+      },
+      "androidHarnessTests": {
+        "passed": 97
+      },
+      "iosHarnessTests": {
+        "passed": 46
+      },
+      "universalTests": {
+        "files": 35,
+        "passed": 652
+      },
+      "canonicalTests": {
+        "files": 68,
+        "passed": 1733
+      },
+      "webhookTests": {
+        "files": 2,
+        "passed": 13
+      },
+      "dependencyHardeningTests": {
+        "passed": 3
+      },
+      "scope": "Both published branch and PR merged-checkout shared source gates passed. Native harness unit suites do not establish native runtime acceptance.",
+      "limitation": "Counts overlap other suites. Current native failures and complete module, hosted, physical-device and production acceptance remain open."
+    },
+    {
+      "id": "published-b5-measured-rcc-integrity",
+      "status": "passed",
+      "sourceCommit": "b5b4c1c262312bbeaa27205ae41c78541f7b44cb",
+      "pushRunId": 51994349149,
+      "pushJobId": 160759637270,
+      "pullRequestRunId": 51994354429,
+      "pullRequestJobId": 160759653822,
+      "tests": {
+        "files": 30,
+        "passed": 291,
+        "failed": 0,
+        "newMeasuredQuantityCases": 16,
+        "newMeasuredQuantityAssertions": 41
+      },
+      "formatting": "passed",
+      "lint": "passed",
+      "strictTypes": "passed",
+      "scope": "PR680 adaptation A: measured sajja/shelf physical cuts and installed weight, unchanged purchased rod/concrete rules, and existing wire/labour consumers. The zero case deliberately preserves the retained negative-zero ceil result.",
+      "limitation": "Manual structural-cut overrides, invalid/ambiguous/orphaned overrides and canonical save/report parity are not completed; PR680 remains open."
+    },
+    {
+      "id": "published-b5-retained-android-reply-jvm",
+      "status": "passed",
+      "sourceCommit": "b5b4c1c262312bbeaa27205ae41c78541f7b44cb",
+      "runId": 51994354420,
+      "jobId": 160759654241,
+      "formattingJobId": 160759653792,
+      "checkoutCommit": "440abf61118f392d637df420a36377f115943c96",
+      "completedAt": "2026-12-26T19:27:24Z",
+      "reports": {
+        "readable": 196,
+        "unreadable": 0
+      },
+      "tests": {
+        "passed": 1413,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "requiredReplySafetyMethods": {
+        "expected": 7,
+        "passedExactlyOnce": 7
+      },
+      "jvmTaskExecutedAt": "2026-12-26T19:11:02Z",
+      "jvmTaskFromCache": false,
+      "jvmTaskUpToDate": false,
+      "debugBuildAndLint": "passed",
+      "unsignedApkAabChecks": "passed",
+      "productionSigning": "skipped",
+      "reportArtifact": {
+        "id": 17930561047,
+        "sizeBytes": 504298,
+        "githubZipSha256": "9efcc2094372fba775493e18236c54ee648b71a25deddf42e4121209c5d3534b",
+        "independentlyDownloadedAndHashed": false
+      },
+      "scope": "Actual retained Android JVM execution verifies pre-body retry classification and nonretryable uncertain outcomes. Seven exact method names were required by the report summary.",
+      "limitation": "Not the universal workspace, live WhatsApp delivery, production signing or device acceptance. PR704's longer timeout and lifecycle/provider validation remain pending."
+    },
+    {
+      "id": "published-d2c6-foundation-complete",
+      "status": "passed_with_skips",
+      "sourceCommit": "d2c6aaaa4c52a198c2929bae1cc1d0de8cd64715",
+      "runId": 51990503940,
+      "jobId": 160747382687,
+      "completedAt": "2026-12-26T19:06:16Z",
+      "checkoutCommit": "789e84528c665168e65364d6221a2950e7f636a3",
+      "rootVitest": {
+        "files": 608,
+        "passed": 9193
+      },
+      "legacyBrowser": {
+        "passed": 42,
+        "skipped": 93,
+        "adminPassed": 6,
+        "adminSkipped": 39,
+        "businessPassed": 28,
+        "businessSkipped": 17,
+        "websitesPassed": 8,
+        "websitesSkipped": 37
+      },
+      "database": {
+        "engine": "PostgreSQL 17 disposable CI database",
+        "migrationsApplied": 396,
+        "seedRepeatability": "passed",
+        "generatedTypesAndCatalog": "passed",
+        "concurrentReceiptGroupsPassed": 5,
+        "productionDatabaseModified": false
+      },
+      "workspaceBuilds": "passed",
+      "formatting": "passed",
+      "lint": "passed",
+      "strictTypes": "passed",
+      "clientSecurity": "passed",
+      "selectedSecretScan": {
+        "scannedSourceAndArtifactTextFiles": 9445,
+        "result": "passed",
+        "exhaustive": false
+      },
+      "productionDependencyAudit": "No known vulnerabilities reported by configured scan",
+      "passwordRecoveryFixture": {
+        "passed": 8,
+        "failed": 0
+      },
+      "scope": "Full pnpm check and configured disposable-database, receipt/concurrency and authorization gates completed. Local Next.js browser targets cover retained admin, business app and public websites.",
+      "limitation": "All 39 instances of 13 live authenticated workflows were skipped. Browser checks are local fixtures, not hosted staging. Password recovery is not a disaster-recovery restore; source-specific results do not prove all-module parity."
+    },
+    {
+      "id": "published-d2c6-android-emulator",
+      "status": "passed",
+      "sourceCommit": "d2c6aaaa4c52a198c2929bae1cc1d0de8cd64715",
+      "runId": 51990503956,
+      "jobId": 160754422056,
+      "checkoutCommit": "789e84528c665168e65364d6221a2950e7f636a3",
+      "completedAt": "2026-12-26T19:06:45Z",
+      "artifactId": 17929029154,
+      "scope": "Standalone development APK: offline launch, lead draft force-stop/reopen, quotation/BOQ persistence, mounted connectivity transitions, observed default-network absence and functional wrong-key/missing-key restoration/reopen sequence.",
+      "limitation": "Point-in-time synthetic emulator result. A later 76a run failed restoration; repeatability/current native acceptance is unresolved. No physical-device, production signer, live provider or upgrade acceptance."
+    },
+    {
+      "id": "published-76a9-android-emulator",
+      "status": "failed",
+      "sourceCommit": "76a9f6e2ce32bb946665603728a164db83b16597",
+      "runId": 51991632008,
+      "jobId": 160758031065,
+      "checkoutCommit": "570f8f9f65437f8c5086ee952aeac1e6d85ab7f7",
+      "completedAt": "2026-12-26T19:15:28Z",
+      "artifactId": 17930821503,
+      "reason": "restoration",
+      "failure": "Synthetic native encryption acceptance failed: restoration",
+      "rootCauseEstablished": false,
+      "scope": "The emulator reached native encrypted-storage acceptance, which failed its restoration step. Earlier passing runs are not a substitute for this failure.",
+      "limitation": "The old handler replaced the primary reason with restoration. Original artifact JSON is not readable through the disconnected workspace. A diagnostic-only patch preserves both reasons without changing restoration or acceptance."
+    },
+    {
+      "id": "published-76a9-ios-simulator",
+      "status": "compiled_runtime_failed",
+      "sourceCommit": "76a9f6e2ce32bb946665603728a164db83b16597",
+      "runId": 51991632008,
+      "jobId": 160752277613,
+      "checkoutCommit": "570f8f9f65437f8c5086ee952aeac1e6d85ab7f7",
+      "completedAt": "2026-12-26T19:25:53Z",
+      "unsignedReleaseCompile": "passed",
+      "packageAndEmbeddedBundle": "passed",
+      "freshSimulatorRuntime": "failed",
+      "boundedSummaryStep": "passed",
+      "artifactUpload": "passed",
+      "artifactId": 17931430119,
+      "rootCauseEstablished": false,
+      "scope": "Unsigned simulator compilation and integrity passed; standalone runtime/recovery acceptance failed.",
+      "limitation": "The job-log connector returned Transport closed twice. Exact bounded phase/result is not retrieved; no XCTest count, physical-device, distribution signing or production acceptance is claimed."
+    },
     {
       "id": "published-d2c6-source-validation",
       "status": "passed",
@@ -1933,21 +2272,22 @@
     "Complete normalized-domain local storage and all command-family delivery"
   ],
   "publishedCiCheckpoint": {
-    "commit": "e2c731042f664db7418863f3d866b91c1597d42c",
-    "tree": "bd55f8f869bd80170954df19ca0e0457bcc05322",
+    "commit": "b2f45838adb50d39ac1f9d62ad015df0b4805910",
+    "tree": "955f05c81da7f744017470b50e7df2081f555e99",
     "migrationPullRequest": 760,
     "productionDeployment": false,
     "validationPendingAtPublication": true,
-    "scope": "Published shared-rule and canonical-flow repairs have source/browser evidence at d2c6. Focused retained-Android reply safety and measured small-RCC installed quantities are integrated for fresh CI. Full module, hosted, physical-device and production acceptance remain incomplete.",
+    "scope": "The b5 integration has passing shared source, browser, BOQ, retained Android JVM and standalone Android emulator evidence. Diagnostic-only changes preserve the unresolved prior restoration failure and make iOS runtime details retrievable without weakening acceptance.",
     "executionWorkspace": {
       "status": "offline",
       "errorCode": "environment_offline",
       "httpStatus": 409,
       "localDailyReportSourcePublished": false,
-      "refreshedInventorySourcePublished": false,
+      "refreshedDetailedInventorySourcePublished": false,
+      "publishedInventoryReferenceOverlay": true,
       "recoveryArchiveLibraryRetentionVerified": false
     },
-    "latestSuccessfulSourceCheckpoint": "d2c6aaaa4c52a198c2929bae1cc1d0de8cd64715"
+    "latestSuccessfulSourceCheckpoint": "b5b4c1c262312bbeaa27205ae41c78541f7b44cb"
   },
   "databaseEvidenceArtifacts": [
     {
