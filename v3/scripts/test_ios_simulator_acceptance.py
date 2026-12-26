@@ -1,4 +1,5 @@
 """Portable guard tests. These do not compile Swift or execute a simulator."""
+import ast
 import copy
 import importlib.util
 import json
@@ -414,6 +415,37 @@ class SimulatorOwnership(Fixture):
         saved = json.loads((self.root / 'evidence/ios-runtime-failure.json').read_text())
         self.assertFalse(saved['passed'])
 
+    def test_navigation_diagnostics_do_not_override_runtime_failure(self):
+        self.verify()
+        original = self.commands.run
+        observed = [
+            'launch', 'diag-nav-failure', 'diag-nav-hittable-yes',
+            'diag-link-scoped-no', 'diag-link-global-no',
+            'diag-ready-content-no', 'diag-storage-error-yes',
+            'diag-storage-loading-no', 'diag-storage-cipher-check',
+        ]
+
+        def navigation_failure(args, **kwargs):
+            if args[0] == 'xcodebuild':
+                log = '\n'.join(ios.STAGE_MARKER + item for item in observed)
+                log += '\n' + ios.STAGE_MARKER + 'diag-storage-/private/path'
+                log += '\n' + ios.TEST_MARKER + json.dumps(result_value())
+                return ios.CommandResult(65, log, 'private native error')
+            return original(args, **kwargs)
+
+        self.commands.run = navigation_failure
+        with self.assertRaisesRegex(ios.PreviewError, 'runtime-xcodebuild-failed'):
+            self.runtime()
+        saved = json.loads((self.root / 'evidence/ios-runtime-failure.json').read_text())
+        self.assertEqual(saved['stages'], observed)
+        self.assertEqual(saved['xcodebuildExitCode'], 65)
+        self.assertEqual(saved['failure'], 'runtime-xcodebuild-failed')
+        self.assertTrue(saved['cleanup']['deletedOwnedSimulator'])
+        for flag in ('passed', 'offlineVerified', 'physicalDeviceVerified', 'productionReleaseAccepted'):
+            self.assertFalse(saved[flag])
+        self.assertNotIn('private', json.dumps(saved))
+        self.assertFalse((self.root / 'evidence/ios-runtime.json').exists())
+
     def test_test_failure_retains_only_allowlisted_stage_and_deletes_owned_device(self):
         self.verify()
         self.commands.code = 65
@@ -517,6 +549,53 @@ class WireAndInventory(unittest.TestCase):
     def test_diagnostics_do_not_return_arbitrary_output(self):
         text = '\n'.join([ios.STAGE_MARKER+'launch', 'private:do not export', ios.STAGE_MARKER+'unknown', ios.STAGE_MARKER+'restart-a'])
         self.assertEqual(ios.public_stages(text), ['launch', 'restart-a'])
+
+    def test_navigation_diagnostic_stages_are_fixed_and_bounded(self):
+        fixed = sorted(ios.NAV_DIAGNOSTIC_STAGES)
+        allowed = ['launch', *fixed, *(['restart-a'] * 40)]
+        log = '\n'.join(
+            [ios.STAGE_MARKER + value for value in allowed[:len(fixed) + 1]]
+            + [
+                ios.STAGE_MARKER + 'diag-link-global-yes/private-value',
+                ios.STAGE_MARKER + 'diag-storage-/private/path',
+                'private-value: must not be retained',
+            ]
+            + [ios.STAGE_MARKER + 'restart-a'] * 40
+        )
+        observed = ios.public_stages(log)
+        self.assertEqual(observed, allowed[:32])
+        self.assertEqual(len(observed), 32)
+        self.assertNotIn('private', json.dumps(observed))
+
+    def test_workflow_transports_the_exact_harness_stage_allowlist(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / '.github/workflows/v3-universal.yml').read_text()
+        blocks = workflow.split('          stage_labels = {')[1:]
+        self.assertEqual(len(blocks), 2)
+        for block in blocks:
+            expression = '{' + block.split('          }', 1)[0] + '}'
+            self.assertEqual(ast.literal_eval(expression), set(ios.STAGES))
+
+    def test_navigation_diagnostics_preserve_the_frozen_failure_and_privacy(self):
+        root = Path(__file__).resolve().parents[2]
+        swift = (root / 'v3/tests/ios/StandalonePreviewTests.swift').read_text()
+        diagnostic = swift.split('private func navigationFailure(', 1)[1].split('private func route(', 1)[0]
+        route = swift.split('private func route(', 1)[1].split('private func waitForLeadRegister()', 1)[0]
+        self.assertIn('let reachable = link.exists && link.isHittable', route)
+        self.assertIn('if !reachable { navigationFailure(path, navigation: navigation, link: link) }', route)
+        self.assertIn('try require(reachable, "Preview navigation item is unreachable")', route)
+        self.assertLess(route.index('let reachable ='), route.index('if !reachable'))
+        self.assertLess(route.index('if !reachable'), route.index('try require(reachable'))
+        self.assertLess(route.index('try require(reachable'), route.index('link.tap()'))
+        self.assertIn('for attempt in 0..<24', route)
+        self.assertIn('if attempt < 12', route)
+        self.assertEqual(route.count('waitForExistence(timeout: 30)'), 2)
+        for forbidden in ('debugDescription', '.label', '.value', '.frame', '.tap(', '.swipe', 'waitForExistence(', 'app.launch(', 'app.terminate('):
+            self.assertNotIn(forbidden, diagnostic)
+        self.assertIn('matching(identifier: "workspace-nav:" + path)', diagnostic)
+        self.assertIn('matching(identifier: "workspace-content")', diagnostic)
+        self.assertIn('element(["Protected local storage is unavailable."]).exists', diagnostic)
+        self.assertIn('element(["Opening protected local storage…"]).exists', diagnostic)
 
     def test_source_diagnostics_retain_only_location_and_fixed_category(self):
         log = '\n'.join([

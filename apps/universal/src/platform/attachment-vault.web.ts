@@ -218,11 +218,13 @@ export function createBrowserAttachmentVault(owner: DeviceScope) {
       }
     }
     if (database) {
-      try {
-        (await database).close();
-      } catch {
-        /* Opening failed or scope retired. */
-      }
+      // DeviceServices retires the owner before closing this vault. A queued
+      // IndexedDB open must not delay workspace retirement; close a late result.
+      void database
+        .then((db) => db.close())
+        .catch(() => {
+          /* Opening failed or scope retired. */
+        });
     }
   }
   return { save, read, remove, close };

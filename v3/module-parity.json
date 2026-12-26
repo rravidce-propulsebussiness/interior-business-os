@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sourceDigest": "8537fcd34b3003c8583d8053946310dfb028eb2b688783b8c680cabe14339f20",
+  "sourceDigest": "fbe99c819603cf2be52437fd9821958c6789d921a59cabf6cd265174a3fb1be7",
   "scope": "Every current Business app Next route file and explicit export in files with a use-server directive, plus registered mobile module/editor contracts. Dynamic UI event reachability, permissions and behavior require separate verification; no route or action is declared migrated by this inventory.",
   "sources": [
     {
@@ -575,7 +575,7 @@
       "route": "/admin/domains",
       "source": "apps/business-app/src/app/admin/domains/page.tsx",
       "kind": "screen",
-      "sha256": "0f82b50ff8373e9213bc880bdeaa23274967e71bdbbe67a64bbcfb11b0910b30",
+      "sha256": "0aefd5aad33788b0e3ff79cf3d568b5c9d07f8c9f66ad98776c78bee6f93dd3b",
       "migration": "unverified",
       "actionParity": "pending"
     },

@@ -31,10 +31,42 @@ SCHEME = 'BusinessOSPreviewRuntime'
 TEST_METHOD = SCHEME + '/StandalonePreviewTests/testStandaloneLocalRecovery'
 TEST_MARKER = 'BUSINESS_OS_IOS_ACCEPTANCE='
 STAGE_MARKER = 'BUSINESS_OS_IOS_STAGE='
+NAV_DIAGNOSTIC_STAGES = frozenset({
+    'diag-nav-failure',
+    'diag-nav-hittable-yes',
+    'diag-nav-hittable-no',
+    'diag-link-scoped-yes',
+    'diag-link-scoped-no',
+    'diag-link-scoped-hit-yes',
+    'diag-link-scoped-hit-no',
+    'diag-link-global-yes',
+    'diag-link-global-no',
+    'diag-link-global-hit-yes',
+    'diag-link-global-hit-no',
+    'diag-ready-content-yes',
+    'diag-ready-content-no',
+    'diag-storage-error-yes',
+    'diag-storage-error-no',
+    'diag-storage-loading-yes',
+    'diag-storage-loading-no',
+    'diag-storage-key-storage',
+    'diag-storage-workspace-identity',
+    'diag-storage-key-read',
+    'diag-storage-key-file-inspection',
+    'diag-storage-key-generation',
+    'diag-storage-key-persistence',
+    'diag-storage-database-open',
+    'diag-storage-cipher-check',
+    'diag-storage-key-application',
+    'diag-storage-key-validation',
+    'diag-storage-schema',
+    'diag-storage-store',
+    'diag-storage-stage-unknown',
+})
 STAGES = frozenset({
     'launch', 'draft-a', 'quotation', 'boq', 'workspace-b',
     'restart-a', 'recover-calculations', 'restart-b', 'complete',
-})
+}) | NAV_DIAGNOSTIC_STAGES
 ARCHITECTURES = frozenset({'arm64', 'x86_64'})
 MAX_APP_BYTES = 2 * 1024 * 1024 * 1024
 MAX_APP_FILES = 20000

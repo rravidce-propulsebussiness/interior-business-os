@@ -1545,3 +1545,291 @@ test('Chromium keysets keep nonmatching drafts shadowed and reject authority los
   assert.equal(result.cursor.revision, '9007199254740993');
   assert.equal(result.rejected, true);
 });
+
+test(
+  'Chromium attachment close does not wait for a queued open',
+  { timeout: 20_000 },
+  async (t) => {
+    const page = await pageFor(t);
+
+    try {
+      await page.evaluate(() => {
+        const state = {
+          stopped: false,
+          failure: null,
+          openRequested: false,
+          deleteBlocked: false,
+          deleteFinished: false,
+          closed: false,
+          verified: false,
+          saveOutcome: 'pending',
+          rows: null,
+          originalOpen: IDBFactory.prototype.open,
+        };
+        window.attachmentCloseFixture = state;
+
+        void (async () => {
+          const { createDeviceScope } =
+            await import('/platform/device-policy.ts');
+          const { createBrowserAttachmentVault } =
+            await import('/platform/attachment-vault.web.ts');
+          if (state.stopped) return;
+
+          const scope = {
+            userId: 'attachment-close-user',
+            organizationId: 'attachment-close-org',
+          };
+          const hash = await crypto.subtle.digest(
+            'SHA-256',
+            new TextEncoder().encode(
+              JSON.stringify(['fixture', scope.userId, scope.organizationId]),
+            ),
+          );
+          if (state.stopped) return;
+
+          const suffix = [...new Uint8Array(hash)]
+            .map((value) => value.toString(16).padStart(2, '0'))
+            .join('');
+          state.name = `business-os-v3-attachments-${suffix}`;
+          state.blocker = await new Promise((resolve, reject) => {
+            const request = indexedDB.open(state.name, 1);
+            request.onupgradeneeded = () =>
+              request.result.createObjectStore('files', { keyPath: 'id' });
+            request.onerror = () =>
+              reject(new Error('Fixture database could not open'));
+            request.onblocked = () =>
+              reject(new Error('Fixture database unexpectedly blocked'));
+            request.onsuccess = () => {
+              if (state.stopped) {
+                request.result.close();
+                reject(new Error('Fixture setup stopped'));
+                return;
+              }
+              resolve(request.result);
+            };
+          });
+          if (state.stopped) {
+            state.blocker.close();
+            return;
+          }
+
+          state.owner = createDeviceScope({
+            scope,
+            access: { kind: 'fixture' },
+          });
+          state.vault = createBrowserAttachmentVault(state.owner);
+
+          let reportBlocked;
+          let reportFailure;
+          const blocked = new Promise((resolve, reject) => {
+            reportBlocked = resolve;
+            reportFailure = reject;
+          });
+          const deletion = indexedDB.deleteDatabase(state.name);
+          state.deleted = new Promise((resolve, reject) => {
+            deletion.onblocked = () => {
+              state.deleteBlocked = true;
+              reportBlocked();
+            };
+            deletion.onerror = () => {
+              const error = new Error('Fixture deletion failed');
+              reportFailure(error);
+              reject(error);
+            };
+            deletion.onsuccess = () => {
+              state.deleteFinished = true;
+              reportBlocked();
+              resolve();
+            };
+          });
+          void state.deleted.catch(() => {});
+          await blocked;
+          if (state.stopped) return;
+
+          // Observe the real open request without replacing its result.
+          IDBFactory.prototype.open = function (...args) {
+            const request = Reflect.apply(state.originalOpen, this, args);
+            if (args[0] === state.name) state.openRequested = true;
+            return request;
+          };
+
+          state.saving = state.vault
+            .save(
+              new TextEncoder().encode('queued attachment fixture'),
+              'queued.txt',
+              'text/plain',
+            )
+            .then(
+              () => {
+                state.saveOutcome = 'unexpected-save';
+              },
+              () => {
+                state.saveOutcome = 'rejected';
+              },
+            );
+        })().catch(() => {
+          state.failure = 'setup';
+        });
+      });
+
+      await page.waitForFunction(
+        () => {
+          const state = window.attachmentCloseFixture;
+          return state.openRequested || state.failure !== null;
+        },
+        undefined,
+        { timeout: 5000 },
+      );
+      assert.deepEqual(
+        await page.evaluate(() => {
+          const state = window.attachmentCloseFixture;
+          return {
+            failure: state.failure,
+            openRequested: state.openRequested,
+            deleteBlocked: state.deleteBlocked,
+            deleteFinished: state.deleteFinished,
+          };
+        }),
+        {
+          failure: null,
+          openRequested: true,
+          deleteBlocked: true,
+          deleteFinished: false,
+        },
+      );
+
+      await page.evaluate(() => {
+        const state = window.attachmentCloseFixture;
+        state.owner.close();
+        state.closing = state.vault.close().then(
+          () => {
+            state.closed = true;
+          },
+          () => {
+            state.failure = 'close';
+          },
+        );
+      });
+      await page.waitForFunction(
+        () => {
+          const state = window.attachmentCloseFixture;
+          return state.closed || state.failure !== null;
+        },
+        undefined,
+        { timeout: 5000 },
+      );
+      assert.deepEqual(
+        await page.evaluate(() => {
+          const state = window.attachmentCloseFixture;
+          return {
+            failure: state.failure,
+            closed: state.closed,
+            deleteFinished: state.deleteFinished,
+          };
+        }),
+        { failure: null, closed: true, deleteFinished: false },
+      );
+
+      await page.evaluate(() => {
+        const state = window.attachmentCloseFixture;
+        IDBFactory.prototype.open = state.originalOpen;
+        state.blocker.close();
+
+        void (async () => {
+          await state.deleted;
+          await state.saving;
+          await state.closing;
+          if (state.stopped) return;
+
+          state.verificationDb = await new Promise((resolve, reject) => {
+            const request = indexedDB.open(state.name, 1);
+            request.onupgradeneeded = () =>
+              request.result.createObjectStore('files', { keyPath: 'id' });
+            request.onerror = () =>
+              reject(new Error('Fixture verification could not open'));
+            request.onblocked = () =>
+              reject(new Error('Fixture verification unexpectedly blocked'));
+            request.onsuccess = () => {
+              if (state.stopped) {
+                request.result.close();
+                reject(new Error('Fixture verification stopped'));
+                return;
+              }
+              resolve(request.result);
+            };
+          });
+          if (state.stopped) {
+            state.verificationDb.close();
+            return;
+          }
+
+          state.rows = await new Promise((resolve, reject) => {
+            const tx = state.verificationDb.transaction('files', 'readonly');
+            const request = tx.objectStore('files').count();
+            let count;
+            request.onsuccess = () => {
+              count = request.result;
+            };
+            tx.oncomplete = () => resolve(count);
+            tx.onabort = () =>
+              reject(new Error('Fixture verification was aborted'));
+            tx.onerror = () =>
+              reject(new Error('Fixture verification failed'));
+          });
+          state.verificationDb.close();
+          if (state.stopped) return;
+
+          await new Promise((resolve, reject) => {
+            const request = indexedDB.deleteDatabase(state.name);
+            request.onsuccess = () => resolve();
+            request.onerror = () =>
+              reject(new Error('Fixture cleanup failed'));
+            request.onblocked = () =>
+              reject(new Error('A late attachment connection remained open'));
+          });
+          state.verified = true;
+        })().catch(() => {
+          state.failure = 'verification';
+        });
+      });
+      await page.waitForFunction(
+        () => {
+          const state = window.attachmentCloseFixture;
+          return state.verified || state.failure !== null;
+        },
+        undefined,
+        { timeout: 5000 },
+      );
+      assert.deepEqual(
+        await page.evaluate(() => {
+          const state = window.attachmentCloseFixture;
+          return {
+            failure: state.failure,
+            verified: state.verified,
+            saveOutcome: state.saveOutcome,
+            rows: state.rows,
+          };
+        }),
+        {
+          failure: null,
+          verified: true,
+          saveOutcome: 'rejected',
+          rows: 0,
+        },
+      );
+    } finally {
+      // Never await a blocked open/deletion during failure cleanup.
+      // pageFor also closes this isolated browser context through t.after.
+      await page.evaluate(() => {
+        const state = window.attachmentCloseFixture;
+        if (!state) return;
+        state.stopped = true;
+        IDBFactory.prototype.open = state.originalOpen;
+        state.owner?.close();
+        state.blocker?.close();
+        state.verificationDb?.close();
+        if (state.vault) void state.vault.close().catch(() => {});
+      });
+    }
+  },
+);

@@ -62,6 +62,49 @@ final class StandalonePreviewTests: XCTestCase {
         control.tap()
     }
 
+    // Fixed synthetic observations only; this runs after the route verdict is false.
+    private func navigationFailure(_ path: String, navigation: XCUIElement, link: XCUIElement) {
+        stage("diag-nav-failure")
+        let global = app.descendants(matching: .any)
+            .matching(identifier: "workspace-nav:" + path).firstMatch
+        let scopedExists = link.exists
+        let globalExists = global.exists
+        let content = app.descendants(matching: .any)
+            .matching(identifier: "workspace-content").firstMatch
+        let readyContent = content.descendants(matching: .any).matching(
+            NSPredicate(format: "label IN %@", argumentArray: [[
+                "Your business, in focus", "Leads", "Prepare quotation",
+                "Construction BOQ", "Sync & settings",
+            ]])
+        ).firstMatch.exists
+        let flags: [(String, Bool)] = [
+            ("diag-nav-hittable", navigation.isHittable),
+            ("diag-link-scoped", scopedExists),
+            ("diag-link-scoped-hit", scopedExists && link.isHittable),
+            ("diag-link-global", globalExists),
+            ("diag-link-global-hit", globalExists && global.isHittable),
+            ("diag-ready-content", readyContent),
+            ("diag-storage-error", element(["Protected local storage is unavailable."]).exists),
+            ("diag-storage-loading", element(["Opening protected local storage…"]).exists),
+        ]
+        for (label, observed) in flags {
+            stage(label + (observed ? "-yes" : "-no"))
+        }
+        let storageStages = [
+            "key-storage", "workspace-identity", "key-read", "key-file-inspection",
+            "key-generation", "key-persistence", "database-open", "cipher-check",
+            "key-application", "key-validation", "schema", "store",
+        ]
+        for candidate in storageStages {
+            let notice = "The workspace could not be opened. Your saved drafts have not been replaced. Storage stage: " + candidate + "."
+            if element([notice]).exists {
+                stage("diag-storage-" + candidate)
+                return
+            }
+        }
+        stage("diag-storage-stage-unknown")
+    }
+
     private func route(_ path: String, title: String) throws {
         let paths = ["/modules/leads", "/settings", "/quotations", "/boq"]
         try require(paths.contains(path), "Only fixed synthetic preview routes are permitted")
@@ -78,7 +121,9 @@ final class StandalonePreviewTests: XCTestCase {
             if attempt < 12 { navigation.swipeLeft() }
             else { navigation.swipeRight() }
         }
-        try require(link.exists && link.isHittable, "Preview navigation item is unreachable")
+        let reachable = link.exists && link.isHittable
+        if !reachable { navigationFailure(path, navigation: navigation, link: link) }
+        try require(reachable, "Preview navigation item is unreachable")
         link.tap()
         let content = app.descendants(matching: .any)
             .matching(identifier: "workspace-content").firstMatch
