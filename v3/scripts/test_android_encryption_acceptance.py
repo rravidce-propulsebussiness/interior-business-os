@@ -594,6 +594,52 @@ class BoundedCommandChecks(unittest.TestCase):
             process.assert_not_called()
 
 
+class CapabilityProbeRecovery(unittest.TestCase):
+    def probe(self, stderr, restored):
+        spec = importlib.util.spec_from_file_location(
+            'smoke_capability_test', Path(__file__).with_name('android-offline-smoke.py'),
+        )
+        smoke = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(smoke)
+        device = object.__new__(smoke.Emulator)
+        device.serial = 'emulator-5554'
+        device.require_fresh = Mock()
+        device.require_emulator = Mock(return_value={'ro.boot.qemu': '1'})
+        device.shell_uid = Mock(side_effect=['2000', '0'] + [restored] * 12)
+        device.adb = Mock(return_value='')
+        device.adb_result = Mock(side_effect=[
+            subprocess.CompletedProcess(['root'], 0, '', ''),
+            subprocess.CompletedProcess(['unroot'], 1, '', stderr),
+        ])
+        return device
+
+    def test_unroot_disconnect_requires_verified_shell_restoration(self):
+        closed = 'adb: unable to connect for unroot: closed'
+        for restored in ('2000', '0'):
+            with self.subTest(restored=restored), tempfile.TemporaryDirectory() as temp:
+                device = self.probe(closed, restored)
+                output = Path(temp)
+                if restored == '2000':
+                    evidence = device.observe_capabilities(SOURCE, output)
+                    self.assertTrue(evidence['originalShellUidRestored'])
+                    self.assertEqual(evidence['rootCapability']['unrootCommand']['exitCode'], 1)
+                else:
+                    with patch.object(native.time, 'sleep'), self.assertRaisesRegex(
+                            RuntimeError, 'shell identity was not restored'):
+                        device.observe_capabilities(SOURCE, output)
+                self.assertEqual(device.synthetic_ui_allowed, restored == '2000')
+                self.assertEqual(device.adb_result.call_count, 2)
+                self.assertEqual(device.require_fresh.call_count, 2 if restored == '2000' else 1)
+
+    def test_unexpected_unroot_failure_does_not_allow_install(self):
+        with tempfile.TemporaryDirectory() as temp:
+            device = self.probe('adb: unexpected failure', '2000')
+            with self.assertRaisesRegex(RuntimeError, 'unexpected failure'):
+                device.observe_capabilities(SOURCE, Path(temp))
+            self.assertFalse(device.synthetic_ui_allowed)
+            self.assertEqual(device.require_fresh.call_count, 1)
+
+
 class OrchestrationChecks(unittest.TestCase):
     def setup_case(self, fail_error_ui=False, fail_mutation=False):
         device = Device()

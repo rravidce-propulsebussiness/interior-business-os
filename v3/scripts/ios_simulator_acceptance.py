@@ -496,7 +496,13 @@ class OwnedSimulator:
         self.startup_step = 'bootstatus'
         self.commands.run(['xcrun', 'simctl', 'bootstatus', identifier, '-b'], timeout=360)
         self.startup_step = 'verify-booted'
-        self.verify_owned('Booted')
+        try:
+            self.verify_owned('Booted')
+        except PreviewError as error:
+            if str(error) != 'command-timeout':
+                raise
+            # The timed-out read has settled. Repeat only the ownership read.
+            self.verify_owned('Booted')
         # simctl listapps emits a property list (including OpenStep format on
         # supported Xcode versions). Let the selected Apple tool parse it; retain
         # neither that raw inventory nor any application container paths.

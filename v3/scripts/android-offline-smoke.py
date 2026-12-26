@@ -293,7 +293,13 @@ class Emulator:
             finally:
                 self.require_emulator()
                 if before == '2000':
-                    self.adb('unroot')
+                    result = self.adb_result('unroot', check=False)
+                    evidence['rootCapability']['unrootCommand'] = command_observation(result)
+                    # adbd can drop the transport before acknowledging its
+                    # own restart. Re-read the identity on the same emulator.
+                    if (result.returncode and
+                            result.stderr.strip() != 'adb: unable to connect for unroot: closed'):
+                        raise AdbCommandError(('unroot',), result)
                     self.adb('wait-for-device')
                 restored = encryption_acceptance.observe_shell_identity(self, before)
                 evidence['rootCapability']['restoredUid'] = restored

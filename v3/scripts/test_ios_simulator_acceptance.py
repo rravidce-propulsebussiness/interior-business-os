@@ -376,6 +376,35 @@ class SimulatorOwnership(Fixture):
         self.assertTrue(saved['cleanup']['deletedOwnedSimulator'])
         self.assertFalse(saved['passed'])
 
+    def test_booted_inventory_timeout_retries_the_owned_read_once(self):
+        for timeouts in (1, 2):
+            with self.subTest(timeouts=timeouts):
+                self.commands = SyntheticCommands()
+                device = ios.OwnedSimulator(self.commands, ios.select_simulator(inventory()), SOURCE)
+                run = self.commands.run
+                remaining = timeouts
+
+                def timeout_verification(args, **kwargs):
+                    nonlocal remaining
+                    if (args == ['xcrun', 'simctl', 'list', 'devices', '--json'] and
+                            device.startup_step == 'verify-booted' and remaining):
+                        remaining -= 1
+                        raise ios.PreviewError('command-timeout')
+                    return run(args, **kwargs)
+
+                self.commands.run = timeout_verification
+                if timeouts == 1:
+                    device.create()
+                    self.assertTrue(device.verified_fresh)
+                else:
+                    with self.assertRaisesRegex(ios.PreviewError, 'command-timeout'):
+                        device.create()
+                    self.assertFalse(device.verified_fresh)
+                self.assertEqual(remaining, 0)
+                self.assertTrue(device.cleanup()['deletedOwnedSimulator'])
+                self.assertEqual(sum(args[:3] == ['xcrun', 'simctl', 'boot']
+                                     for args, _ in self.commands.calls), 1)
+
     def test_metro_listener_blocks_runtime_without_disabling_any_network(self):
         self.verify()
         self.commands.metro = True
