@@ -76,7 +76,7 @@
     },
     "pullRequestChanges": {
       "newDraftMigrationPullRequest": 760,
-      "closedWithReplacementEvidence": [705, 703, 552, 569, 571, 310],
+      "closedWithReplacementEvidence": [705, 703, 552, 569, 571, 310, 706],
       "closedAsDeliberatelyRetired": [2],
       "sourceBranchesRetained": true
     },
@@ -90,10 +90,6 @@
         "disposition": "Unique invoice input/pending behavior needs adaptation to the current canonical writer; preserve source."
       },
       {
-        "number": 706,
-        "disposition": "Four administration groups published; focused steps/builds passed, final current Foundation still pending. PR and source branch retained."
-      },
-      {
         "number": 19,
         "disposition": "Missing-invitation-migration fallback remains unique; preserve source."
       },
@@ -103,7 +99,7 @@
       },
       {
         "number": 235,
-        "disposition": "Three-file shared stage rename/guidance adaptation reviewed with 18 new cases awaiting CI; source PR and branch retained."
+        "disposition": "Shared stage rename/guidance adaptation published; all18new+19retained file cases passed in source CI. Formatting-only failure elsewhere blocked full Foundation. PR and branch retained pending final verification."
       },
       {
         "number": 81,
@@ -138,6 +134,42 @@
       "trackedBytes": 42898214,
       "branchesDeleted": 0,
       "scope": "Later PR list and exact source-tree snapshot; original branch/ancestry classifications below remain separately dated."
+    },
+    "afterEighthClosure": {
+      "observedAtUtc": "2026-12-26T22:40:33Z",
+      "openPullRequests": 41,
+      "openPullRequestPageLengths": [41, 0],
+      "closedPullRequestsThisWork": 8,
+      "source706BranchRetained": true,
+      "source706Head": "ad2be26bb71647ee5c555bec4c75043d337566ad",
+      "source235Retained": true,
+      "branchesDeleted": 0
+    },
+    "verifiedAdaptations": [
+      {
+        "number": 706,
+        "sourceHead": "ad2be26bb71647ee5c555bec4c75043d337566ad",
+        "replacementPr": 760,
+        "verificationCommit": "aa76d71df1f057a5c821dc2c3dc6108d759446ec",
+        "verificationRun": 52013473752,
+        "closureComment": 8105144106,
+        "closedAt": "2026-12-26T22:39:56Z",
+        "sourceBranchRetained": true
+      }
+    ],
+    "latestReferences": {
+      "observedAtUtc": "2026-12-26T22:46:18Z",
+      "sourceHead": "93ef40fd075f457a2146006b34507b3ef35f5a54",
+      "branchPageLengths": [100, 100, 100, 100, 100, 100, 100, 65, 0],
+      "branches": 765,
+      "unchangedNonV3Heads": 764,
+      "removedRefs": 0,
+      "protectedFlags": 0,
+      "tags": 4,
+      "releases": 4,
+      "releaseAssets": 5,
+      "repositorySizeKiB": 299241,
+      "scope": "All live branch refs, supported Git matching tag refs and release metadata refreshed. Original per-branch ancestry/patch analysis remains separately dated; no new deletion eligibility."
     }
   },
   "branches": [

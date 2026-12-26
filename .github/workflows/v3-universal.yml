@@ -669,3 +669,27 @@ jobs:
           print('IOS_RUNTIME_DIAGNOSTIC ' + json.dumps(safe, sort_keys=True, separators=(',', ':')))
           print('Diagnostic only; the original iOS job result remains authoritative.')
           PY
+
+  # One-use inspection of the already failed 97dade artifact. Remove this job
+  # and its two scripts after the bounded entitlement evidence is recorded.
+  ios-archived-entitlements:
+    name: Inspect exact archived iOS preview entitlements
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.number == 760 &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: macos-26
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify bounded read-only artifact inspection guards
+        run: python3 -m unittest discover -s v3/scripts -p 'test_ios_artifact_entitlements.py'
+      - name: Inspect exact failed preview without executing it
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 v3/scripts/inspect_ios_artifact_entitlements.py

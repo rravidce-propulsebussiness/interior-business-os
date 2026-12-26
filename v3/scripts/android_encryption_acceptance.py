@@ -66,6 +66,40 @@ FAILURE_PHASES = frozenset({
 })
 DIAGNOSTIC_SLOTS = ('a-db', 'a-wal', 'b-db', 'b-wal', 'secure', 'secure-bak')
 MAX_FAILURE_SUMMARY_BYTES = 4096
+ROOT_TRANSPORT_CLASSES = frozenset({
+    'device-offline', 'device-not-found', 'no-devices', 'connection-closed',
+    'production-build-refusal', 'empty-output', 'unclassified',
+})
+
+
+def public_root_attempt(value):
+    if type(value) is not dict:
+        return None
+    count, transport = value.get('count'), value.get('transport')
+    if (type(count) is not int or not 1 <= count <= 3 or
+            type(transport) is not str or transport not in ROOT_TRANSPORT_CLASSES):
+        return None
+    return {'count': count, 'transport': transport}
+
+
+def root_transport_classification(result, serial):
+    """Classify only fixed public root-command responses; never retain text."""
+    if type(serial) is not str or not re.fullmatch(r'emulator-[0-9]+', serial):
+        return 'unclassified'
+    parts = (getattr(result, 'stdout', None), getattr(result, 'stderr', None))
+    if any(value is not None and (type(value) is not str or len(value) > MAX_STDERR_BYTES)
+           for value in parts):
+        return 'unclassified'
+    detail = '\n'.join(value or '' for value in parts).strip()
+    return {
+        'adb: device offline': 'device-offline',
+        'error: device offline': 'device-offline',
+        "adb: device '" + serial + "' not found": 'device-not-found',
+        'adb: no devices/emulators found': 'no-devices',
+        'adb: unable to connect for root: closed': 'connection-closed',
+        'adbd cannot run as root in production builds': 'production-build-refusal',
+        '': 'empty-output',
+    }.get(detail, 'unclassified')
 
 
 def public_exit_code(value):
@@ -79,12 +113,19 @@ def public_enum(value, allowed):
 def failure_detail(error, phase):
     if error is None:
         return None
-    return {
+    detail = {
         'phase': public_enum(phase, FAILURE_PHASES),
         'reason': public_enum(getattr(error, 'reason', None), REASONS),
         'rootCommandExitCode': public_exit_code(getattr(error, 'root_exit_code', None)),
         'commandExitCode': public_exit_code(getattr(error, 'command_exit_code', getattr(error, 'returncode', None))),
     }
+    root_attempt = public_root_attempt({
+        'count': getattr(error, 'root_attempt_count', None),
+        'transport': getattr(error, 'root_transport', None),
+    })
+    if root_attempt is not None:
+        detail['rootAttempt'] = root_attempt
+    return detail
 
 
 def print_failure_summary(report):
@@ -111,6 +152,10 @@ def print_failure_summary(report):
             'rootCommandExitCode': public_exit_code(detail.get('rootCommandExitCode')),
             'commandExitCode': public_exit_code(detail.get('commandExitCode')),
         }
+        if type(detail) is dict:
+            root_attempt = public_root_attempt(detail.get('rootAttempt'))
+            if root_attempt is not None:
+                summary[name]['rootAttempt'] = root_attempt
     for name in ('previewProcessObserved', 'restorationAttempted', 'restorationVerified'):
         value = report.get(name)
         summary[name] = value if type(value) is bool else None
@@ -321,6 +366,8 @@ def enter_root(device, original_uid):
             continue
         error = EncryptionAcceptanceError('root-unavailable')
         error.root_exit_code = result.returncode
+        error.root_attempt_count = attempt + 1
+        error.root_transport = root_transport_classification(result, device.serial)
         raise error
 
 

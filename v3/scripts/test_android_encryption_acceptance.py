@@ -287,6 +287,66 @@ class FixedScopeAndProvenance(unittest.TestCase):
             action.assert_not_called()
             self.assertEqual(device.uid, '2000')
 
+    def test_root_transport_diagnostics_are_exact_bounded_and_public(self):
+        cases = (
+            ('adb: device offline', 'device-offline', True),
+            ('error: device offline', 'device-offline', True),
+            ("adb: device 'emulator-5554' not found", 'device-not-found', True),
+            ('adb: no devices/emulators found', 'no-devices', True),
+            ('adb: unable to connect for root: closed', 'connection-closed', False),
+            ('adbd cannot run as root in production builds', 'production-build-refusal', False),
+            ('', 'empty-output', False),
+            ('PRIVATE /data/user/0/keys', 'unclassified', False),
+            ('adb: device offline\nPRIVATE', 'unclassified', False),
+            ('PRIVATE' * 1000, 'unclassified', False),
+        )
+        for message, expected, retryable in cases:
+            with self.subTest(expected=expected, retryable=retryable):
+                result = subprocess.CompletedProcess([], 1, '', message)
+                observed = native.root_transport_classification(result, Device.serial)
+                self.assertEqual(observed, expected)
+                self.assertEqual(native.transient_root_transport(result, Device.serial), retryable)
+                self.assertNotIn('PRIVATE', observed)
+                self.assertNotIn('emulator-', observed)
+        result = subprocess.CompletedProcess([], 1, 'PRIVATE', 'adb: device offline')
+        self.assertEqual(native.root_transport_classification(result, Device.serial), 'unclassified')
+        self.assertEqual(native.root_transport_classification(result, '/data/PRIVATE'), 'unclassified')
+        for invalid in (b'PRIVATE', 1, ['PRIVATE']):
+            result = subprocess.CompletedProcess([], 1, invalid, None)
+            self.assertEqual(native.root_transport_classification(result, Device.serial), 'unclassified')
+
+    def test_root_attempt_diagnostics_do_not_change_retry_limits_or_private_actions(self):
+        cases = (
+            ('adb: device offline', False, 3, 'device-offline'),
+            ('adb: device offline', True, 1, 'device-offline'),
+            ('adb: unable to connect for root: closed', False, 1, 'connection-closed'),
+            ('adbd cannot run as root in production builds', False, 1, 'production-build-refusal'),
+            ('PRIVATE', False, 1, 'unclassified'),
+        )
+        for message, change_identity, expected_attempts, transport in cases:
+            with self.subTest(transport=transport, changed_identity=change_identity):
+                device = Device()
+                action = Mock()
+                def root(*args, check=True):
+                    self.assertEqual(args, ('root',))
+                    if change_identity:
+                        device.uid = '0'
+                    return subprocess.CompletedProcess([], 1, '', message)
+                with patch.object(device, 'adb_result', side_effect=root) as command, patch.object(native.time, 'sleep') as sleep:
+                    with self.assertRaises(native.EncryptionAcceptanceError) as caught:
+                        native.under_root(device, '2000', action)
+                self.assertEqual(command.call_count, expected_attempts)
+                self.assertEqual(sleep.call_count, expected_attempts - 1)
+                self.assertEqual(caught.exception.reason, 'root-unavailable')
+                self.assertEqual(caught.exception.root_exit_code, 1)
+                self.assertEqual(native.failure_detail(caught.exception, 'preservation')['rootAttempt'], {
+                    'count': expected_attempts, 'transport': transport,
+                })
+                self.assertNotIn('PRIVATE', str(caught.exception))
+                action.assert_not_called()
+                self.assertEqual(device.uid, '2000')
+                self.assertEqual(device.events.count(('unroot',)), 1)
+
     def test_public_package_uid_is_exact_and_production_package_is_forbidden(self):
         for value in ('package:other uid:10001\n', 'package:' + native.PACKAGE + ' uid:20001\n',
                       'package:' + native.PACKAGE + ' uid:10001\nextra\n'):
@@ -735,6 +795,82 @@ class OrchestrationChecks(unittest.TestCase):
             self.assertEqual(device.uid, '2000')
             self.assertFalse((Path(temp) / 'native-encryption-acceptance.json').exists())
             device.launch.assert_not_called()
+
+    def test_root_retry_diagnostic_survives_fatal_preservation_failure_and_restore(self):
+        device, instances, Files = self.setup_case()
+        original = device.adb_result
+        attempts = 0
+        def root(*args, check=True):
+            nonlocal attempts
+            self.assertEqual(args, ('root',))
+            attempts += 1
+            if 2 <= attempts <= 4:
+                return subprocess.CompletedProcess([], 1, '', 'adb: device offline')
+            return original(*args, check=check)
+        Files.verify_failure_preserved = Mock(return_value=True)
+        with tempfile.TemporaryDirectory() as temp, patch.object(native, 'NativeFiles', Files), patch.object(native, 'create_canary'), patch.object(native, 'verify_canary'), patch.object(native, 'app_contains', return_value=False), patch.object(device, 'adb_result', side_effect=root), patch.object(native.time, 'sleep'), patch('builtins.print') as output:
+            with self.assertRaises(native.EncryptionAcceptanceError) as caught:
+                native.run_acceptance(device, SOURCE, DIGEST, Path(temp), runtime())
+            self.assertEqual(caught.exception.reason, 'root-unavailable')
+            self.assertEqual(attempts, 5)
+            Files.verify_failure_preserved.assert_not_called()
+            self.assertEqual(instances[0].restore_calls, 1)
+            self.assertEqual(device.uid, '2000')
+            self.assertFalse((Path(temp) / 'native-encryption-acceptance.json').exists())
+            failure = json.loads((Path(temp) / 'native-encryption-failure.json').read_text())
+            self.assertFalse(failure['passed'])
+            self.assertEqual(failure['phase'], 'preservation')
+            self.assertTrue(failure['restorationVerified'])
+            self.assertIsNone(failure['restorationFailure'])
+            self.assertEqual(failure['primaryFailure']['rootAttempt'], {
+                'count': 3, 'transport': 'device-offline',
+            })
+            output.assert_called_once()
+            summary = json.loads(output.call_args.args[0].split(' ', 1)[1])
+            self.assertEqual(summary['primaryFailure'], failure['primaryFailure'])
+            self.assertFalse(summary['passed'])
+            device.launch.assert_not_called()
+
+    def test_root_attempt_summary_strips_private_and_malformed_fields(self):
+        allowed = {'count': 2, 'transport': 'connection-closed', 'stdout': 'PRIVATE'}
+        self.assertEqual(native.public_root_attempt(allowed), {
+            'count': 2, 'transport': 'connection-closed',
+        })
+        invalid = (
+            None, 'PRIVATE', {'count': True, 'transport': 'device-offline'},
+            {'count': 0, 'transport': 'device-offline'},
+            {'count': 4, 'transport': 'device-offline'},
+            {'count': 3, 'transport': 'PRIVATE /data/keys'},
+            {'count': 3, 'transport': ['device-offline']},
+        )
+        for value in invalid:
+            self.assertIsNone(native.public_root_attempt(value))
+        for value in (allowed, *invalid):
+            detail = {
+                'phase': 'preservation', 'reason': 'root-unavailable',
+                'rootCommandExitCode': 1, 'commandExitCode': None,
+                'rootAttempt': value, 'stderr': 'PRIVATE /data/keys',
+            }
+            with patch('builtins.print') as output:
+                native.print_failure_summary({
+                    'sourceCommit': SOURCE, 'case': 'wrong-workspace-key',
+                    'phase': 'preservation', 'reason': 'root-unavailable',
+                    'primaryFailure': detail, 'restorationFailure': detail,
+                })
+            line = output.call_args.args[0]
+            self.assertNotIn('PRIVATE', line)
+            self.assertNotIn('/data/', line)
+            payload = line.split(' ', 1)[1]
+            self.assertLessEqual(len(payload.encode('utf-8')), native.MAX_FAILURE_SUMMARY_BYTES)
+            summary = json.loads(payload)
+            for name in ('primaryFailure', 'restorationFailure'):
+                if value is allowed:
+                    self.assertEqual(summary[name]['rootAttempt'], {
+                        'count': 2, 'transport': 'connection-closed',
+                    })
+                else:
+                    self.assertNotIn('rootAttempt', summary[name])
+            self.assertFalse(summary['passed'])
 
     def test_primary_and_restoration_failures_survive_as_redacted_fatal_diagnostics(self):
         device, instances, Files = self.setup_case()
