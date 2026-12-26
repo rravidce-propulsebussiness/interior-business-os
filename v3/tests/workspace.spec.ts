@@ -809,6 +809,16 @@ test('a local project pins its customer and quotation amount offline', async ({
   await page.reload();
   await click('1. Site');
   await expect(page.getByText('inspection-note.txt')).toBeVisible();
+  await click('Open daily report');
+  await page.getByRole('textbox', { name: 'Report date' }).fill('2028-02-29');
+  const curing = page.getByRole('textbox', { name: 'Curing areas and times' });
+  await curing.fill('Slab at 8 am');
+  await expect(page.getByText('Diary saved locally')).toBeVisible();
+  await page.reload();
+  await click('Open daily report');
+  await click('Browse saved entries');
+  await click('Open diary 2028-02-29');
+  await expect(curing).toHaveValue('Slab at 8 am');
   await click('Open source quotation');
   await page.getByRole('textbox', { name: 'Floor 1 length (ft)' }).fill('18');
   await click('Open project draft');

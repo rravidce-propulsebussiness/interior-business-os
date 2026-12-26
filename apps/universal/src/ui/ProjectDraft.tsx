@@ -1,3 +1,4 @@
+import { SiteDiary } from './SiteDiary';
 import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Text } from 'react-native';
@@ -90,6 +91,9 @@ export function ProjectDraft({ quoteId }: { quoteId: string }) {
           update={update}
           saved={status === 'saved'}
         />
+      )}
+      {ready && linked && store?.can('draft:write', 'site_journals') && (
+        <SiteDiary project={'project-' + quoteId} name={String(data.name)} />
       )}
       <Button
         title="Open source quotation"
