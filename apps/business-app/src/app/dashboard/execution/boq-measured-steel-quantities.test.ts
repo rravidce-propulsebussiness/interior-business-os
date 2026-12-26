@@ -49,9 +49,9 @@ describe('explicit small RCC steel quantities', () => {
         { ...dimensions, steelSets: [] },
         settings,
       );
-      expect(
-        outputs.filter((output) => output.material !== 'steel'),
-      ).toEqual(withoutSteel);
+      expect(outputs.filter((output) => output.material !== 'steel')).toEqual(
+        withoutSteel,
+      );
       expect(outputs[0]).toMatchObject({
         quantity: 0.17,
         unit: 'm³',
@@ -131,9 +131,9 @@ describe('explicit small RCC steel quantities', () => {
       ...settings,
       stockBarFeet: 20,
     });
-    expect(
-      shorter.filter((output) => output.material !== 'steel'),
-    ).toEqual(original.filter((output) => output.material !== 'steel'));
+    expect(shorter.filter((output) => output.material !== 'steel')).toEqual(
+      original.filter((output) => output.material !== 'steel'),
+    );
     const rods = steelRows(shorter);
     expect(rods[0]).toMatchObject({
       quantity: 3,
@@ -198,9 +198,10 @@ describe('explicit small RCC steel quantities', () => {
       },
       settings,
     );
+    // The retained stock planner represents this empty purchase as signed zero.
     expect(steelRows(outputs)[0]).toMatchObject({
-      quantity: 0,
-      rods: 0,
+      quantity: -0,
+      rods: -0,
       weightKg: 0,
       installedWeightKg: 0,
       steelCuts: [],
@@ -236,11 +237,7 @@ describe('explicit small RCC steel quantities', () => {
     );
     expect(steelRows(outputs)).toEqual([]);
     expect(outputs).toEqual(
-      measuredOutputs(
-        'sajjas',
-        { ...dimensions, steelSets: [] },
-        settings,
-      ),
+      measuredOutputs('sajjas', { ...dimensions, steelSets: [] }, settings),
     );
   });
 
@@ -297,9 +294,9 @@ describe('explicit small RCC steel quantities', () => {
     expect(corrected).not.toBeNull();
     const outputs = corrected!;
     expect(outputs[0]).toMatchObject({ quantity: 0.17, rate: 0 });
-    expect(
-      outputs.some((output) => output.material === 'concrete_m20'),
-    ).toBe(false);
+    expect(outputs.some((output) => output.material === 'concrete_m20')).toBe(
+      false,
+    );
     expect(
       outputs.find((output) => output.material === 'shuttering'),
     ).toMatchObject({ quantity: 22, rate: 125 });
