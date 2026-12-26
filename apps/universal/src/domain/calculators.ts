@@ -1,3 +1,4 @@
+import { assertBoardCoverage } from '../data/board-coverage';
 import { boqSlab } from '../data/floor-rows';
 import { calculateSftEstimate } from '@business-os/core/sft-quotation';
 import { generateQuotationBoq } from '@business-os/core/construction-boq';
@@ -276,16 +277,15 @@ export function boardPlan(
       throw new Error('Trim and kerf must be from 0 to 100 mm.');
     return Number(value);
   };
-  return {
+  const layouts = optimizeBoardLayout(
+    panels,
     board,
-    layouts: optimizeBoardLayout(
-      panels,
-      board,
-      allowance(trim),
-      allowance(kerf),
-      true,
-    ),
-  };
+    allowance(trim),
+    allowance(kerf),
+    true,
+  );
+  assertBoardCoverage(panels, layouts);
+  return { board, layouts };
 }
 export function serializableData(value: object): WorkspaceData {
   return JSON.parse(

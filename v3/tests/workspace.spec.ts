@@ -541,6 +541,13 @@ test('custom factory panels and CSV exports survive an offline reload', async ({
   ).toHaveValue('600.5');
   const quantity = page.getByRole('textbox', { name: 'CUSTOM-1 quantity' });
   const csv = page.getByRole('button', { name: 'Save CSV in Documents' });
+  const length = page.getByRole('textbox', { name: 'CUSTOM-1 length' });
+  await length.fill('5000');
+  await expect(page.getByText(/Unplaced panels: CUSTOM-1/)).toBeVisible();
+  await expect(csv).toBeDisabled();
+  await expect(page.getByTestId('board-count')).toHaveCount(0);
+  await length.fill('600.5');
+  await expect(csv).toBeEnabled();
   await quantity.fill('5001');
   await expect(csv).toBeDisabled();
   await quantity.fill('1');

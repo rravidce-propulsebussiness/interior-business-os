@@ -163,8 +163,6 @@ function BatchEditor({ id }: { id: string }) {
     ),
   );
   const oversized = !withinPieceLimit(panels);
-  const blockExport =
-    incompletePanel || oversized || !ready || status !== 'saved';
   const plan = useMemo(() => {
     try {
       if (incompletePanel)
@@ -184,6 +182,8 @@ function BatchEditor({ id }: { id: string }) {
       return { value: null, error: calculationError(cause) };
     }
   }, [panels, data.boardKey, data.trim, data.kerf, incompletePanel]);
+  const blockExport =
+    !plan.value || incompletePanel || oversized || !ready || status !== 'saved';
   const boardIndex = boardPageIndex(boardPage, plan.value?.layouts.length ?? 0);
   function addUnit() {
     setError('');

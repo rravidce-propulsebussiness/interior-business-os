@@ -70,7 +70,7 @@ type WorkingBoard = {
 };
 const area = (length: number, width: number) => length * width;
 const groupKey = (panel: CutlistPanel) =>
-  [
+  JSON.stringify([
     panel.material,
     panel.thickness,
     panel.innerLaminate,
@@ -81,7 +81,7 @@ const groupKey = (panel: CutlistPanel) =>
     panel.matchLaminateSides,
     panel.backingThickness,
     panel.finish,
-  ].join('|');
+  ]);
 
 /** Rotation-aware largest-first nesting with trim and saw-kerf allowances. */
 export function optimizeBoardLayout(
@@ -108,13 +108,14 @@ export function optimizeBoardLayout(
     const canUseOriginal = grain !== 'width';
     return [
       ...(canUseOriginal ? [{ length, width, rotated: false }] : []),
-      ...(!canRotate || length === width
+      ...(!canRotate || (canUseOriginal && length === width)
         ? []
         : [{ length: width, width: length, rotated: true }]),
     ];
   };
 
   for (const piece of pieces) {
+    const key = groupKey(piece.panel);
     let placed = false;
     for (
       let boardIndex = 0;
@@ -122,7 +123,7 @@ export function optimizeBoardLayout(
       boardIndex += 1
     ) {
       const target = boards[boardIndex]!;
-      if (target.groupKey !== groupKey(piece.panel)) continue;
+      if (target.groupKey !== key) continue;
       for (const shelf of target.shelves) {
         for (const orientation of orientations(piece.panel)) {
           if (
@@ -230,7 +231,7 @@ export function optimizeBoardLayout(
       const next: WorkingBoard = {
         shelves: [],
         placements: [],
-        groupKey: groupKey(piece.panel),
+        groupKey: key,
       };
       boards.push(next);
       next.shelves.push({
