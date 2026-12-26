@@ -425,7 +425,10 @@ test('admission recovers settled capacity after timer failure', async () => {
       async () => {},
     );
   const next = { ...h.resource, key: first + '/' + filename(64) };
-  await assert.rejects(h.registry.use(next, async () => {}), /admission/);
+  await assert.rejects(
+    h.registry.use(next, async () => {}),
+    /admission/,
+  );
   assert.equal(h.events.filter((event) => event === 'prepare').length, 64);
   h.advanceElapsed(grace);
   await h.registry.use(next, async () => {});
@@ -449,7 +452,10 @@ test('invalid or duplicate admission never prepares files', async () => {
       prepared++;
     },
   };
-  await assert.rejects(h.registry.use(resource, async () => {}), /admission/);
+  await assert.rejects(
+    h.registry.use(resource, async () => {}),
+    /admission/,
+  );
   await assert.rejects(
     h.registry.use({ ...resource, key: '../' + resource.key }, async () => {}),
     /admission/,
