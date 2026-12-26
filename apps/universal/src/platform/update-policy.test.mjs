@@ -172,3 +172,28 @@ test('configured embedded rollback uses the same activity and persistence gates'
   await coordinator.activateWhenSafe();
   assert.deepEqual(state.calls, ['check', 'fetch', 'flush', 'reload']);
 });
+
+test('an interrupted check resumes at the next safe poll', async () => {
+  const { state, coordinator } = fixture();
+  state.check = () => {
+    state.activity.activeCall = true;
+    return available;
+  };
+  assert.equal((await coordinator.checkAndStage()).state, 'deferred');
+  state.check = undefined;
+  assert.equal((await coordinator.checkAndStage()).state, 'deferred');
+  state.activity.activeCall = false;
+  assert.equal((await coordinator.checkAndStage()).state, 'ready');
+  assert.deepEqual(state.calls, ['check', 'check', 'fetch']);
+});
+
+test('a corrected device clock starts a new throttle interval', async () => {
+  const { state, coordinator } = fixture({
+    check: () => ({ ...available, available: false }),
+  });
+  await coordinator.checkAndStage();
+  state.clock = 500;
+  await coordinator.checkAndStage();
+  await coordinator.checkAndStage();
+  assert.deepEqual(state.calls, ['check', 'check']);
+});

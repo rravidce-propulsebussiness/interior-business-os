@@ -142,14 +142,24 @@ export function createUpdateCoordinator(
     const time = now();
     if (!Number.isSafeInteger(time) || time < 0)
       return report({ state: 'failed', reason: 'Invalid update clock' });
-    if (!force && lastCheck !== null && time - lastCheck < interval)
+    if (
+      !force &&
+      lastCheck !== null &&
+      time >= lastCheck &&
+      time - lastCheck < interval
+    )
       return status;
     lastCheck = time;
     try {
       report({ state: 'checking' });
       const available = await adapter.check();
       const afterCheck = gate();
-      if (afterCheck) return afterCheck;
+      if (afterCheck) {
+        // A call or edit interrupted the check before a download was possible.
+        // Allow the next safe poll to revalidate the manifest immediately.
+        if (afterCheck.state === 'deferred') lastCheck = null;
+        return afterCheck;
+      }
       if (!available.available && !available.rollback)
         return report({ state: 'current' });
       if (!compatible(available))
