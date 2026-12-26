@@ -1,9 +1,6 @@
 import { matchesReference } from './operation-source.ts';
 import { siteQuantityUnits } from './site-quantities.ts';
-import type {
-  ScopedWorkspaceStore,
-  WorkspaceData,
-} from './workspace-types.ts';
+import type { ScopedWorkspaceStore, WorkspaceData } from './workspace-types.ts';
 
 type ReviewedRequest = Readonly<{
   link: { id: string; version: string };

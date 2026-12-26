@@ -1069,6 +1069,12 @@ test('site notes retain their source version offline', async ({
   await page.reload();
   await expect(note).toHaveValue('Check the entrance');
   await expect(page.getByText('Selected version 1')).toBeVisible();
+  await click('Villa wiring task');
+  await expect(
+    page.getByText(/Use a separate draft for another source record/).first(),
+  ).toBeVisible();
+  await expect(note).toHaveValue('Check the entrance');
+  await expect(page.getByText('Selected version 1')).toBeVisible();
   await click('Validate draft');
   await expect(
     page.getByText(/The draft passes the existing business schema/),
@@ -1427,5 +1433,44 @@ test('offline material approvals stay with the chosen request', async ({
   await expect(quantity).toHaveValue('1.000001');
   await click('Validate draft');
   await expect(page.getByText(/draft passes the existing/)).toBeVisible();
+  await context.setOffline(false);
+});
+
+test('task and milestone progress remain bound to the reviewed source', async ({
+  page,
+  context,
+}) => {
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).click();
+  await page.goto('/operations/task_progress');
+  await offlineReady(page);
+  await context.setOffline(true);
+  for (const [action, original, alternate] of [
+    ['task_progress', 'Sample villa inspection', 'Villa wiring task'],
+    ['milestone_progress', 'Villa structure', 'Villa finishes'],
+  ]) {
+    await page.goto('/operations/' + action);
+    await click(alternate);
+    await expect(page.getByText('Selected version 2')).toBeVisible();
+    await saved(page);
+    // A source-only draft is still safe to reassign.
+    await click(original);
+    await expect(page.getByText('Selected version 1')).toBeVisible();
+    const progress = page.getByRole('textbox', { name: 'Progress % *' });
+    const inProgress = page.getByRole('radio', { name: 'in progress' });
+    await inProgress.click();
+    await progress.fill('25.500001');
+    await saved(page);
+    await page.reload();
+    await expect(inProgress).toBeChecked();
+    await click(alternate);
+    await expect(
+      page.getByText(/Use a separate draft for another source record/).first(),
+    ).toBeVisible();
+    await expect(progress).toHaveValue('25.500001');
+    await expect(page.getByText('Selected version 1')).toBeVisible();
+    await click('Validate draft');
+    await expect(page.getByText(/draft passes the existing/)).toBeVisible();
+  }
   await context.setOffline(false);
 });

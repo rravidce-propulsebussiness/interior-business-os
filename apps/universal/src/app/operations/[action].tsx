@@ -104,10 +104,12 @@ export default function OperationDraft() {
             let subject = 'source record';
             if (checklist) subject = 'checklist';
             else if (source === 'project_snags') subject = 'snag';
-            else if (definition?.group === 'work_order') subject = 'work record';
+            else if (definition?.group === 'work_order')
+              subject = 'work record';
             else if (definition?.group === 'issue_request') subject = 'request';
             show(false, {
-              id: 'Use a separate draft for another ' + subject + ' or version.',
+              id:
+                'Use a separate draft for another ' + subject + ' or version.',
             });
             return;
           }

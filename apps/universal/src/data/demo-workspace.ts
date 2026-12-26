@@ -74,6 +74,42 @@ export async function seedDemoWorkspace(store: ScopedWorkspaceStore) {
     },
     {
       kind: 'upsert',
+      module: 'project_tasks',
+      id: '00000000-0000-4000-8000-000000000125',
+      revision: 1,
+      status: 'todo',
+      data: {
+        name: second ? 'Office wiring task' : 'Villa wiring task',
+        project_id: '00000000-0000-4000-8000-000000000103',
+        version: 2,
+      },
+    },
+    {
+      kind: 'upsert',
+      module: 'project_milestones',
+      id: '00000000-0000-4000-8000-000000000126',
+      revision: 1,
+      status: 'not_started',
+      data: {
+        name: second ? 'Office structure' : 'Villa structure',
+        project_id: '00000000-0000-4000-8000-000000000103',
+        version: 1,
+      },
+    },
+    {
+      kind: 'upsert',
+      module: 'project_milestones',
+      id: '00000000-0000-4000-8000-000000000127',
+      revision: 1,
+      status: 'not_started',
+      data: {
+        name: second ? 'Office finishes' : 'Villa finishes',
+        project_id: '00000000-0000-4000-8000-000000000103',
+        version: 2,
+      },
+    },
+    {
+      kind: 'upsert',
       module: 'inventory_locations',
       id: '00000000-0000-4000-8000-000000000105',
       revision: 1,
