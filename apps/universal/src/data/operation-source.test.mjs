@@ -74,3 +74,35 @@ test('reference checks stop when the workspace changes', async () => {
   await missingReferences(store, fields, data, () => !reads);
   assert.equal(reads, 1);
 });
+
+test('links reject conflicting IDs and draft records', async () => {
+  const fields = [{ key: 'task', reference: entity }];
+  for (const record of [
+    { ...row, data: { id: 'different' } },
+    { ...row, data: { id: null } },
+    { ...row, confirmation: 'local-draft' },
+    { ...row, module: 'other' },
+  ]) {
+    const issues = await missingReferences(
+      { get: async () => record },
+      fields,
+      { task: id },
+      () => true,
+    );
+    assert.deepEqual(Object.keys(issues), ['task']);
+  }
+});
+
+test('lookup cache distinguishes pairs containing colons', async () => {
+  const fields = [
+    { key: 'a', reference: 'tasks' },
+    { key: 'b', reference: 'tasks:site' },
+  ];
+  const issues = await missingReferences(
+    { get: async () => ({ ...row, module: 'tasks', id: 'site:1' }) },
+    fields,
+    { a: 'site:1', b: '1' },
+    () => true,
+  );
+  assert.deepEqual(Object.keys(issues), ['b']);
+});

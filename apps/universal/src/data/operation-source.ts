@@ -1,6 +1,26 @@
-import type { ScopedWorkspaceStore } from './workspace-types.ts';
+import type {
+  ScopedWorkspaceStore,
+  WorkspaceRecord,
+} from './workspace-types.ts';
 
 type Source = Pick<ScopedWorkspaceStore, 'get'>;
+
+export function matchesReference(
+  row: WorkspaceRecord | null,
+  entity: string,
+  id: string,
+): row is WorkspaceRecord {
+  return (
+    !!row &&
+    !!entity &&
+    !!id &&
+    row.module === entity &&
+    row.id === id &&
+    row.confirmation === 'server' &&
+    !!row.data &&
+    (row.data.id === undefined || row.data.id === id)
+  );
+}
 
 // Record revisions describe local storage. Only the explicit business version
 // can identify the source of a command.
@@ -11,13 +31,10 @@ export async function readOperationSource(
 ) {
   if (!entity || !id) throw Error('Select a source record.');
   const row = await store.get(entity, id);
-  const version = row?.data.version;
+  if (!matchesReference(row, entity, id))
+    throw Error('The record has no usable source version.');
+  const version = row.data.version;
   if (
-    !row ||
-    row.module !== entity ||
-    row.id !== id ||
-    row.confirmation !== 'server' ||
-    (row.data.id !== undefined && row.data.id !== id) ||
     (typeof version !== 'number' && typeof version !== 'string') ||
     !/^[1-9]\d*$/.test(String(version)) ||
     !Number.isSafeInteger(Number(version)) ||
@@ -77,16 +94,11 @@ export async function missingReferences(
         }
       }
       if (!reference || typeof value !== 'string' || !value) continue;
-      const token = reference + ':' + value;
+      const token = JSON.stringify([reference, value]);
       if (!known.has(token)) {
         try {
           const row = await store.get(reference, value);
-          known.set(
-            token,
-            row?.module === reference &&
-              row.id === value &&
-              row.confirmation === 'server',
-          );
+          known.set(token, matchesReference(row, reference, value));
         } catch {
           known.set(token, false);
         }

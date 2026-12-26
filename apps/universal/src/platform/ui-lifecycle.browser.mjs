@@ -241,7 +241,9 @@ async function resolveDashboardCounts(page, owner, count) {
         );
         call.resolve(
           Array.from({ length: count }, (_, index) => ({
-            id: String(index).padStart(4, '0'),
+            module: 'projects',
+          confirmation: 'server',
+          id: String(index).padStart(4, '0'),
           })),
         );
       },
@@ -384,6 +386,8 @@ async function resolveInitialDirectory(page, owner, name, count) {
     ({ owner, name, count }) => {
       window.fixture.stores[owner].references[0].resolve(
         Array.from({ length: count }, (_, index) => ({
+          module: 'projects',
+          confirmation: 'server',
           id: String(index).padStart(4, '0'),
           data: { name: name + index },
         })),
@@ -473,15 +477,32 @@ test('reference choices use bounded local pages and discard results from an olde
   );
   await page.evaluate(() => {
     window.fixture.stores.A.references[2].resolve([
-      { id: 'match', data: { name: 'Needle project' } },
+      {
+        module: 'projects',
+        confirmation: 'server',
+        id: 'wrong',
+        data: { id: 'other', name: 'Mismatched project' },
+      },
+      {
+        module: 'projects',
+        confirmation: 'server',
+        id: 'match',
+        data: { name: 'Needle project' },
+      },
     ]);
     window.fixture.stores.A.references[1].resolve([
-      { id: 'stale', data: { name: 'Older page result' } },
+      {
+        module: 'projects',
+        confirmation: 'server',
+        id: 'stale',
+        data: { name: 'Older page result' },
+      },
     ]);
   });
   await page
     .getByRole('button', { name: 'Needle project', exact: true })
     .waitFor();
+  assert.equal(await page.getByText('Mismatched project').count(), 0);
   assert.equal(
     await page
       .getByRole('button', { name: 'Older page result', exact: true })

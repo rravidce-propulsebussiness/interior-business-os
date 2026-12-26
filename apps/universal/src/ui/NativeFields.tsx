@@ -1,6 +1,7 @@
 import type { OperationField } from '@business-os/core/operations-command';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { matchesReference } from '../data/operation-source';
 import { rowIssues } from '../data/operation-issues';
 import { useWorkspace } from '../data/WorkspaceProvider';
 import type {
@@ -72,10 +73,13 @@ function ReferenceField({
             offset,
             error: false,
             hasMore: rows.length > 25,
-            options: rows.slice(0, 25).map((row) => ({
-              id: row.id,
-              title: recordTitle(row.data, 'Unnamed record', reference),
-            })),
+            options: rows
+              .slice(0, 25)
+              .filter((row) => matchesReference(row, reference, row.id))
+              .map((row) => ({
+                id: row.id,
+                title: recordTitle(row.data, 'Unnamed record', reference),
+              })),
           });
       })
       .catch(() => {
