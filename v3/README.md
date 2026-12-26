@@ -14,41 +14,38 @@ behavioral acceptance and 273 server actions requiring implementation and
 reachability review. Partial workflows do not certify the remaining modules.
 
 The latest executed source is
-[19a1a03c](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/19a1a03cd4e47af249525d811b83b3b1f2957312).
-Both its exact push checkout and PR merge passed 551 Node cases, six migration
-guards, 104 Android and 52 iOS harness cases, 652 universal tests in 35 files,
-1,751 canonical tests in 68 files, 13 webhook cases and three dependency checks.
-Strict types, lint and generated inventory equality passed. All 22 new native
-export-policy cases and all 18 new shared stage-rename cases actually executed.
+[2d6e8d3e](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af).
+Its exact push checkout and PR merge passed formatting, lint, strict types,
+generated inventory equality, 551 Node cases, six migration guards, 108 Android
+and 57 iOS portable cases, 652 universal tests in 35 files, 1,751 canonical tests
+in 68 files, 13 webhook cases and three dependency checks. All 22 native
+export-policy cases, four Android failure-diagnostic cases and five temporary
+artifact-inspection cases actually executed.
 
-Overall source validation still **failed** on two formatter-only test-call
-layouts. The later Foundation stages and browser/native jobs were skipped.
-Shared commit 93ef40fd applied those exact two hunks and is preserved. No
-assertion was removed or relaxed. This source batch adds four reviewed Android
-failure-diagnostic cases and five guards for a temporary archived-iOS artifact
-inspector; their actual execution remains pending.
+Its browser/export job passed 123 real Chromium storage cases, 34 Playwright
+workflows and all three JavaScript exports. The queued-open attachment-vault
+regression passed against actual IndexedDB. These scoped fixture results do not
+establish hosted provider integration or all-module parity.
 
-The previous 97dade browser/export gate passed 123 real Chromium storage cases,
-34 Playwright workflows and all three JavaScript exports. The queued-open
-attachment-vault regression passed against actual IndexedDB. Those earlier
-results are not attributed to later source bytes.
+The 19a source checkpoint's two formatter-only failures and skipped later jobs
+remain recorded. Shared commit 93ef40fd applied exactly those two layout
+corrections and was preserved. No assertion was removed or relaxed.
 
 Completed Foundation source
-[aa76d71d](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/aa76d71df1f057a5c821dc2c3dc6108d759446ec)
+[97dadef2](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/97dadef22363d5e18e257fa21e21a45e8a0f67f3)
 passed 9,244 tests in 613 files, all four application builds, 397 migrations,
 89 preserved migration hashes and five concurrent transaction groups.
 The focused media/admin suite passed 59 cases, including both shared-control
 rendering cases. All 21 new media SQL checks passed. Configured dependency,
 client, provider-source and selected-text secret scans passed.
 
-Its retained browser suite passed 42 cases and skipped 93, including all
+That retained browser suite passed 42 cases and skipped 93, including all
 39 instances of 13 live-authenticated workflows. Eight password-recovery
 fixtures are not database disaster-recovery acceptance. Suite counts overlap.
-The later 97dade Foundation run also completed successfully at 22:40 UTC with
-the same 9,244-case/four-build scope; its separately recorded Android and iOS
-runtime failures remain open.
+The earlier aa76 full Foundation checkpoint passed the same scope. These full
+results do not certify the later source batches; their gates remain separate.
 
-## Native runtime results
+## Native runtime and simulator signing
 
 Source 97dade compiled and verified both development previews, but neither
 runtime attempt passed:
@@ -56,27 +53,53 @@ runtime attempt passed:
 - Android failed in the wrong-workspace-key preservation check because adb root
   was unavailable with exit 1. Restoration was attempted and verified. Empty
   changedSlots is not evidence of preservation because root access for the
-  comparison failed. The new diagnostic records only a bounded attempt count
-  and fixed transport category; retry limits, waits, private-file actions,
+  comparison failed. The new diagnostic records a bounded attempt count and
+  fixed transport category; retry limits, waits, private-file actions,
   restoration and fatal outcomes remain unchanged.
 - iOS failed its first navigation assertion after the workspace reported a
   protected-storage error at key-read. Fixed observations found the navigation
-  container, no ready content and no Settings link. This identifies the storage
-  stage; it does not establish a particular OSStatus or prove an entitlement
-  cause. A one-purpose, read-only macOS job verifies and inspects the exact archived
-  artifact before any storage/signing change. It emits fixed entitlement
-  booleans and checks that app bytes are unchanged. Its successful inspection
-  would not prove Keychain runtime acceptance or a particular OSStatus.
-  No selector, swipe count, deadline or storage requirement is weakened.
+  container, no ready content and no Settings link. No OSStatus was captured.
+
+The one-use macOS inspection at 2d6 verified the exact failed iOS archive's
+source, digest, identity and manifest. Neither architecture contained embedded
+XML or DER application entitlements. The arm64 executable had a code-signature
+load command; x86_64 did not. No application or simulator was executed, app
+bytes were unchanged and no private application data was accessed. This is a
+concrete packaging gap; successful secure-storage access must still be proved
+by runtime execution. The completed inspection's job and two scripts are
+removed in this batch. Its immutable input and bounded result remain in the
+evidence ledger.
+
+The new correction configures only the generated application target's Release
+simulator settings. Xcode signs during the ordinary build using an isolated
+ad-hoc identity and a copied entitlement plist. The original plist, Debug,
+device and dependency-target settings remain unchanged. Built-app checks verify
+standard signatures and the actual embedded XML application identifier and
+sole keychain group for each architecture before packaging, then recheck them
+before simulator setup. Simulator application entitlements and the host
+code-signature entitlement dictionary are distinct. DER presence is reported
+without inferring its values.
+
+These changes have two independent source reviews, 17 new Node guards, seven
+new signing-verifier cases and four integration cases. Their execution is
+pending. After removing the five one-use inspector guards, the expected iOS
+portable total is 63; that is a planned count, not a passed result.
+No selector, swipe count, deadline, encryption rule or runtime requirement is
+weakened. Simulator signing is not production Apple signing.
+
+The 2d6 Android development preview compiled and passed artifact validation;
+its emulator result is separate. The 2d6 iOS job was abandoned/cancelled before
+step evidence was available and supplied no runtime result. It is neither a
+new runtime pass nor a demonstrated application failure.
 
 Source 860c7f04 previously passed the strict Android synthetic offline,
 encryption and recovery emulator gate. Its iOS app compiled and then failed
-the first navigation check without the later fixed storage diagnostics.
+the first navigation check without the later storage diagnostics.
 All earlier failed and cancelled attempts remain in the ledger.
 
-These use isolated development identifiers, Android code1/test signing and an
-unsigned iOS simulator preview. No production signer, physical device, live
-provider, in-place upgrade or complete iOS offline acceptance is claimed.
+These use isolated development identifiers, Android code1/test signing and
+development-only iOS simulator artifacts. No production signer, physical device,
+live provider, in-place upgrade or complete iOS offline acceptance is claimed.
 
 ## Implemented changes and remaining platform acceptance
 
@@ -85,7 +108,7 @@ temporary file through the OS handoff and a minimum 15-minute grace. Startup and
 foreground maintenance cover recognized reserved-cache payloads across retired
 owner namespaces. Persisted bounded markers survive restarts; monotonic expiry
 recovers failed timers; a round cursor reaches later payloads and owners.
-All 22 policy tests and strict types passed in actual CI at 19a.
+All 22 policy tests and strict types passed in actual CI.
 
 Maintenance is scheduled independently of workspace admission, but it does not
 finish before admission. Each pass limits later metadata/deletion work to
@@ -96,33 +119,40 @@ lifetime can interrupt cleanup. Native receiving-app, restart, printing and
 sharing behavior still need runtime verification. Durable encrypted files and
 SecureStore keys are unchanged. Cloud upload resumption/restoration are separate.
 
-The selected quotation stage-item rename rule is now shared core logic.
+The selected quotation stage-item rename rule is shared core logic.
 Stage-derived mandatory inspection protection, duplicate checks, immutable
 snapshots, flow/guide references and final save validation remain authoritative.
-Materials guidance links to the existing Finance Expenses tab. The file's
-37 tests passed, including all 18 new cases, within the canonical source suite.
-The full current Foundation gate remains open, so PR235 is still preserved.
-This extraction does not complete universal quotation-module parity.
+Its 37 tests passed, including all 18 new cases, within the canonical suite.
+
+The current reachable quotation path uses PaymentScheduleEditor and the
+company-settings-synced ConstructionProgramEditor. It does not invoke the
+retained StageRequirementsEditor or MilestoneWorkflowBuilder. This batch adds
+materials guidance and the existing Finance Expenses link to that actual form,
+with three rendering cases covering saved fields and issued/read-only behavior.
+Those three cases await execution. The existing read-only work sequence and
+persistence contract remain intact. PR235's unique quotation-specific editing
+proposal stays preserved and unresolved; the PR remains open. This extraction
+does not complete universal quotation-module parity.
 
 Android timing observations reuse existing launch and UI actions. Three new
 portable cases passed; no extra ADB command, navigation attempt, retry or timeout
 is added. Observations are emitted only after existing runtime/encryption
-acceptance succeeds. No new device sample has run. Host intervals include ADB
-and UIAutomator overhead; warm startup, memory, large databases and representative
-physical devices remain unmeasured.
+acceptance succeeds. No successful sample from the new timing path is recorded
+here. Host intervals include ADB and UIAutomator overhead; warm startup, memory,
+large databases and representative physical devices remain unmeasured.
 
 ## Repository consolidation
 
 PR310's media routing, signature handling and additive MIME migration were
-verified at 860c7f04 through 57 focused tests, all 21 new SQL checks and complete
-Foundation. Production still has the old WebP/PDF/MP4 constraint; no production
-migration was applied. AVIF full decoding and decoded pixel limits are unverified.
+verified through focused tests, all 21 new SQL checks and complete Foundation.
+Production still has the old WebP/PDF/MP4 constraint; no production migration
+was applied. AVIF full decoding and decoded pixel limits are unverified.
 
 PR706's four duplicated administration groups are shared: brochure controls,
 website controls, domain styles and owner-theme styles. App-local adapters
 retain server actions, permissions and payloads; CSS bytes are preserved.
 The plans link targets /admin/plans. The extraction removes 1,196 net source
-lines. Both rendering cases actually passed in focused/full Foundation at aa76,
+lines. Both rendering cases passed in focused/full Foundation at aa76 and 97dade,
 with strict types and all four builds. PR706 was then closed with evidence;
 interactive hosted submission remains a separate acceptance requirement.
 
@@ -132,23 +162,24 @@ deliberately retired under the approved architecture, not represented as merged
 or functionally equivalent. All source branches remain.
 
 Complete branch pagination contains 765 unique references. All 764 non-V3 heads
-matched the original inventory at the 22:46 UTC refresh. The sole changed
-branch is V3, whose shared formatter correction was reviewed and preserved. Complete open-PR
-pagination returned 41 at 22:40 UTC after the eighth closure. Main is unchanged;
-no branch or release tag was deleted. Identified unique invoice, invitation,
-structured package and labour-gate work remains preserved. Old package writers
-must not replace the current 32-section/pricing-aware canonical transaction.
+matched the original inventory at the 22:46 UTC refresh. The sole changed branch
+is V3, whose shared formatter correction was reviewed and preserved. Complete
+open-PR pagination returned 41 at 22:40 UTC after the eighth closure. Main is
+unchanged; no branch or release tag was deleted. Identified unique invoice,
+invitation, structured package, quotation-override and labour-gate work remains
+preserved. Old package writers must not replace the current 32-section and
+pricing-aware canonical transaction.
 
 The exact earlier 97dade tree has 3,981 tracked blobs totaling 42,898,214 bytes;
-GitHub's later repository/history metric is 299,241 KiB. These
-different scopes are not interchangeable and are not the latest batch's size.
+GitHub's later repository/history metric is 299,241 KiB. These different scopes
+are not interchangeable and are not the latest batch's size.
 
 The December25 recovery bundle and audit ZIP are present in Library by exact
 name and size; their bytes were not re-downloaded in the metadata check. The
 locally restored December26 bundle remains unuploaded because the execution
 workspace is offline. It excludes later commits and uncommitted changes, and
-does not authorize branch deletion. Uncommitted daily-report work must be
-recovered from that workspace rather than reconstructed from a summary.
+does not establish branch deletion eligibility. Uncommitted daily-report work
+must be recovered from that workspace rather than reconstructed from a summary.
 
 The dated sections below preserve earlier evidence. Current decisions use
 source-specific outcomes above and `v3/acceptance-evidence.json`.
@@ -605,8 +636,9 @@ push also invokes the complete Foundation checks workflow. All three exports
 and real browser tests remain mandatory. The full workflow compiles a
 standalone Android release-variant preview, signed with the
 generated development keystore, using JDK 21 and the SDK
-versions from locked React Native metadata, plus an unsigned iOS simulator app
-on macOS 26/Xcode 26.6. The jobs verify package identities and retain hashes/logs.
+versions from locked React Native metadata, plus an isolated ad-hoc iOS simulator app
+on macOS 26/Xcode 26.6. The jobs verify package identities, built simulator
+signatures and entitlements, then retain hashes and bounded evidence.
 They do not publish an app or deploy a service. The repository's existing full
 Foundation workflow remains required for canonical database, recovery and
 whole-application checks.

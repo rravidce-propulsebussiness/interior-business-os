@@ -22,6 +22,8 @@ import time
 import uuid
 import zipfile
 
+import ios_simulator_signing as signing
+
 
 BUNDLE_ID = 'in.sghomes.businessos.v3development'
 PRODUCTION_ID = 'com.propulse.businessos'
@@ -330,6 +332,17 @@ def executable_metadata(commands, executable):
     return sorted(architectures)
 
 
+def verify_simulator_signing(app, architectures, commands):
+    try:
+        return signing.verify_simulator_signing(app, architectures, commands)
+    except signing.SimulatorSigningError as error:
+        raise PreviewError(error.reason) from None
+    except PreviewError:
+        raise
+    except Exception:
+        raise PreviewError('invalid-simulator-signing-input') from None
+
+
 def archive_app(app, archive, manifest):
     with zipfile.ZipFile(archive, 'x', compression=zipfile.ZIP_DEFLATED) as target:
         for name, entry in sorted(manifest.items()):
@@ -371,6 +384,7 @@ def verify_preview(products, source, output, commands):
     if bundle.stat().st_size < 1024:
         raise PreviewError('embedded-bundle-missing')
     architectures = executable_metadata(commands, app / info['CFBundleExecutable'])
+    simulator_signing = verify_simulator_signing(app, architectures, commands)
     if output.exists():
         raise PreviewError('preview-output-must-be-new')
     output.mkdir(parents=True)
@@ -383,10 +397,11 @@ def verify_preview(products, source, output, commands):
     if app_manifest(copied) != manifest:
         raise PreviewError('app-changed-during-archive')
     evidence = {
-        'version': 1, 'kind': 'unsigned-release-simulator-preview',
+        'version': 2, 'kind': 'ad-hoc-release-simulator-preview',
         'sourceCommit': source, 'bundleIdentifier': BUNDLE_ID,
         'configuration': 'Release', 'platform': 'iphonesimulator',
         'minimumOSVersion': info['MinimumOSVersion'], 'architectures': architectures,
+        'simulatorSigning': simulator_signing,
         'app': APP_NAME, 'manifestSha256': json_hash(manifest),
         'embeddedBundle': {'bytes': bundle.stat().st_size, 'sha256': digest(bundle)},
         'archive': {'name': ARCHIVE_NAME, 'bytes': archive.stat().st_size, 'sha256': digest(archive)},
@@ -404,10 +419,11 @@ def verify_existing_preview(artifact, source):
     manifest = read_json(artifact / 'ios-app-manifest.json', 8 * MAX_COMMAND_BYTES)
     fields = {'version', 'kind', 'sourceCommit', 'bundleIdentifier', 'configuration',
               'platform', 'minimumOSVersion', 'architectures', 'app', 'manifestSha256',
-              'embeddedBundle', 'archive', 'deviceRuntimeVerified', 'offlineVerified', 'productionRelease'}
-    if (not isinstance(evidence, dict) or set(evidence) != fields or type(evidence.get('version')) is not int or evidence['version'] != 1 or
+              'embeddedBundle', 'archive', 'deviceRuntimeVerified', 'offlineVerified', 'productionRelease',
+              'simulatorSigning'}
+    if (not isinstance(evidence, dict) or set(evidence) != fields or type(evidence.get('version')) is not int or evidence['version'] != 2 or
             evidence.get('sourceCommit') != source or evidence.get('bundleIdentifier') != BUNDLE_ID or
-            evidence.get('kind') != 'unsigned-release-simulator-preview' or
+            evidence.get('kind') != 'ad-hoc-release-simulator-preview' or
             evidence.get('configuration') != 'Release' or evidence.get('platform') != 'iphonesimulator' or
             evidence.get('app') != APP_NAME or evidence.get('productionRelease') is not False or
             evidence.get('offlineVerified') is not False or evidence.get('deviceRuntimeVerified') is not False or
@@ -417,6 +433,10 @@ def verify_existing_preview(artifact, source):
             not set(evidence['architectures']) <= ARCHITECTURES or
             evidence.get('manifestSha256') != json_hash(manifest)):
         raise PreviewError('preview-identity-mismatch')
+    try:
+        signing.validate_signing_evidence(evidence.get('simulatorSigning'), evidence['architectures'])
+    except Exception:
+        raise PreviewError('preview-signing-mismatch') from None
     app = artifact / APP_NAME
     info = app_info(app)
     if evidence.get('minimumOSVersion') != info['MinimumOSVersion']:
@@ -631,6 +651,8 @@ def public_test_diagnostics(log):
 
 def run_runtime(artifact, source, project, output, commands):
     evidence, app = verify_existing_preview(artifact, source)
+    if verify_simulator_signing(app, evidence['architectures'], commands) != evidence['simulatorSigning']:
+        raise PreviewError('preview-signing-mismatch')
     if project.name != 'BusinessOSPreviewRuntime.xcodeproj' or not project.is_dir() or project.is_symlink():
         raise PreviewError('fixed-test-project-required')
     if output.exists():
@@ -721,6 +743,33 @@ def run_runtime(artifact, source, project, output, commands):
     return summary
 
 
+def write_preview_verification_failure(output, source, error, commands):
+    """A failed preview gate stays fatal; only fixed diagnostics are published."""
+    if output is None or output.exists() or output.is_symlink():
+        return
+    reason = str(error) if isinstance(error, PreviewError) else ''
+    allowed = signing.SIGNING_FAILURES | {
+        'command-failed', 'command-timeout', 'command-group-unsettled',
+        'command-descendants-remained', 'command-output-limit',
+        'preview-signing-mismatch',
+    }
+    report = {
+        'version': 1,
+        'sourceCommit': source if type(source) is str and SHA.fullmatch(source) else None,
+        'phase': 'preview-verification',
+        'failure': reason if reason in allowed else 'preview-verification-failed',
+        'passed': False, 'offlineVerified': False, 'physicalDeviceVerified': False,
+        'productionReleaseAccepted': False, 'privateApplicationDataExported': False,
+        'commandGroupSettled': getattr(commands, 'settled', False) is True,
+        'cleanup': {'createdIdentifierKnown': False, 'deletedOwnedSimulator': False},
+    }
+    try:
+        output.mkdir(parents=True)
+        write_json(output / 'ios-runtime-failure.json', report)
+    except OSError:
+        pass
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='operation', required=True)
@@ -728,6 +777,7 @@ def main():
     build.add_argument('--products', type=Path, required=True)
     build.add_argument('--source', required=True)
     build.add_argument('--output', type=Path, required=True)
+    build.add_argument('--diagnostic-output', type=Path)
     runtime = sub.add_parser('runtime')
     runtime.add_argument('--artifact', type=Path, required=True)
     runtime.add_argument('--source', required=True)
@@ -735,9 +785,25 @@ def main():
     runtime.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if args.operation == 'verify':
-        result = verify_preview(args.products, args.source, args.output, Commands())
+        commands = Commands()
+        try:
+            result = verify_preview(args.products, args.source, args.output, commands)
+        except Exception as error:
+            write_preview_verification_failure(args.diagnostic_output, args.source, error, commands)
+            if isinstance(error, PreviewError):
+                raise
+            raise PreviewError('preview-verification-failed') from None
     else:
-        result = run_runtime(args.artifact, args.source, args.project, args.output, Commands())
+        commands = Commands()
+        try:
+            result = run_runtime(args.artifact, args.source, args.project, args.output, commands)
+        except Exception as error:
+            # Existing runtime reports remain authoritative and are never
+            # replaced. This covers signing/identity failures before setup.
+            write_preview_verification_failure(args.output, args.source, error, commands)
+            if isinstance(error, PreviewError):
+                raise
+            raise PreviewError('preview-verification-failed') from None
     print(json.dumps(result, indent=2))
 
 

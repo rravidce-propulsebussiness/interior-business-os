@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import Link from 'next/link';
 import { formatPaymentPercent } from './payment-percent';
 import { useRouter } from 'next/navigation';
 import { programDraftForm } from './quotation-draft-forms';
@@ -394,6 +395,13 @@ export function ConstructionProgramEditor({
         <strong>
           Synced from Company Settings · Work sequence is read only
         </strong>
+        <p>
+          Plan major supplier materials through the company workflow, then
+          confirm quantities, grades and brands in Materials &amp; orders.
+          Record small site purchases and miscellaneous costs in{' '}
+          <Link href="/dashboard/finance?tab=expenses">Finance → Expenses</Link>
+          . This quotation plan does not create purchase orders or expenses.
+        </p>
       </div>
       {message && (
         <p role="status" className="qs-program-feedback">

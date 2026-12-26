@@ -28,4 +28,6 @@ writeFileSync(
   '.tools/v3-ci/ios-workspace.env',
   `V3_IOS_WORKSPACE='${workspace}'\nV3_IOS_SCHEME='${scheme}'\n`,
 );
-console.log(JSON.stringify({ workspace, scheme, signed: false }));
+console.log(
+  JSON.stringify({ workspace, scheme, productionSigningVerified: false }),
+);

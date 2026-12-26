@@ -197,14 +197,15 @@
     "preparedPullRequests": [
       {
         "number": 235,
-        "scope": "Three-file shared stage rename and materials guidance extraction reviewed; 18 new core cases await execution."
+        "scope": "Shared selected-item rename core and retained-component adaptation passed all37 file cases. Reachable company-synced guidance and three rendering cases are prepared separately.",
+        "status": "Partial adaptation; unique quotation-specific editing workflow remains preserved and unresolved. PR stays open."
       },
       {
         "number": 6,
         "scope": "Private deployment environment filename ignores only; historical templates and provisioning claims not imported."
       }
     ],
-    "uniqueWorkStillPreserved": [194, 196, 19, 6, 81, 83, 85, 86, 107],
+    "uniqueWorkStillPreserved": [194, 196, 19, 6, 81, 83, 85, 86, 107, 235],
     "openPullRequestsVerifiedAt": "2026-12-26T22:40:33Z",
     "latestClosureAt": "2026-12-26T22:39:56Z",
     "openPullRequestCountNeedsRefreshAfter706": false
@@ -320,8 +321,131 @@
   },
   "checks": [
     {
-      "id": "ios-archived-artifact-entitlement-inspection",
+      "id": "published-2d6-android-compilation",
+      "status": "compiled_artifact_verified_runtime_separate",
+      "sourceCommit": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
+      "checkoutCommit": "9c1bc93c184645f74879846f3507600e9b205ca3",
+      "runId": 52020590389,
+      "jobId": 160845178864,
+      "artifactId": 17941406322,
+      "artifactBytes": 28873479,
+      "artifactZipSha256": "586cd5cab9ae03999dfc9a6d699b12e216111b58b1c88ddacce1267807065367",
+      "compileEvidence": {
+        "kind": "standalone-test-signed-development-preview",
+        "package": "in.sghomes.businessos.v3development",
+        "versionCode": 1,
+        "versionName": "0.0.1",
+        "signerSha256": "fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c",
+        "architectures": ["arm64-v8a", "x86_64"],
+        "embeddedJavaScript": true,
+        "productionRelease": false,
+        "deviceRuntimeVerified": false,
+        "nativeEncryptionVerified": false,
+        "sha256": "130585f360e6c244f78aa96a78c46d4835864fb3508a3edc905a819cb93f875b",
+        "sizeBytes": 70167115,
+        "sourceCommit": "9c1bc93c184645f74879846f3507600e9b205ca3"
+      },
+      "scope": "The actual standalone development APK compiled and passed package, test-signer, architecture and embedded-JavaScript verification. Log upload digest matches artifact API metadata.",
+      "limitation": "No production signer, Android App Bundle, physical-device, update, live-provider or native-runtime acceptance follows from compilation."
+    },
+    {
+      "id": "ios-simulator-signing-correction",
       "status": "reviewed_pending_ci",
+      "configurationReviewCommit": "fd399aae86bd9a096f472a98175c91394e31f9b2",
+      "verifierReviewCommit": "2b8fbfd3be4526290cb00e6b6069d69d112f1eae",
+      "preparedAgainst": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
+      "newNodeCases": 17,
+      "newIosSigningCases": 7,
+      "newIosIntegrationCases": 4,
+      "sourceEntitlementBytesPreserved": true,
+      "productionConfigurationChanged": false,
+      "scope": "Configure only the generated application Release simulator target for ad-hoc signing during Xcode build. Preserve the source entitlement plist and add an isolated CI copy with the exact app identifier and sole keychain group. Verify standard code signatures and actual embedded XML entitlement identity per architecture before packaging; reverify before simulator setup.",
+      "unchangedGuards": "Application secure storage, SQLCipher, runtime navigation, ownership, timeouts, retries, exact result requirements and production-false flags are unchanged.",
+      "limitation": "Source review and prepared tests only. No new Node, Python, macOS build, secure-storage or runtime acceptance is claimed. DER presence is recorded but DER values are not decoded. This is not Apple production signing or physical-device evidence."
+    },
+    {
+      "id": "reachable-construction-quotation-guidance",
+      "status": "reviewed_pending_ci",
+      "reviewCommit": "18fb944fb8c22d18138761cfc707206d266f5811",
+      "files": 3,
+      "newRenderingCases": 3,
+      "scope": "Add materials and existing Finance Expenses guidance through the actual PaymentScheduleEditor to ConstructionProgramEditor path. Rendering cases exercise the real parent, saved start/payment fields, and the unchanged read-only issued-quotation state.",
+      "limitation": "The company-settings-synced work sequence remains read only. This does not restore or retire PR235's unique quotation-specific editing proposal or complete universal quotation parity."
+    },
+    {
+      "id": "published-2d6-ios-runtime-abandoned",
+      "status": "cancelled_no_runtime_evidence",
+      "sourceCommit": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
+      "checkoutCommit": "9c1bc93c184645f74879846f3507600e9b205ca3",
+      "runId": 52020590389,
+      "jobId": 160845178842,
+      "reportJobId": 160850578063,
+      "jobMetadataConclusion": "cancelled",
+      "workflowNeedsResult": "abandoned",
+      "boundedReport": {
+        "iosJobResult": "unavailable",
+        "reportStatus": "step-output-unavailable"
+      },
+      "scope": "The queued native job ended without step/runtime evidence. The separate archived-artifact inspection did execute and pass.",
+      "limitation": "Not a new runtime test failure or pass. The cause of abandonment was not established, and no retry or deadline relaxation follows."
+    },
+    {
+      "id": "published-2d6-browser-exports",
+      "status": "passed",
+      "sourceCommit": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
+      "checkoutCommit": "9c1bc93c184645f74879846f3507600e9b205ca3",
+      "runId": 52020590389,
+      "jobId": 160845178847,
+      "counts": {
+        "browserStorage": 123,
+        "playwright": 34
+      },
+      "allThreeJavaScriptExports": true,
+      "exportsArtifactId": 17940362039,
+      "exportsArtifactBytes": 5674541,
+      "exportsArtifactZipSha256": "b4ffba90af10474961b5461bea7fad3ff6aa6ce51875e8caa4ed38c1bc25be5c",
+      "browserArtifactId": 17939818526,
+      "browserArtifactBytes": 183711,
+      "browserArtifactZipSha256": "54483696d5712c44d6646b8393a04ce478b5e49a9102cdc151ab93a84476d315",
+      "scope": "Actual Chromium persistence/workflow suite and exported universal desktop/mobile/offline UI with synthetic fixture data. All three JS exports passed.",
+      "limitation": "Browser/JavaScript proof, not native binary, iOS protected-storage, physical-device, hosted tenant or provider acceptance. Per-test duration is not an application performance measurement."
+    },
+    {
+      "id": "published-2d6-source",
+      "status": "passed",
+      "sourceCommit": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
+      "checkoutCommit": "9c1bc93c184645f74879846f3507600e9b205ca3",
+      "pushRunId": 52020584059,
+      "pushJobId": 160843774888,
+      "prRunId": 52020590389,
+      "prJobId": 160843794488,
+      "counts": {
+        "migration": 6,
+        "node": 551,
+        "exportPolicy": 22,
+        "androidHarness": 108,
+        "newAndroidDiagnostic": 4,
+        "iosHarness": 57,
+        "temporaryIosInspector": 5,
+        "universal": 652,
+        "universalFiles": 35,
+        "canonical": 1751,
+        "canonicalFiles": 68,
+        "quotationStage": 37,
+        "webhook": 13,
+        "webhookFiles": 2,
+        "dependency": 3
+      },
+      "formatting": "passed",
+      "lint": "passed",
+      "strictTypes": "passed",
+      "catalogEquality": "passed",
+      "scope": "Both exact-head and PR-merge source checks passed, including actual new portable diagnostic cases. Node suite had zero failures/skips/cancellations.",
+      "limitation": "Counts overlap. Full Foundation, browser exports, native compile/runtime and hosted/physical/provider acceptance remain separate."
+    },
+    {
+      "id": "ios-archived-artifact-entitlement-inspection",
+      "status": "inspection_passed_runtime_unverified",
       "reviewCommit": "057575d0aebae62b9c6faa5ada7259e4afdbf3cf",
       "sourceHead": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
       "builtSourceCommit": "8b21656d4fd2ea6b337e4724f7883ceca514dc20",
@@ -333,7 +457,66 @@
       "temporary": true,
       "scope": "A single-purpose macOS job verifies the exact prior artifact digest and source, safely reconstructs only canonical preview inputs, verifies manifest/identity and emits fixed signed/embedded entitlement booleans. No artifact code or simulator is run; app bytes and manifest must remain unchanged.",
       "access": "Fixed read-only GitHub Actions metadata/archive access; authorization is not forwarded to storage redirects. No application container, tenant data or signing secret access.",
-      "limitation": "Observation only. Successful inspection is not a Keychain runtime pass or evidence of a particular native OSStatus. Remove the temporary job and two scripts after recording results. Current source/native acceptance gates are unchanged. Embedded identity/group flags derive from XML only; DER-presence without decoded XML cannot prove identity/group absence in DER."
+      "limitation": "Observed packaging gap, not a captured SecureStore OSStatus or a proven explanation for every key-read failure. The simulator-scoped correction requires actual built-artifact and runtime validation. The one-use job and both scripts are removed in the current batch; immutable source, artifact and bounded result remain recorded.",
+      "executedInSource": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
+      "executedInMerge": "9c1bc93c184645f74879846f3507600e9b205ca3",
+      "inspectionRunId": 52020590389,
+      "inspectionJobId": 160843794171,
+      "completedAt": "2026-12-26T22:55:07Z",
+      "portableCasesPassed": 5,
+      "result": {
+        "appUnchangedByInspection": true,
+        "applicationDataAccessed": false,
+        "artifactDigestVerified": true,
+        "artifactId": 17939032451,
+        "codeSignatureEntitlements": {
+          "applicationGroupsPresent": false,
+          "applicationIdentifierMatchesIsolatedBundle": false,
+          "applicationIdentifierPresent": false,
+          "keychainAccessGroupsPresent": false,
+          "keychainGroupMatchesApplicationIdentifier": false
+        },
+        "codeSignatureEntitlementsPresent": false,
+        "codeSignatureMetadataAvailable": true,
+        "commandGroupSettled": true,
+        "embeddedEntitlements": {
+          "arm64": {
+            "applicationGroupsPresent": false,
+            "applicationIdentifierMatchesIsolatedBundle": false,
+            "applicationIdentifierPresent": false,
+            "codeSignatureLoadCommandPresent": true,
+            "embeddedDerEntitlementsPresent": false,
+            "embeddedXmlEntitlementsPresent": false,
+            "keychainAccessGroupsPresent": false,
+            "keychainGroupMatchesApplicationIdentifier": false
+          },
+          "x86_64": {
+            "applicationGroupsPresent": false,
+            "applicationIdentifierMatchesIsolatedBundle": false,
+            "applicationIdentifierPresent": false,
+            "codeSignatureLoadCommandPresent": false,
+            "embeddedDerEntitlementsPresent": false,
+            "embeddedXmlEntitlementsPresent": false,
+            "keychainAccessGroupsPresent": false,
+            "keychainGroupMatchesApplicationIdentifier": false
+          }
+        },
+        "headCommit": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
+        "inspectionPassed": true,
+        "isolatedSimulatorIdentityVerified": true,
+        "manifestVerified": true,
+        "physicalDeviceVerified": false,
+        "productionReleaseAccepted": false,
+        "rawEntitlementsExported": false,
+        "runId": 52013994951,
+        "runtimeVerified": false,
+        "secureStoreOSStatusObserved": false,
+        "sourceCommit": "8b21656d4fd2ea6b337e4724f7883ceca514dc20",
+        "sourceIdentityVerified": true,
+        "version": 1
+      },
+      "observation": "Exact failed artifact has no signed or embedded XML/DER application-identifier/access-group entitlement evidence. Arm64 carries a code-signature load command; x86_64 does not. The inspected app manifest is unchanged.",
+      "temporaryImplementationRemovedInCurrentBatch": true
     },
     {
       "id": "published-97dade-foundation-complete",
@@ -376,7 +559,7 @@
     },
     {
       "id": "android-root-failure-fixed-diagnostics",
-      "status": "reviewed_pending_ci",
+      "status": "portable_cases_passed_runtime_pending",
       "preparedAgainst": "19a1a03cd4e47af249525d811b83b3b1f2957312",
       "reviewCommit": "01652396850740a55fa9f6eb4036092692c8e2ae",
       "newPortableCases": 4,
@@ -387,7 +570,9 @@
       "acceptanceRelaxed": false,
       "privateDataExported": false,
       "scope": "The existing terminal failed root branch now records optional fixed transport class and attempt count1..3 in sanitized primary/restoration diagnostics. New classes do not enable additional retries. Existing private-file actions, preservation checks, restoration and fatal outcomes remain unchanged.",
-      "limitation": "Observational diagnostic, not a claimed correction for the emulator root failure. New tests and next actual emulator run remain pending."
+      "limitation": "All four new portable cases passed within108harness cases. Observational diagnostic; it does not correct the emulator root failure. The next actual emulator result is pending.",
+      "portableCasesPassed": 4,
+      "verifiedSourceCommit": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af"
     },
     {
       "id": "published-aa76-foundation-complete",
@@ -536,7 +721,7 @@
     },
     {
       "id": "quotation-stage-rename-extraction-pr235",
-      "status": "core_cases_and_types_passed_full_pending",
+      "status": "reusable_rules_passed_live_workflow_partial",
       "sourcePullRequest": 235,
       "sourceHead": "5b9fc2d5954602eeeeb2534f0494dc05ef097dd7",
       "preparedAgainst": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
@@ -546,8 +731,8 @@
       "independentReview": true,
       "formatOnlyAdaptations": 2,
       "sourcePullRequestClosed": false,
-      "scope": "Extracts the current selected stage-item rename into the existing shared core module. Structural protection and standard-item collisions derive from the stage code. Existing snapshot, mandatory checks, flow/guide reconciliation and final save validation remain authoritative. Materials guidance uses the existing Expenses route.",
-      "limitation": "All 18 new and 19 retained file cases passed in both source jobs; formatter-only failure in another test file blocked current full Foundation/browser/native gates. This does not implement full universal quotation parity. PR235 remains open pending final replacement acceptance.",
+      "scope": "Reusable selected-item rename rules and retained StageRequirementsEditor were adapted and tested. Current live quotation rendering instead uses the company-settings-synced ConstructionProgramEditor; it does not invoke this retained component.",
+      "limitation": "All18new+19retained file cases passed, but these do not establish live quote-scoped editing parity. The current company-settings editor uses ID-based items and preserves a distinct read-only/persistence contract. Live material guidance is being adapted separately; PR235 and its unique proposal remain open.",
       "actualNewCoreCasesPassed": 18,
       "actualFileCasesPassed": 37,
       "verifiedSourceCommit": "19a1a03cd4e47af249525d811b83b3b1f2957312"
@@ -3481,12 +3666,12 @@
     "Process-independent native attachment export cleanup after owner A process death and owner B startup"
   ],
   "publishedCiCheckpoint": {
-    "commit": "19a1a03cd4e47af249525d811b83b3b1f2957312",
-    "tree": "f9d63f460c3e5ae224ab420649972718b366a735",
+    "commit": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
+    "tree": "b0183b2772a86682c6c2ea692dd8caf4f56237e7",
     "migrationPullRequest": 760,
     "productionDeployment": false,
     "validationPendingAtPublication": false,
-    "scope": "Last executed source checkpoint. Tests/types/lint/catalog passed; two formatter-only test-call hunks failed. Native/browser jobs were skipped. Earlier full/native outcomes are recorded separately.",
+    "scope": "Last executed source checkpoint: exact-head and PR-merge source checks, browser exports and the archived iOS artifact inspection passed. Native runtime and full Foundation results remain separate; no production acceptance follows.",
     "executionWorkspace": {
       "status": "offline",
       "errorCode": "environment_offline",
@@ -3496,8 +3681,8 @@
       "publishedInventoryReferenceOverlay": true,
       "recoveryArchiveLibraryRetentionVerified": false
     },
-    "latestSuccessfulSourceCheckpoint": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
-    "overallSourceGatePassed": false
+    "latestSuccessfulSourceCheckpoint": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
+    "overallSourceGatePassed": true
   },
   "databaseEvidenceArtifacts": [
     {
@@ -3698,14 +3883,24 @@
     "scope": "Branch inventory, later exact tree and later complete PR list are separately dated; repository/history size is the GitHub provider metric, not tracked-file or artifact bytes."
   },
   "currentSourceBatch": {
-    "baseCommit": "93ef40fd075f457a2146006b34507b3ef35f5a54",
+    "baseCommit": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
     "preservedSharedCommit": "93ef40fd075f457a2146006b34507b3ef35f5a54",
-    "sharedCommitScope": "Exactly the two CI-requested formatter-only test-call hunks; independently reviewed before integration.",
-    "androidDiagnosticsReview": "01652396850740a55fa9f6eb4036092692c8e2ae",
-    "iosArtifactInspectionReview": "057575d0aebae62b9c6faa5ada7259e4afdbf3cf",
+    "iosSimulatorConfigurationReview": "fd399aae86bd9a096f472a98175c91394e31f9b2",
+    "iosBuiltSigningVerificationReview": "2b8fbfd3be4526290cb00e6b6069d69d112f1eae",
+    "reachableQuotationGuidanceReview": "18fb944fb8c22d18138761cfc707206d266f5811",
+    "independentReviews": 2,
     "newPortableCases": {
-      "android": 4,
-      "temporaryIosInspector": 5
+      "node": 17,
+      "iosSigning": 7,
+      "iosIntegration": 4,
+      "quotationRendering": 3
+    },
+    "removedTemporaryInspectorCases": 5,
+    "expectedSourceCountsNotYetExecuted": {
+      "node": 568,
+      "androidHarness": 108,
+      "iosHarness": 63,
+      "canonical": 1754
     },
     "status": "reviewed_pending_ci",
     "localExecutionAvailable": false,

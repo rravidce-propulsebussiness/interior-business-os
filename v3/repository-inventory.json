@@ -99,7 +99,7 @@
       },
       {
         "number": 235,
-        "disposition": "Shared stage rename/guidance adaptation published; all18new+19retained file cases passed in source CI. Formatting-only failure elsewhere blocked full Foundation. PR and branch retained pending final verification."
+        "disposition": "Reusable rename core and retained-component adaptation passed all37 file cases. Current live quotation is company-synced/read-only; reachable materials guidance and three rendering cases are prepared separately. Unique quotation-specific editing remains unresolved; PR and source branch stay preserved."
       },
       {
         "number": 81,
@@ -170,6 +170,15 @@
       "releaseAssets": 5,
       "repositorySizeKiB": 299241,
       "scope": "All live branch refs, supported Git matching tag refs and release metadata refreshed. Original per-branch ancestry/patch analysis remains separately dated; no new deletion eligibility."
+    },
+    "latestMigrationSource": {
+      "observedAtUtc": "2026-12-26T23:17:35Z",
+      "sourceHead": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
+      "sourceGatePassed": true,
+      "browserGatePassed": true,
+      "simulatorSigningBatch": "reviewed_pending_ci",
+      "branchesDeleted": 0,
+      "scope": "Single active migration head refreshed during the new batch review. The previous full765-reference and41-open-PR snapshots remain separately dated."
     }
   },
   "branches": [

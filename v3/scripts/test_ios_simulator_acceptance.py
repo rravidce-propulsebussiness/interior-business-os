@@ -45,6 +45,24 @@ def result_value():
     }
 
 
+def signing_value():
+    # Existing simulator fixtures model external signing. The independent
+    # signing-module guards and actual macOS job exercise that boundary.
+    return {
+        'version': 1, 'kind': 'ad-hoc-simulator-only',
+        'architectures': {
+            architecture: {
+                'adHocSignatureVerified': True,
+                'codeSigningIdentifierVerified': True,
+                'embeddedXmlIdentityVerified': True,
+                'keychainGroupVerified': True,
+                'embeddedDerEntitlementsPresent': False,
+            } for architecture in ('arm64', 'x86_64')
+        },
+        'physicalDeviceVerified': False, 'productionSigningVerified': False,
+    }
+
+
 class SyntheticCommands:
     def __init__(self):
         self.calls = []
@@ -131,6 +149,9 @@ class Fixture(unittest.TestCase):
         self.output = self.root / 'artifact'
         self.project = self.root / 'BusinessOSPreviewRuntime.xcodeproj'
         self.project.mkdir()
+        signing_check = patch.object(ios, 'verify_simulator_signing', return_value=signing_value())
+        self.signature_check = signing_check.start()
+        self.addCleanup(signing_check.stop)
 
     def save_info(self):
         (self.app / 'Info.plist').write_bytes(plistlib.dumps(self.info))
@@ -143,6 +164,85 @@ class Fixture(unittest.TestCase):
 
 
 class PreviewArtifacts(Fixture):
+    def test_missing_built_signing_is_fatal_before_packaging(self):
+        self.signature_check.side_effect = ios.PreviewError('simulator-entitlements-required')
+        with self.assertRaisesRegex(ios.PreviewError, 'simulator-entitlements-required'):
+            self.verify()
+        self.signature_check.assert_called_once_with(
+            self.app, ['arm64', 'x86_64'], self.commands,
+        )
+        self.assertFalse(self.output.exists())
+        self.assertFalse(any(args[:2] == ['xcrun', 'simctl'] for args, _ in self.commands.calls))
+
+    def test_reverification_rejects_unsigned_preview_before_any_simulator_action(self):
+        self.verify()
+        self.signature_check.reset_mock()
+        self.signature_check.side_effect = ios.PreviewError('simulator-signature-required')
+        self.commands.calls.clear()
+        with self.assertRaisesRegex(ios.PreviewError, 'simulator-signature-required'):
+            self.runtime()
+        self.signature_check.assert_called_once()
+        self.assertEqual(self.commands.calls, [])
+        self.assertFalse((self.root / 'evidence').exists())
+
+    def test_signing_claims_must_be_complete_and_match_the_actual_recheck(self):
+        value = self.verify()
+        info = self.output / 'ios-integrity.json'
+        for key in ('adHocSignatureVerified', 'codeSigningIdentifierVerified',
+                    'embeddedXmlIdentityVerified', 'keychainGroupVerified'):
+            variant = copy.deepcopy(value)
+            variant['simulatorSigning']['architectures']['arm64'][key] = False
+            info.write_text(json.dumps(variant))
+            with self.subTest(key=key), self.assertRaisesRegex(ios.PreviewError, 'preview-signing-mismatch'):
+                ios.verify_existing_preview(self.output, SOURCE)
+        info.write_text(json.dumps(value))
+        changed = signing_value()
+        changed['architectures']['arm64']['embeddedDerEntitlementsPresent'] = True
+        self.signature_check.return_value = changed
+        self.commands.calls.clear()
+        with self.assertRaisesRegex(ios.PreviewError, 'preview-signing-mismatch'):
+            self.runtime()
+        self.assertEqual(self.commands.calls, [])
+        self.assertFalse((self.root / 'evidence').exists())
+
+    def test_cli_preview_failure_retains_only_fixed_diagnostics_and_never_acceptance(self):
+        for index, error in enumerate((
+            ios.PreviewError('simulator-entitlements-required'),
+            ValueError('PRIVATE KEYCHAIN /private/path'),
+        )):
+            output = self.root / ('diagnostic-' + str(index))
+            arguments = [
+                'ios_simulator_acceptance.py', 'verify',
+                '--products', str(self.products), '--source', SOURCE,
+                '--output', str(self.output), '--diagnostic-output', str(output),
+            ]
+            with patch.object(sys, 'argv', arguments), \
+                    patch.object(ios, 'Commands', return_value=self.commands), \
+                    patch.object(ios, 'verify_preview', side_effect=error):
+                with self.assertRaises(ios.PreviewError):
+                    ios.main()
+            saved = json.loads((output / 'ios-runtime-failure.json').read_text())
+            self.assertEqual(saved['phase'], 'preview-verification')
+            self.assertEqual(saved['sourceCommit'], SOURCE)
+            self.assertEqual(saved['failure'], (
+                'simulator-entitlements-required' if index == 0 else 'preview-verification-failed'
+            ))
+            for flag in ('passed', 'offlineVerified', 'physicalDeviceVerified',
+                         'productionReleaseAccepted', 'privateApplicationDataExported'):
+                self.assertFalse(saved[flag])
+            self.assertEqual(saved['cleanup'], {
+                'createdIdentifierKnown': False, 'deletedOwnedSimulator': False,
+            })
+            serialized = json.dumps(saved)
+            self.assertLess(len(serialized.encode()), 4096)
+            for forbidden in ('PRIVATE KEYCHAIN', '/private/path'):
+                self.assertNotIn(forbidden, serialized)
+            self.assertFalse((output / 'ios-runtime.json').exists())
+            self.assertFalse(self.output.exists())
+            before = (output / 'ios-runtime-failure.json').read_bytes()
+            ios.write_preview_verification_failure(output, SOURCE, RuntimeError('PRIVATE'), self.commands)
+            self.assertEqual((output / 'ios-runtime-failure.json').read_bytes(), before)
+
     def test_byte_and_entry_bounds_are_checked_before_hashing_excess_files(self):
         bounded = self.root / 'Bounded.app'
         bounded.mkdir()

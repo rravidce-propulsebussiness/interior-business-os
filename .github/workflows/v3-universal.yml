@@ -208,7 +208,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   ios-simulator-compile:
-    name: Compile and exercise unsigned iOS simulator preview
+    name: Compile and exercise ad-hoc iOS simulator preview
     needs: data-foundation
     # SDK 58 requires Xcode 26.4+. This explicit image provides Xcode 26.6.
     # Sources: docs.expo.dev/versions/v58.0.0 and actions/runner-images.
@@ -239,6 +239,8 @@ jobs:
           pnpm --filter @business-os/universal exec expo config --type public --json > .tools/v3-ci/expo-public-config.json
           node v3/scripts/verify-development-config.mjs .tools/v3-ci/expo-public-config.json
           pnpm --filter @business-os/universal exec expo prebuild --platform ios --no-install --clean
+      - name: Configure isolated simulator signing and entitlements
+        run: node v3/scripts/ios-simulator-signing.mjs
       - name: Install pods from the generated application's directory
         # Podfile node subprocesses resolve Expo and React Native from cwd.
         # --project-directory alone leaves that cwd at the monorepo root.
@@ -248,18 +250,19 @@ jobs:
           node --print "require.resolve('expo/package.json')"
           node --print "require.resolve('react-native/package.json')"
           pod install 2>&1 | tee "$RUNNER_TEMP/v3-ios-pods.log"
-      - name: Compile standalone Release simulator application without Apple signing
+      - name: Compile standalone Release simulator application with ad-hoc identity
         run: |
           set -euo pipefail
           node v3/scripts/ios-workspace.mjs
           source .tools/v3-ci/ios-workspace.env
-          xcodebuild -workspace "$V3_IOS_WORKSPACE" -scheme "$V3_IOS_SCHEME" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/v3-ios" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build | tee "$RUNNER_TEMP/v3-ios-build.log"
-      - name: Verify isolated simulator identity and embedded release bundle
+          xcodebuild -workspace "$V3_IOS_WORKSPACE" -scheme "$V3_IOS_SCHEME" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/v3-ios" build | tee "$RUNNER_TEMP/v3-ios-build.log"
+      - name: Verify built simulator signature, entitlements and release bundle
         run: >-
           python3 v3/scripts/ios_simulator_acceptance.py verify
           --products "$RUNNER_TEMP/v3-ios/Build/Products/Release-iphonesimulator"
           --source "$GITHUB_SHA"
           --output .tools/v3-ci/ios-preview
+          --diagnostic-output .tools/v3-ci/ios-runtime
       - name: Verify standalone launch and local recovery on one fresh simulator
         # This does not disable the runner's network or claim actual offline use.
         # The separate test target cannot rebuild or substitute the verified app.
@@ -283,6 +286,7 @@ jobs:
 
           enums = {
               'phase': {
+                  'preview-verification',
                   'host-prerequisites', 'fresh-simulator', 'install-preview',
                   'xctest-runtime', 'post-runtime-integrity', 'complete',
               },
@@ -302,6 +306,10 @@ jobs:
                   'runtime-xcodebuild-failed', 'exact-runtime-result-required',
                   'runtime-result-mismatch', 'runtime-evidence-incomplete',
                   'owned-simulator-cleanup-unverified', 'unexpected-harness-error',
+                  'simulator-signature-required', 'simulator-signature-identity-mismatch',
+                  'simulator-entitlements-required', 'simulator-entitlement-identity-mismatch',
+                  'invalid-simulator-signing-input', 'preview-signing-mismatch',
+                  'preview-verification-failed',
               },
               'cleanupFailure': {'owned-simulator-cleanup-unverified'},
           }
@@ -527,6 +535,7 @@ jobs:
 
           enums = {
               'phase': {
+                  'preview-verification',
                   'host-prerequisites', 'fresh-simulator', 'install-preview',
                   'xctest-runtime', 'post-runtime-integrity', 'complete',
               },
@@ -546,6 +555,10 @@ jobs:
                   'runtime-xcodebuild-failed', 'exact-runtime-result-required',
                   'runtime-result-mismatch', 'runtime-evidence-incomplete',
                   'owned-simulator-cleanup-unverified', 'unexpected-harness-error',
+                  'simulator-signature-required', 'simulator-signature-identity-mismatch',
+                  'simulator-entitlements-required', 'simulator-entitlement-identity-mismatch',
+                  'invalid-simulator-signing-input', 'preview-signing-mismatch',
+                  'preview-verification-failed',
               },
               'cleanupFailure': {'owned-simulator-cleanup-unverified'},
           }
@@ -669,27 +682,3 @@ jobs:
           print('IOS_RUNTIME_DIAGNOSTIC ' + json.dumps(safe, sort_keys=True, separators=(',', ':')))
           print('Diagnostic only; the original iOS job result remains authoritative.')
           PY
-
-  # One-use inspection of the already failed 97dade artifact. Remove this job
-  # and its two scripts after the bounded entitlement evidence is recorded.
-  ios-archived-entitlements:
-    name: Inspect exact archived iOS preview entitlements
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.number == 760 &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: macos-26
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Verify bounded read-only artifact inspection guards
-        run: python3 -m unittest discover -s v3/scripts -p 'test_ios_artifact_entitlements.py'
-      - name: Inspect exact failed preview without executing it
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 v3/scripts/inspect_ios_artifact_entitlements.py
