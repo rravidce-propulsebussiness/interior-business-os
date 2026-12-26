@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useWorkspaceSearch } from '../data/use-workspace-search';
 import { View } from 'react-native';
 import { customerLink } from '../data/project-source';
 import { useRegisterPage } from '../data/use-register-page';
@@ -10,18 +10,15 @@ export function CustomerPicker({
 }: {
   select(link: WorkspaceData): void;
 }) {
-  const [search, setSearch] = useState('');
-  const [offset, setOffset] = useState(0);
+  const { search, setSearch, offset, setOffset } =
+    useWorkspaceSearch('customers');
   const page = useRegisterPage('customers', search, offset);
   return (
     <View style={{ gap: 10 }}>
       <Field
         label="Find an existing customer"
         value={search}
-        onChange={(value) => {
-          setSearch(value.slice(0, 500));
-          setOffset(0);
-        }}
+        onChange={setSearch}
       />
       {page.error && (
         <Button title="Retry customer search" onPress={page.retry} />

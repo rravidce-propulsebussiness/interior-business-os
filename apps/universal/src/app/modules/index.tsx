@@ -1,5 +1,5 @@
 import { router, type Href } from 'expo-router';
-import { useState } from 'react';
+import { useWorkspaceSearch } from '../../data/use-workspace-search';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { workspaceModules } from '../../domain/workspace-modules';
 import { Empty, Field, Screen, ui } from '../../ui/components';
@@ -8,7 +8,7 @@ import { useWorkspace } from '../../data/WorkspaceProvider';
 
 export default function Modules() {
   const { store } = useWorkspace();
-  const [search, setSearch] = useState('');
+  const { search, setSearch } = useWorkspaceSearch('module-directory');
   const tokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const groups = [...new Set(workspaceModules.map((module) => module.group))];
   const sections = groups

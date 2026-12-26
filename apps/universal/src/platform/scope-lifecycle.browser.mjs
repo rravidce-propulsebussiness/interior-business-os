@@ -48,6 +48,7 @@ before(async () => {
       import React,{useLayoutEffect,useState} from 'react';
       import {createRoot} from 'react-dom/client';import {flushSync} from 'react-dom';
       import {WorkspaceProvider,useWorkspace} from './data/WorkspaceProvider';
+      import {useWorkspaceSearch} from './data/use-workspace-search';
       import {useDraft} from './data/use-draft';import {DocumentActions} from './ui/DocumentActions';
       import {DraftRecovery} from './ui/DraftRecovery';import {openWorkspaceStore} from './data/workspace-store.web';
       window.fixture={renders:[],popupWrites:[],popupClosed:0};
@@ -55,6 +56,7 @@ before(async () => {
       window.open=()=>({opener:null,document:{open(){},close(){},write(value){window.fixture.popupWrites.push(value);}},focus(){},print(){},close(){window.fixture.popupClosed++;}});
       function Probe(){const context=useWorkspace();const[id,setId]=useState('first');const draft=useDraft('leads',id,{name:'',privateField:''});
         window.fixture.context=context;window.fixture.draft=draft;
+        window.fixture.query=useWorkspaceSearch(id);
         window.fixture.changeId=(value)=>flushSync(()=>setId(value));
         window.fixture.update=(patch)=>flushSync(()=>draft.update(patch));
         useLayoutEffect(()=>{window.fixture.renders.push({id,ready:draft.ready,status:draft.status,data:JSON.parse(JSON.stringify(draft.data))});});
@@ -497,4 +499,28 @@ test('first draft read resumes after a failed switch to another account', async 
     await page.evaluate(() => window.fixture.draft.data.name),
     'Restored',
   );
+});
+
+test('search text and pagination stay in the same register and owner', async (t) => {
+  const page = await fixture(t);
+  await page.evaluate(() => window.fixture.query.setSearch('private search'));
+  await page.waitForFunction(
+    () => window.fixture.query.search === 'private search',
+  );
+  await page.evaluate(() => window.fixture.query.setOffset(25));
+  await page.waitForFunction(() => window.fixture.query.offset === 25);
+  const query = () =>
+    page.evaluate(() => {
+      const { search, offset } = window.fixture.query;
+      return { search, offset };
+    });
+  await page.evaluate(() => window.fixture.changeId('second'));
+  assert.deepEqual(await query(), { search: '', offset: 0 });
+  await page.evaluate(() => window.fixture.query.setSearch('other search'));
+  await page.waitForFunction(
+    () => window.fixture.query.search === 'other search',
+  );
+  await page.evaluate(() => window.fixture.context.switchAccount());
+  await page.waitForFunction(() => window.fixture.context.account === 1);
+  assert.deepEqual(await query(), { search: '', offset: 0 });
 });

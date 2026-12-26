@@ -1,7 +1,7 @@
 import { financeKind } from '../../../data/finance-draft';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import * as Crypto from 'expo-crypto';
-import { useState } from 'react';
+import { useWorkspaceSearch } from '../../../data/use-workspace-search';
 import {
   ActivityIndicator,
   FlatList,
@@ -32,8 +32,7 @@ export default function Register() {
   const id = typeof params.module === 'string' ? params.module : '';
   const definition = workspaceModule(id);
   const { store } = useWorkspace();
-  const [search, setSearch] = useState('');
-  const [offset, setOffset] = useState(0);
+  const { search, setSearch, offset, setOffset } = useWorkspaceSearch(id);
   const {
     rows: entries,
     hasMore,
@@ -114,10 +113,7 @@ export default function Register() {
       <Field
         label={`Search ${definition.title.toLowerCase()}`}
         value={search}
-        onChange={(value) => {
-          setSearch(value.slice(0, 500));
-          setOffset(0);
-        }}
+        onChange={setSearch}
         placeholder={
           store?.can('draft:read', id)
             ? 'Search saved records and drafts'
