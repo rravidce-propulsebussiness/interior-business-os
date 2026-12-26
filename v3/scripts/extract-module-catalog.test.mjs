@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
 import test from 'node:test';
 import {
   extractEditorKinds,
@@ -7,6 +10,7 @@ import {
   extractServerActions,
   extractSimpleEditors,
   parseSource,
+  writeOrCheck,
 } from './extract-module-catalog.mjs';
 
 test('module catalog reads canonical aliases and refuses unresolved dynamic mappings', () => {
@@ -86,4 +90,25 @@ test('navigation labels come from explicit existing paths without executing auth
     '/dashboard/finance': 'Finance',
     '/dashboard/finance?tab=invoices': 'Invoices',
   });
+});
+
+test('checking stale generated inventory reports failure without changing source', (t) => {
+  const directory = mkdtempSync(resolve(tmpdir(), 'v3-inventory-check-test-'));
+  const path = resolve(directory, 'inventory.json');
+  const original = '{"status":"pending"}\n';
+  try {
+    writeFileSync(path, original);
+    const output = t.mock.method(process.stderr, 'write', () => true);
+    writeOrCheck(path, original, true);
+    assert.equal(output.mock.callCount(), 0);
+    assert.throws(
+      () => writeOrCheck(path, '{"status":"still-pending"}\n', true),
+      /Stale generated inventory:/,
+    );
+    assert.equal(readFileSync(path, 'utf8'), original);
+    assert.ok(output.mock.callCount() > 0);
+  } finally {
+    t.mock.restoreAll();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

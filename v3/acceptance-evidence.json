@@ -106,7 +106,183 @@
     "freshPerBranchDeletionChecksComplete": false,
     "productionDeployment": false
   },
+  "repositoryConsolidationActions20261226": {
+    "migrationPullRequest": 760,
+    "migrationPullRequestDraft": true,
+    "closedPullRequests": [
+      {
+        "number": 705,
+        "merged": false,
+        "commentId": 8100092531,
+        "replacement": 760,
+        "scope": "Migration filename guard and six executed tests"
+      },
+      {
+        "number": 703,
+        "merged": false,
+        "commentId": 8100095187,
+        "replacement": 760,
+        "scope": "Webhook receipt/retry fixes and thirteen executed mocked route tests"
+      }
+    ],
+    "originalSourceBranchesRetained": true,
+    "branchesDeleted": 0,
+    "productionDeployment": false,
+    "scope": "Metadata consolidation after scoped replacement verification. Overall release acceptance remains incomplete."
+  },
   "checks": [
+    {
+      "id": "published-63c1c-source-validation",
+      "status": "failed",
+      "sourceCommit": "63c1c75e1f95fbd33f96b150c4186b0d1c4cc5cd",
+      "runId": 51988057246,
+      "jobId": 160739622733,
+      "formatting": "passed",
+      "lint": "passed",
+      "migrationTests": {
+        "passed": 6,
+        "failed": 0,
+        "skipped": 0
+      },
+      "nodeTests": {
+        "passed": 525,
+        "failed": 1,
+        "skipped": 0
+      },
+      "androidHarnessTests": {
+        "passed": 96,
+        "failed": 1
+      },
+      "iosHarnessTests": {
+        "passed": 46,
+        "failed": 0
+      },
+      "universalTests": {
+        "files": 35,
+        "passed": 652
+      },
+      "canonicalTests": {
+        "files": 66,
+        "passed": 1702
+      },
+      "webhookTests": {
+        "files": 2,
+        "passed": 13
+      },
+      "strictTypes": "passed",
+      "businessApplicationTypecheck": "passed",
+      "dependencyHardeningTests": {
+        "passed": 3
+      },
+      "failedGates": [
+        "canonical-inventory",
+        "ci-layout-unit",
+        "android-orchestration-unit"
+      ],
+      "scope": "Actual completed source-branch CI. Independent gates continued after failures and the job remained failed overall.",
+      "limitation": "Harness unit tests are not device execution. Full exports/native jobs remained gated; counts overlap other suites."
+    },
+    {
+      "id": "published-74850b-height-and-identity",
+      "status": "passed",
+      "sourceCommit": "74850b248395dde7fa8a52faf8066bb02df4db92",
+      "runId": 51988799982,
+      "jobId": 160741986479,
+      "newlyAddedCases": 24,
+      "coreHeightTests": {
+        "passed": 12,
+        "newCases": 12
+      },
+      "canonicalAuthoringTests": {
+        "passed": 35,
+        "newCases": 7
+      },
+      "packageSelectionTests": {
+        "passed": 12,
+        "newCases": 5
+      },
+      "retainedHeightTests": {
+        "passed": 6,
+        "newCases": 0
+      },
+      "numericalCalculationBodiesChanged": false,
+      "scope": "Executed shared height parsing/snapshot, canonical save and package-identity regressions. Explicit clear, saved default, legacy identity, unchanged row heights and quotation totals are covered.",
+      "limitation": "Targeted cases passed within an overall failed source run. Older strict readers of newly encoded snapshots, full UI parity and release/runtime compatibility remain unverified."
+    },
+    {
+      "id": "published-74850b-source-validation",
+      "status": "failed",
+      "sourceCommit": "74850b248395dde7fa8a52faf8066bb02df4db92",
+      "runId": 51988799982,
+      "jobId": 160741986479,
+      "lint": "passed",
+      "migrationTests": {
+        "passed": 6,
+        "failed": 0,
+        "skipped": 0
+      },
+      "nodeTests": {
+        "passed": 525,
+        "failed": 1
+      },
+      "androidHarnessTests": {
+        "passed": 96,
+        "failed": 1
+      },
+      "iosHarnessTests": {
+        "passed": 46,
+        "failed": 0
+      },
+      "universalTests": {
+        "files": 35,
+        "passed": 652
+      },
+      "canonicalTests": {
+        "files": 68,
+        "passed": 1733
+      },
+      "webhookTests": {
+        "files": 2,
+        "passed": 13
+      },
+      "strictTypes": "passed",
+      "businessApplicationTypecheck": "passed",
+      "dependencyHardeningTests": {
+        "passed": 3
+      },
+      "failedGates": [
+        "formatting",
+        "canonical-inventory",
+        "ci-layout-unit",
+        "android-orchestration-unit"
+      ],
+      "scope": "Actual completed source run after height integration; source gate failures require repair even though the targeted business regressions passed.",
+      "limitation": "The separate Foundation run stopped at formatting and did not execute its subsequent database, migration, concurrency or recovery gates."
+    },
+    {
+      "id": "published-74850b-retained-business-build",
+      "status": "passed",
+      "sourceCommit": "74850b248395dde7fa8a52faf8066bb02df4db92",
+      "jobId": 160741999777,
+      "testsPassed": 146,
+      "testFiles": 11,
+      "typecheck": "passed",
+      "productionBuild": "passed",
+      "deployed": false,
+      "scope": "Existing business application/API compile and selected regressions, not universal production deployment."
+    },
+    {
+      "id": "published-74850b-boq-integrity",
+      "status": "passed",
+      "sourceCommit": "74850b248395dde7fa8a52faf8066bb02df4db92",
+      "jobId": 160742000049,
+      "testsPassed": 275,
+      "testFiles": 29,
+      "formatting": "passed",
+      "lint": "passed",
+      "typecheck": "passed",
+      "scope": "Separate BOQ cost-integrity workflow. Counts overlap broader canonical coverage."
+    },
     {
       "id": "native-c7f-android-runtime",
       "status": "passed",
@@ -1607,6 +1783,7 @@
     }
   ],
   "unverifiedCapabilities": [
+    "Compatibility and rollback for older strict SFT snapshot readers after the optional height field is written",
     "Complete canonical route/action behavioral parity",
     "Production write delivery and exact server receipt reconciliation",
     "Hosted acceptance and complete-domain coverage for incremental synchronization, deletion and reset handling",

@@ -460,9 +460,7 @@ it.each([
   async ({ height, expected }) => {
     mock.industry = 'construction';
     mock.constructionPackages.mockResolvedValue([heightPackage()]);
-    mock.existing = [
-      { id: lineId, description: storedHeightQuote(height) },
-    ];
+    mock.existing = [{ id: lineId, description: storedHeightQuote(height) }];
     const result = await saveFloorwiseSftEstimate(id, 7, {
       ...heightInput(),
       sections: [],
@@ -472,10 +470,7 @@ it.each([
     const [, , , payload] = mock.commit.mock.calls[0]!;
     const saved = parseSftEstimate(payload.description)!;
     expect(saved.packageFloorHeightFeet).toBe(expected);
-    expect(saved.rows.map((row) => row.heightFeet)).toEqual([
-      expected,
-      '12',
-    ]);
+    expect(saved.rows.map((row) => row.heightFeet)).toEqual([expected, '12']);
     expect(saved.total).toBe('1200000.00');
     expect(mock.permission).toHaveBeenCalledWith(
       org,
@@ -512,9 +507,7 @@ it('preserves ambiguity as an explicit unset snapshot without adopting a later l
 it('honors an explicit submitted clear without changing a user-entered row height', async () => {
   mock.industry = 'construction';
   mock.constructionPackages.mockResolvedValue([heightPackage()]);
-  mock.existing = [
-    { id: lineId, description: storedHeightQuote('10') },
-  ];
+  mock.existing = [{ id: lineId, description: storedHeightQuote('10') }];
   const result = await saveFloorwiseSftEstimate(id, 7, {
     ...heightInput(),
     packageFloorHeightFeet: '',
@@ -534,9 +527,7 @@ it('resolves a deliberately changed exact package without carrying the old packa
     name: 'Changed package',
   };
   mock.constructionPackages.mockResolvedValue([heightPackage(), changed]);
-  mock.existing = [
-    { id: lineId, description: storedHeightQuote('') },
-  ];
+  mock.existing = [{ id: lineId, description: storedHeightQuote('') }];
   const result = await saveFloorwiseSftEstimate(id, 7, {
     ...heightInput(),
     packageId: changed.id,

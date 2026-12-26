@@ -52,9 +52,10 @@ const validHeight = (value: string) =>
 
 const floorHeightMentionPattern = () => /\bfloor[- ]to[- ]floor\b/gi;
 
-function explicitFloorHeight(
-  sections: readonly SpecLike[],
-): { present: boolean; value?: unknown } {
+function explicitFloorHeight(sections: readonly SpecLike[]): {
+  present: boolean;
+  value?: unknown;
+} {
   const section = sections.find((item) => item.title === FLOOR_RATE_TITLE);
   try {
     const parsed: unknown = JSON.parse(section?.description ?? '{}');

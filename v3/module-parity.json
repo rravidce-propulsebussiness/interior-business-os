@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sourceDigest": "fd60f128c4efc07b2045268f85dc4ed3b0c2b24e8ecf54186289f13e7c75c6d8",
+  "sourceDigest": "7520e5f34bd9ac95641dd6c5ba406db4783329db12f28a7e0122755f3c2e1e71",
   "scope": "Every current Business app Next route file and explicit export in files with a use-server directive, plus registered mobile module/editor contracts. Dynamic UI event reachability, permissions and behavior require separate verification; no route or action is declared migrated by this inventory.",
   "sources": [
     {
@@ -975,7 +975,7 @@
       "route": "/api/webhooks/meta-leads",
       "source": "apps/business-app/src/app/api/webhooks/meta-leads/route.ts",
       "kind": "handler",
-      "sha256": "f575ae5dac99cf22ef586744d4f3454309c6eaf5993a00f8cb65c83e613291bb",
+      "sha256": "eec63f280cdfdc2a31093d0709628fca87c946e47b7a0a3515075de4a1297776",
       "migration": "unverified",
       "actionParity": "pending"
     },
@@ -983,7 +983,7 @@
       "route": "/api/webhooks/whatsapp",
       "source": "apps/business-app/src/app/api/webhooks/whatsapp/route.ts",
       "kind": "handler",
-      "sha256": "d1cee999588a462b22ffa850fcfa5639b8fa7bb26fd3521469971529c362a766",
+      "sha256": "0d272319b533710823b2d34cf70ed058a5e05f14db96fff25598b27fcfd58195",
       "migration": "unverified",
       "actionParity": "pending"
     },
@@ -3289,7 +3289,7 @@
       "asynchronous": true,
       "line": 96,
       "source": "apps/business-app/src/app/dashboard/crm/leads/meta-lead-actions.ts",
-      "sha256": "c5549cb860fe8f771685fa7a75f8667f79d9c7f0967c061a639c83a3dbc18b93",
+      "sha256": "bb8108c55a4539d84cd2b7587ffb9f4e21d063ae8acdd26e821c9bf3ab2b8fc3",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
@@ -3298,7 +3298,7 @@
       "asynchronous": true,
       "line": 142,
       "source": "apps/business-app/src/app/dashboard/crm/leads/meta-lead-actions.ts",
-      "sha256": "c5549cb860fe8f771685fa7a75f8667f79d9c7f0967c061a639c83a3dbc18b93",
+      "sha256": "bb8108c55a4539d84cd2b7587ffb9f4e21d063ae8acdd26e821c9bf3ab2b8fc3",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
@@ -3307,7 +3307,7 @@
       "asynchronous": true,
       "line": 195,
       "source": "apps/business-app/src/app/dashboard/crm/leads/meta-lead-actions.ts",
-      "sha256": "c5549cb860fe8f771685fa7a75f8667f79d9c7f0967c061a639c83a3dbc18b93",
+      "sha256": "bb8108c55a4539d84cd2b7587ffb9f4e21d063ae8acdd26e821c9bf3ab2b8fc3",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
@@ -3316,7 +3316,7 @@
       "asynchronous": true,
       "line": 268,
       "source": "apps/business-app/src/app/dashboard/crm/leads/meta-lead-actions.ts",
-      "sha256": "c5549cb860fe8f771685fa7a75f8667f79d9c7f0967c061a639c83a3dbc18b93",
+      "sha256": "bb8108c55a4539d84cd2b7587ffb9f4e21d063ae8acdd26e821c9bf3ab2b8fc3",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
@@ -3325,7 +3325,7 @@
       "asynchronous": true,
       "line": 294,
       "source": "apps/business-app/src/app/dashboard/crm/leads/meta-lead-actions.ts",
-      "sha256": "c5549cb860fe8f771685fa7a75f8667f79d9c7f0967c061a639c83a3dbc18b93",
+      "sha256": "bb8108c55a4539d84cd2b7587ffb9f4e21d063ae8acdd26e821c9bf3ab2b8fc3",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
@@ -3334,52 +3334,52 @@
       "asynchronous": true,
       "line": 329,
       "source": "apps/business-app/src/app/dashboard/crm/leads/meta-lead-actions.ts",
-      "sha256": "c5549cb860fe8f771685fa7a75f8667f79d9c7f0967c061a639c83a3dbc18b93",
+      "sha256": "bb8108c55a4539d84cd2b7587ffb9f4e21d063ae8acdd26e821c9bf3ab2b8fc3",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
     {
       "name": "loadLeadBrochureAutomationData",
       "asynchronous": true,
-      "line": 528,
+      "line": 531,
       "source": "apps/business-app/src/app/dashboard/crm/leads/meta-lead-actions.ts",
-      "sha256": "c5549cb860fe8f771685fa7a75f8667f79d9c7f0967c061a639c83a3dbc18b93",
+      "sha256": "bb8108c55a4539d84cd2b7587ffb9f4e21d063ae8acdd26e821c9bf3ab2b8fc3",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
     {
       "name": "saveLeadBrochureAutomation",
       "asynchronous": true,
-      "line": 639,
+      "line": 642,
       "source": "apps/business-app/src/app/dashboard/crm/leads/meta-lead-actions.ts",
-      "sha256": "c5549cb860fe8f771685fa7a75f8667f79d9c7f0967c061a639c83a3dbc18b93",
+      "sha256": "bb8108c55a4539d84cd2b7587ffb9f4e21d063ae8acdd26e821c9bf3ab2b8fc3",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
     {
       "name": "listMetaLeadTemplates",
       "asynchronous": true,
-      "line": 779,
+      "line": 782,
       "source": "apps/business-app/src/app/dashboard/crm/leads/meta-lead-actions.ts",
-      "sha256": "c5549cb860fe8f771685fa7a75f8667f79d9c7f0967c061a639c83a3dbc18b93",
+      "sha256": "bb8108c55a4539d84cd2b7587ffb9f4e21d063ae8acdd26e821c9bf3ab2b8fc3",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
     {
       "name": "createMetaLeadTemplate",
       "asynchronous": true,
-      "line": 815,
+      "line": 818,
       "source": "apps/business-app/src/app/dashboard/crm/leads/meta-lead-actions.ts",
-      "sha256": "c5549cb860fe8f771685fa7a75f8667f79d9c7f0967c061a639c83a3dbc18b93",
+      "sha256": "bb8108c55a4539d84cd2b7587ffb9f4e21d063ae8acdd26e821c9bf3ab2b8fc3",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
     {
       "name": "saveMetaLeadFollowUp",
       "asynchronous": true,
-      "line": 891,
+      "line": 894,
       "source": "apps/business-app/src/app/dashboard/crm/leads/meta-lead-actions.ts",
-      "sha256": "c5549cb860fe8f771685fa7a75f8667f79d9c7f0967c061a639c83a3dbc18b93",
+      "sha256": "bb8108c55a4539d84cd2b7587ffb9f4e21d063ae8acdd26e821c9bf3ab2b8fc3",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
@@ -4565,63 +4565,63 @@
     {
       "name": "previewConstructionPackage",
       "asynchronous": true,
-      "line": 70,
+      "line": 72,
       "source": "apps/business-app/src/app/dashboard/quotations/construction-actions.ts",
-      "sha256": "f7d796e5d0adf8705355e445555e31729a3b7b44f623fa9feb4d5353934732c7",
+      "sha256": "ac2f782f037d712e025a1ba3aa339589f099e9c9bb60ad6163ee7d15f8322b54",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
     {
       "name": "saveConstructionPackage",
       "asynchronous": true,
-      "line": 93,
+      "line": 95,
       "source": "apps/business-app/src/app/dashboard/quotations/construction-actions.ts",
-      "sha256": "f7d796e5d0adf8705355e445555e31729a3b7b44f623fa9feb4d5353934732c7",
+      "sha256": "ac2f782f037d712e025a1ba3aa339589f099e9c9bb60ad6163ee7d15f8322b54",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
     {
       "name": "saveCustomBrandQuote",
       "asynchronous": true,
-      "line": 152,
+      "line": 154,
       "source": "apps/business-app/src/app/dashboard/quotations/construction-actions.ts",
-      "sha256": "f7d796e5d0adf8705355e445555e31729a3b7b44f623fa9feb4d5353934732c7",
+      "sha256": "ac2f782f037d712e025a1ba3aa339589f099e9c9bb60ad6163ee7d15f8322b54",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
     {
       "name": "previewFixedPackage",
       "asynchronous": true,
-      "line": 260,
+      "line": 262,
       "source": "apps/business-app/src/app/dashboard/quotations/construction-actions.ts",
-      "sha256": "f7d796e5d0adf8705355e445555e31729a3b7b44f623fa9feb4d5353934732c7",
+      "sha256": "ac2f782f037d712e025a1ba3aa339589f099e9c9bb60ad6163ee7d15f8322b54",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
     {
       "name": "saveFixedPackage",
       "asynchronous": true,
-      "line": 288,
+      "line": 290,
       "source": "apps/business-app/src/app/dashboard/quotations/construction-actions.ts",
-      "sha256": "f7d796e5d0adf8705355e445555e31729a3b7b44f623fa9feb4d5353934732c7",
+      "sha256": "ac2f782f037d712e025a1ba3aa339589f099e9c9bb60ad6163ee7d15f8322b54",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
     {
       "name": "saveCustomizedMaterial",
       "asynchronous": true,
-      "line": 354,
+      "line": 356,
       "source": "apps/business-app/src/app/dashboard/quotations/construction-actions.ts",
-      "sha256": "f7d796e5d0adf8705355e445555e31729a3b7b44f623fa9feb4d5353934732c7",
+      "sha256": "ac2f782f037d712e025a1ba3aa339589f099e9c9bb60ad6163ee7d15f8322b54",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
     {
       "name": "saveFloorwiseSftEstimate",
       "asynchronous": true,
-      "line": 413,
+      "line": 415,
       "source": "apps/business-app/src/app/dashboard/quotations/construction-actions.ts",
-      "sha256": "f7d796e5d0adf8705355e445555e31729a3b7b44f623fa9feb4d5353934732c7",
+      "sha256": "ac2f782f037d712e025a1ba3aa339589f099e9c9bb60ad6163ee7d15f8322b54",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },

@@ -80,18 +80,16 @@ describe('written package height recovery', () => {
     for (const description of descriptions) {
       const ambiguous = { ...specification('10'), description };
       expect(readPackageFloorHeight([ambiguous])).toBe('');
-      expect(
-        readPackageFloorHeight([specification('10'), ambiguous]),
-      ).toBe('');
+      expect(readPackageFloorHeight([specification('10'), ambiguous])).toBe('');
     }
   });
 });
 
 describe('explicit package height metadata', () => {
   it('keeps explicit values authoritative, including clear and invalid values', () => {
-    expect(
-      readPackageFloorHeight([metadata('12'), specification('10')]),
-    ).toBe('12');
+    expect(readPackageFloorHeight([metadata('12'), specification('10')])).toBe(
+      '12',
+    );
     for (const value of ['', '0', '-1', 'invalid', '10000', null, 12]) {
       const source = [metadata(value), specification('10')];
       expect(hasPackageFloorHeightSource(source)).toBe(true);
@@ -153,17 +151,15 @@ describe('explicit package height metadata', () => {
     }));
     expect(writeFloorRateDefaults(full, emptyRates, 32, '')).toEqual(full);
     const written = specification('10');
-    expect(
-      writeFloorRateDefaults([written], emptyRates, 32, '')[0],
-    ).toEqual(written);
+    expect(writeFloorRateDefaults([written], emptyRates, 32, '')[0]).toEqual(
+      written,
+    );
   });
 });
 
 describe('saved quotation height precedence', () => {
   it('uses the live fallback only when the saved source is absent', () => {
-    expect(
-      resolveSnapshotFloorHeight([specification('10')], '11'),
-    ).toBe('10');
+    expect(resolveSnapshotFloorHeight([specification('10')], '11')).toBe('10');
     const blockedSources = [
       [metadata('')],
       [metadata('invalid')],
@@ -193,12 +189,7 @@ describe('saved quotation height precedence', () => {
       rows,
       resolveSnapshotFloorHeight([specification('10')], '11'),
     );
-    expect(result.map((row) => row.heightFeet)).toEqual([
-      '12',
-      '10',
-      '10',
-      '',
-    ]);
+    expect(result.map((row) => row.heightFeet)).toEqual(['12', '10', '10', '']);
     expect(result.map((row) => row.areaSqft)).toEqual(
       rows.map((row) => row.areaSqft),
     );

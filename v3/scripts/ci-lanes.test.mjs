@@ -41,7 +41,12 @@ test('full checkpoints keep native, browser and canonical release gates', () => 
   assert.match(foundation, /workflow_call:/);
   assert.match(foundation, /pnpm db:verify/);
   assert.match(foundation, /run: pnpm check/);
-  assert.match(shared, /pnpm format:check && pnpm lint/);
+  assert.match(shared, /run: pnpm format:check(?:\n|$)/);
+  assert.match(
+    shared,
+    /name: Check lint\n\s+if: \$\{\{ !cancelled\(\) \}\}\n\s+shell: bash\n\s+run: pnpm lint(?:\n|$)/,
+  );
+  assert.doesNotMatch(shared, /continue-on-error:/);
   assert.match(shared, /apps\/universal\/src\/data\/\*\.test\.mjs/);
   assert.match(shared, /pnpm --filter @business-os\/universal typecheck/);
 });

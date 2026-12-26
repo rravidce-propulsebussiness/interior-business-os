@@ -1,11 +1,15 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -247,10 +251,34 @@ function read(path) {
   return { path, text, source: parseSource(text, path), sha256: digest(text) };
 }
 
-function writeOrCheck(path, content, check) {
+function reportInventoryDifference(path, content) {
+  let temporary;
+  try {
+    temporary = mkdtempSync(resolve(tmpdir(), 'business-os-v3-inventory-'));
+    const preview = resolve(temporary, 'generated.txt');
+    writeFileSync(preview, content);
+    const label = relative(root, path);
+    const difference = spawnSync(
+      'diff',
+      ['-u', '--label', 'a/' + label, '--label', 'b/' + label, path, preview],
+      { encoding: 'utf8', timeout: 10_000, maxBuffer: 1024 * 1024 },
+    );
+    if (difference.status === 1 && typeof difference.stdout === 'string')
+      process.stderr.write(difference.stdout);
+    else process.stderr.write('Generated inventory diff unavailable.\n');
+  } catch {
+    process.stderr.write('Generated inventory diff unavailable.\n');
+  } finally {
+    if (temporary) rmSync(temporary, { recursive: true, force: true });
+  }
+}
+
+export function writeOrCheck(path, content, check) {
   if (check) {
-    if (readFileSync(path, 'utf8') !== content)
+    if (readFileSync(path, 'utf8') !== content) {
+      reportInventoryDifference(path, content);
       throw new Error(`Stale generated inventory: ${relative(root, path)}`);
+    }
     return;
   }
   mkdirSync(dirname(path), { recursive: true });

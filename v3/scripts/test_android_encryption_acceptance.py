@@ -732,7 +732,13 @@ class OrchestrationChecks(unittest.TestCase):
     def test_both_ci_gates_include_the_new_suite_and_positive_launch_remains_strict(self):
         root = Path(__file__).parents[2]
         workflow = (root / '.github/workflows/v3-universal.yml').read_text()
-        self.assertEqual(workflow.count("python3 -m unittest discover -s v3/scripts -p 'test_android*.py'"), 2)
+        shared = (root / '.github/actions/v3-source-validation/action.yml').read_text()
+        development = (root / '.github/workflows/v3-development.yml').read_text()
+        command = "python3 -m unittest discover -s v3/scripts -p 'test_android*.py'"
+        self.assertEqual(shared.count(command), 1)
+        self.assertEqual(workflow.count(command), 1)
+        for lane in (workflow, development):
+            self.assertIn('uses: ./.github/actions/v3-source-validation', lane)
         spec = importlib.util.spec_from_file_location('smoke_encryption_test', Path(__file__).with_name('android-offline-smoke.py'))
         smoke = importlib.util.module_from_spec(spec); spec.loader.exec_module(smoke)
         device = object.__new__(smoke.Emulator)

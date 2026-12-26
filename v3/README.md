@@ -170,6 +170,17 @@ preserves saved heights, explicit clears and exact legacy package identity
 through quotation draft/save and BOQ recovery. Numerical SFT/BOQ calculations
 remain unchanged. Current integration validation is linked from PR #760.
 
+All 24 added height/identity regression cases passed at the 74850b checkpoint.
+The broader source run passed 652 universal and 1,733 canonical cases, while
+formatting, generated inventory and two outdated CI-layout assertions still
+failed their gates. Their repairs require a fresh validating run. PRs #703 and
+#705 are closed in favor of #760 after their scoped tests passed; the original
+source branches remain retained.
+
+The new SFT snapshot reader accepts historical records. Older strict readers
+need separate compatibility and rollback verification before new snapshots
+are written in production.
+
 Independent source gates now continue after an earlier failure while every
 failed gate still fails the job. Formatting diagnostics leave checked-out
 source unchanged. Locally tested daily-report changes are still uncommitted

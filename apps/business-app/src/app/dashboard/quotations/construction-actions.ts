@@ -486,12 +486,12 @@ export async function saveFloorwiseSftEstimate(
         );
     const samePackage = Boolean(
       originalSchedule &&
-        (originalPackage
-          ? originalPackage.id
-            ? originalPackage.id === parsed.packageId
-            : legacyMatches.length === 1 &&
-              legacyMatches[0]?.id === parsed.packageId
-          : !parsed.packageId),
+      (originalPackage
+        ? originalPackage.id
+          ? originalPackage.id === parsed.packageId
+          : legacyMatches.length === 1 &&
+            legacyMatches[0]?.id === parsed.packageId
+        : !parsed.packageId),
     );
     const originalSections = samePackage
       ? (originalSchedule?.sections ?? [])
@@ -502,9 +502,7 @@ export async function saveFloorwiseSftEstimate(
         : (parsed.sections ?? []),
       readPackageFloorHeight(selectedPackage?.specSections ?? []),
       parsed.packageFloorHeightFeet ??
-        (samePackage
-          ? originalSchedule?.packageFloorHeightFeet
-          : undefined),
+        (samePackage ? originalSchedule?.packageFloorHeightFeet : undefined),
     );
     const calculated = calculateSftEstimate(
       {
