@@ -48,7 +48,7 @@ export async function seedDemoWorkspace(store: ScopedWorkspaceStore) {
     {
       kind: 'upsert',
       module: 'projects',
-      id: '00000000-0000-0000-0000-000000000103',
+      id: '00000000-0000-4000-8000-000000000103',
       revision: 1,
       status: 'planning',
       data: {
@@ -68,7 +68,7 @@ export async function seedDemoWorkspace(store: ScopedWorkspaceStore) {
       status: 'todo',
       data: {
         name: second ? 'Sample office inspection' : 'Sample villa inspection',
-        project_id: '00000000-0000-0000-0000-000000000103',
+        project_id: '00000000-0000-4000-8000-000000000103',
         version: 1,
       },
     },
@@ -95,6 +95,28 @@ export async function seedDemoWorkspace(store: ScopedWorkspaceStore) {
       revision: 1,
       status: 'active',
       data: { lot_number: second ? 'OFFICE-LOT-01' : 'VILLA-LOT-01' },
+    },
+    {
+      kind: 'upsert',
+      module: 'material_variants',
+      id: '00000000-0000-4000-8000-000000000108',
+      revision: 1,
+      status: 'active',
+      data: {
+        name: second ? 'Sample plaster' : 'Sample cement',
+        version: 1,
+      },
+    },
+    {
+      kind: 'upsert',
+      module: 'subcontractor_work_orders',
+      id: '00000000-0000-4000-8000-000000000109',
+      revision: 1,
+      status: 'active',
+      data: {
+        name: second ? 'Office flooring' : 'Villa flooring',
+        version: 1,
+      },
     },
   ];
   await store.applyChangeBatch({

@@ -40,3 +40,14 @@ test('rejects duplicate actions and obsolete evidence mappings', () => {
   delete inventory.moduleRoutes.projects;
   assert.throws(() => checklist(inventory), /Stale observation/);
 });
+
+test('local evidence references resolve to executable test files', async () => {
+  const { stat } = await import('node:fs/promises');
+  const rows = checklist(currentInventory());
+  for (const row of rows.filter((entry) => entry.test === 'local')) {
+    assert.match(row.evidence, /^apps\/universal\/src\/[\w/-]+\.test\.mjs$/);
+    const file = new URL('../../' + row.evidence, import.meta.url);
+    const info = await stat(file);
+    assert.ok(info.isFile() && info.size > 0, row.id);
+  }
+});

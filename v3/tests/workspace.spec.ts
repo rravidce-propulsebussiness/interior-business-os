@@ -1128,3 +1128,57 @@ test('correct and link an offline customer after reopening', async ({
   ).toHaveValue('Villa B');
   await context.setOffline(false);
 });
+
+test('material requests and work progress validate offline', async ({
+  page,
+  context,
+}) => {
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).click();
+  const fill = (name: string, value: string) =>
+    page.getByRole('textbox', { name, exact: true }).fill(value);
+  const validate = async () => {
+    await saved(page);
+    await click('Validate draft');
+  };
+  const valid = page.getByText(/The draft passes the existing business schema/);
+  await page.goto('/operations/request_create');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await click('Villa interior test');
+  await page
+    .getByTestId('reference-source_location_id')
+    .getByRole('button', { name: 'Villa store' })
+    .click();
+  await page
+    .getByTestId('reference-destination_location_id')
+    .getByRole('button', { name: 'Villa annex' })
+    .click();
+  await fill('Reason *', 'Foundation work');
+  await click('Add materials row');
+  await click('Sample cement');
+  await fill('Purchase unit *', 'bag');
+  await fill('Requested quantity *', '0');
+  await validate();
+  await expect(
+    page.getByText(/quantity greater than zero/).first(),
+  ).toBeVisible();
+  await fill('Requested quantity *', '15');
+  await saved(page);
+  await page.reload();
+  await validate();
+  await expect(valid).toBeVisible();
+  await page.goto('/operations/work_order_progress');
+  await click('Villa flooring');
+  await expect(page.getByText('Selected version 1')).toBeVisible();
+  await fill('Completed % *', '60');
+  await fill('Accepted % *', '60.000001');
+  await validate();
+  await expect(
+    page.getByText(/Accepted work cannot exceed/).first(),
+  ).toBeVisible();
+  await fill('Accepted % *', '60');
+  await validate();
+  await expect(valid).toBeVisible();
+  await context.setOffline(false);
+});

@@ -4,6 +4,42 @@ import { pathToFileURL } from 'node:url';
 // Each observation describes only the named behavior at its recorded revision.
 // No other route, handler, editor or action inherits acceptance from a feed.
 const observations = {
+  'operation-request-workspaces': [
+    'Local material quantities and distinct issuing and receiving stores',
+    'local',
+    'apps/universal/src/data/site-quantities.test.mjs',
+    'Verify approvals and stock movement receipts on staging',
+  ],
+  'operation-work-order-workspaces': [
+    'Local work measurements and accepted percentage checks',
+    'local',
+    'apps/universal/src/data/site-quantities.test.mjs',
+    'Verify subcontractor authorization, measurement review and certification',
+  ],
+  dashboard: [
+    'Scoped counts, pagination and workspace changes',
+    'local',
+    'apps/universal/src/data/dashboard-counts.test.mjs',
+    'Verify hosted role-specific totals and fresh access after revocation',
+  ],
+  leads: [
+    'Local contact checks for names and optional phone numbers',
+    'local',
+    'apps/universal/src/data/contact-review.test.mjs',
+    'Verify authorized lead changes, recovery and reconnect on staging',
+  ],
+  cutlist: [
+    'Board coverage, grain rotation and separation of sheet finishes',
+    'local',
+    'apps/universal/src/data/board-coverage.test.mjs',
+    'Verify cut quantities, factory labels and machining on target devices',
+  ],
+  settings: [
+    'Update eligibility, staging and activation guards',
+    'local',
+    'apps/universal/src/platform/update-policy.test.mjs',
+    'Verify production signing, update channel and rollback on devices',
+  ],
   project_tasks: [
     'Offline site note retains task version across reload',
     'browser',
@@ -29,9 +65,9 @@ const observations = {
     'Verify project schedule changes, evidence uploads and signed approvals',
   ],
   projects: [
-    'Local milestone plan and daily view',
+    'Offline project links and missing completion evidence recovery',
     'browser',
-    '51929002726',
+    '51959029098',
     'Verify hosted project writes, evidence transfer and approvals',
   ],
   quotations: [
@@ -65,9 +101,9 @@ const observations = {
     'Verify authorization and server confirmation',
   ],
   reports: [
-    'Local unposted draft summary',
-    'local',
-    'apps/universal/src/data/finance-report.test.mjs',
+    'Offline expense summary with inclusive date filters',
+    'browser',
+    '51958580086',
     'Verify authorized confirmed reports separately',
   ],
 };

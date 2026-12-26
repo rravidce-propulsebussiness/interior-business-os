@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { siteQuantityIssues } from './site-quantities.ts';
+
+test('material checks retain precision and address each invalid row', () => {
+  const draft = {
+    source_location_id: 'abc',
+    destination_location_id: 'ABC',
+    items: ['1234567890123456789.123456', '0', '-0.000001', '0.000001'].map(
+      (quantity) => ({ quantity }),
+    ),
+  };
+  const issues = siteQuantityIssues('request_create', draft);
+  assert.deepEqual(
+    issues.map((issue) => issue.path),
+    ['destination_location_id', 'items.1.quantity', 'items.2.quantity'],
+  );
+  assert.equal(draft.items[0].quantity, '1234567890123456789.123456');
+});
+
+test('work progress checks boundaries and accepted versus completed', () => {
+  const progress = (completed_percentage, accepted_percentage) =>
+    siteQuantityIssues('work_order_progress', {
+      completed_percentage,
+      accepted_percentage,
+    });
+  assert.deepEqual(progress('100', '100.000000'), []);
+  assert.deepEqual(progress('0.000001', '0'), []);
+  assert.equal(progress('50', '50.000001')[0].path, 'accepted_percentage');
+  assert.equal(progress('100.000001', '-0.1').length, 2);
+  for (const action of ['work_order_create', 'work_order_measure']) {
+    assert.equal(siteQuantityIssues(action, { quantity: '0' }).length, 1);
+    assert.deepEqual(siteQuantityIssues(action, { quantity: '0.001' }), []);
+  }
+});

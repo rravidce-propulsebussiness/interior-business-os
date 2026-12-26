@@ -1,0 +1,63 @@
+// Compare decimal strings at the command schema's six-place precision.
+// The submitted values stay untouched, including large material quantities.
+function units(value: unknown) {
+  if (typeof value !== 'string' || !/^-?\d{1,26}(\.\d{1,6})?$/.test(value))
+    return null;
+  const [whole = '', fraction = ''] = value.split('.');
+  return BigInt(whole + fraction.padEnd(6, '0'));
+}
+
+export function siteQuantityIssues(
+  action: string,
+  input: Readonly<Record<string, unknown>>,
+) {
+  const issues: { path: string; message: string }[] = [];
+  const positive = (path: string, value: unknown) => {
+    const quantity = units(value);
+    if (quantity !== null && quantity <= 0n)
+      issues.push({ path, message: 'Enter a quantity greater than zero.' });
+  };
+  if (action === 'request_create') {
+    const source = input.source_location_id;
+    const destination = input.destination_location_id;
+    if (
+      typeof source === 'string' &&
+      source &&
+      typeof destination === 'string' &&
+      source.toLowerCase() === destination.toLowerCase()
+    )
+      issues.push({
+        path: 'destination_location_id',
+        message: 'Choose a site different from the issuing store.',
+      });
+    if (Array.isArray(input.items))
+      input.items.forEach((item, index) =>
+        positive('items.' + index + '.quantity', item?.quantity),
+      );
+  }
+  if (action === 'work_order_create' || action === 'work_order_measure')
+    positive('quantity', input.quantity);
+  if (action === 'work_order_progress') {
+    const completed = units(input.completed_percentage);
+    const accepted = units(input.accepted_percentage);
+    for (const key of ['completed_percentage', 'accepted_percentage']) {
+      const value = units(input[key]);
+      if (value !== null && (value < 0n || value > 100000000n))
+        issues.push({
+          path: key,
+          message: 'Enter a percentage from 0 to 100.',
+        });
+    }
+    if (
+      !issues.length &&
+      completed !== null &&
+      accepted !== null &&
+      accepted > completed
+    )
+      issues.push({
+        path: 'accepted_percentage',
+        message: 'Accepted work cannot exceed completed work.',
+      });
+  }
+  return issues;
+}

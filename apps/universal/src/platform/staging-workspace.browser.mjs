@@ -587,6 +587,9 @@ test('staging read controls pause only automatic updates and allow one explicit 
     0,
   );
   await page.evaluate(() => window.fixture.readRequests[0].resolve('updated'));
+  await page
+    .getByText('Last check completed · leads updated.', { exact: true })
+    .waitFor();
   await page.getByText('Automatic updates paused.', { exact: true }).waitFor();
   assert.equal(
     await page.evaluate(() => window.fixture.snapshot.readSync.paused),
