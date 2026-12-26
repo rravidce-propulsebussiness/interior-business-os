@@ -2,6 +2,7 @@ import {
   batchPath,
   boardPageIndex,
   cutlistId,
+  labelBatchCode,
   validPanelNumber,
   withinPieceLimit,
   withoutPanelInputs,
@@ -294,7 +295,9 @@ function BatchEditor({ id }: { id: string }) {
     update(
       serializableData({
         panels: panels.map((panel) =>
-          panel.id === id ? { ...panel, ...patch } : panel,
+          panel.id === id
+            ? { ...panel, ...patch, machiningReviewed: false }
+            : panel,
         ),
       }),
     );
@@ -341,6 +344,7 @@ function BatchEditor({ id }: { id: string }) {
           labelPage,
           Number(data.labelWidth),
           Number(data.labelHeight),
+          labelBatchCode(id),
         ),
         error: '',
       };
@@ -350,6 +354,7 @@ function BatchEditor({ id }: { id: string }) {
   }, [
     panels,
     labelPage,
+    id,
     data.labelWidth,
     data.labelHeight,
     incompletePanel,
@@ -769,7 +774,9 @@ function BatchEditor({ id }: { id: string }) {
                   <Text style={ui.body}>
                     Hardware:{' '}
                     {panel.hardwareItems.length
-                      ? JSON.stringify(panel.hardwareItems)
+                      ? panel.hardwareItems
+                          .map((item) => item.name + ' × ' + item.quantity)
+                          .join(', ')
                       : 'None specified'}
                   </Text>
                   <Button
@@ -829,6 +836,13 @@ function BatchEditor({ id }: { id: string }) {
             machining; select matching paper in the printer dialog.
           </Text>
           {labels.error && <Notice error>{labels.error}</Notice>}
+          {!!labels.error && labelPage > 0 && (
+            <Button
+              title="Return to first labels"
+              secondary
+              onPress={() => setLabelPage(0)}
+            />
+          )}
           {labels.value && (
             <>
               <Text style={ui.body}>

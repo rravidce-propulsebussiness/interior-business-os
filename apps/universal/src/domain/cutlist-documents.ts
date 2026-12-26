@@ -1,3 +1,4 @@
+import { labelMachining } from '../data/cutlist-batch';
 import {
   cutlistCsv,
   type CutlistPanel,
@@ -85,6 +86,7 @@ export function factoryLabels(
   page: number,
   widthMm: number,
   heightMm: number,
+  batch = '',
 ): {
   document: DocumentSpec;
   total: number;
@@ -120,13 +122,15 @@ export function factoryLabels(
     for (let copy = 0; copy < panel.quantity; copy++, position++) {
       if (position < first || position >= last) continue;
       rows.push([
-        `${panel.code} · ${panel.panel} · ${copy + 1}/${panel.quantity}`,
+        (batch ? batch + ' · ' : '') +
+          `${panel.code} · ${panel.panel} · ${copy + 1}/${panel.quantity}`,
         `${panel.length} × ${panel.width} × ${panel.thickness} mm · grain ${panel.grain}`,
         `A ${panel.innerLaminate} / B ${panel.outerLaminate}`,
         panelEdges(panel),
-        panel.machining.length
-          ? panel.machining.map(machiningText).join('; ')
-          : 'No machining specified',
+        labelMachining(
+          panel.machining.map(machiningText),
+          !!panel.machiningReviewed,
+        ),
         panel.hardwareItems.length
           ? panel.hardwareItems
               .map((item) => `${item.name} ×${item.quantity}`)
@@ -149,7 +153,7 @@ export function factoryLabels(
     last,
     page: current,
     document: {
-      title: 'Factory labels · DRAFT',
+      title: 'Factory labels · DRAFT' + (batch ? ' · ' + batch : ''),
       labels: { widthMm, heightMm },
       sections: [
         {

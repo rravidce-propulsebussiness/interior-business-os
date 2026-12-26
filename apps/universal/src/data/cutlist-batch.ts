@@ -45,3 +45,13 @@ export function batchPath(page: 'cutlist' | 'manufacturing', id: string) {
   if (!cutlistId(id)) throw Error('Invalid manufacturing batch');
   return '/' + page + (id === 'working-cutlist' ? '' : '?batch=' + id);
 }
+
+export function labelBatchCode(id: string) {
+  if (!cutlistId(id)) throw Error('Invalid manufacturing batch');
+  return id === 'working-cutlist' ? '' : id.slice(-8).toUpperCase();
+}
+
+export function labelMachining(instructions: string[], reviewed: boolean) {
+  if (!instructions.length) return 'No machining specified';
+  return (reviewed ? '' : 'Review required · ') + instructions.join('; ');
+}

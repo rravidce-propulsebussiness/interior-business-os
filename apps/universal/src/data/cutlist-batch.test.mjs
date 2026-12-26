@@ -3,6 +3,8 @@ import test from 'node:test';
 import {
   batchPath,
   cutlistId,
+  labelBatchCode,
+  labelMachining,
   boardPageIndex,
   validPanelNumber,
   withinPieceLimit,
@@ -49,4 +51,14 @@ test('cutlist and settings preserve batch identity and original drafts', () => {
   for (const value of ['', id + '/other', [id], null, 'working-quotation'])
     assert.equal(cutlistId(value), null);
   assert.throws(() => batchPath('cutlist', 'invalid'));
+});
+
+test('factory labels identify separate batches and unreviewed work', () => {
+  const id = 'batch-00000000-0000-4000-8000-0000abcdef01';
+  assert.equal(labelBatchCode(id), 'ABCDEF01');
+  assert.equal(labelBatchCode('working-cutlist'), '');
+  assert.throws(() => labelBatchCode('not-a-batch'));
+  assert.equal(labelMachining([], false), 'No machining specified');
+  assert.equal(labelMachining(['Hole'], false), 'Review required · Hole');
+  assert.equal(labelMachining(['Hole', 'Slot'], true), 'Hole; Slot');
 });

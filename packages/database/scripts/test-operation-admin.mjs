@@ -28,11 +28,11 @@ const args = (url) => [
   '-d',
   url,
 ];
-const run = (sql, url = connection) => {
+const run = (sql, url = connection, timeout = 120000) => {
   const result = spawnSync(bin, args(url), {
     input: sql,
     encoding: 'utf8',
-    timeout: 120000,
+    timeout,
     maxBuffer: 16 * 1024 * 1024,
   });
   if (result.error || result.status !== 0)
@@ -550,6 +550,19 @@ try {
   );
 } finally {
   for (const state of children) state.child.kill('SIGTERM');
-  run('drop database if exists "' + database + '" with(force)', base);
-  rmSync(schemaDirectory, { recursive: true, force: true });
+  try {
+    // DROP DATABASE can wait for a checkpoint on a busy hosted runner.
+    // Keep the normal statement and competing-session timeouts unchanged.
+    run('drop database if exists "' + database + '" with(force)', base, 300000);
+    assert.equal(
+      run(
+        'select count(*) from pg_database where datname=' + literal(database),
+        base,
+      ),
+      '0',
+      'The temporary administration database still exists',
+    );
+  } finally {
+    rmSync(schemaDirectory, { recursive: true, force: true });
+  }
 }
