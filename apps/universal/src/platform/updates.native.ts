@@ -1,3 +1,4 @@
+import { networkAvailable } from '../data/network-availability.ts';
 import Constants from 'expo-constants';
 import * as Network from 'expo-network';
 import * as Updates from 'expo-updates';
@@ -82,10 +83,7 @@ export function startAutomaticUpdateChecks(
   return startUpdatePolling(coordinator, {
     isForeground: () => AppState.currentState === 'active',
     async isConnected() {
-      const network = await Network.getNetworkStateAsync();
-      return (
-        network.isConnected === true && network.isInternetReachable !== false
-      );
+      return networkAvailable(await Network.getNetworkStateAsync());
     },
     subscribeForeground(callback) {
       const subscription = AppState.addEventListener('change', (state) => {

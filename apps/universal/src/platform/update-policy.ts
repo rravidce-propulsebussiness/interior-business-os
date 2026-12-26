@@ -152,6 +152,11 @@ export function createUpdateCoordinator(
     lastCheck = time;
     try {
       report({ state: 'checking' });
+      const beforeCheck = gate();
+      if (beforeCheck) {
+        lastCheck = null;
+        return beforeCheck;
+      }
       const available = await adapter.check();
       const afterCheck = gate();
       if (afterCheck) {
@@ -169,6 +174,11 @@ export function createUpdateCoordinator(
             'Available update lacks a valid identity or compatible native runtime',
         });
       report({ state: 'downloading' });
+      const beforeFetch = gate();
+      if (beforeFetch) {
+        lastCheck = null;
+        return beforeFetch;
+      }
       // Expo verifies the signed manifest/assets in the configured native updates module.
       const downloaded = await adapter.fetch();
       if (stopped) return report({ state: 'stopped' });
@@ -245,19 +255,25 @@ export function createUpdateCoordinator(
     getConfiguration: () => ({ ...adapter.runtime() }),
     checkAndStage(force = false): Promise<UpdateStatus> {
       if (checking) return checking;
-      checking = checkAndStage(force).finally(() => {
-        checking = null;
-      });
+      // Install the shared promise before any status observer can re-enter.
+      checking = Promise.resolve()
+        .then(() => checkAndStage(force))
+        .finally(() => {
+          checking = null;
+        });
       return checking;
     },
     activateWhenSafe(): Promise<UpdateStatus> {
       if (activating) return activating;
-      activating = activate().finally(() => {
-        activating = null;
-      });
+      activating = Promise.resolve()
+        .then(activate)
+        .finally(() => {
+          activating = null;
+        });
       return activating;
     },
     stop() {
+      if (stopped) return;
       stopped = true;
       staged = null;
       report({ state: 'stopped' });

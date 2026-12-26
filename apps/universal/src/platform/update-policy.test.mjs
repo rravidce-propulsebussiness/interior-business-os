@@ -56,6 +56,7 @@ function fixture(overrides = {}) {
         await state.flush?.();
       },
       now: () => state.clock,
+      onStatus: (status) => state.observe?.(status),
     },
   );
   return { state, coordinator };
@@ -196,4 +197,34 @@ test('a corrected device clock starts a new throttle interval', async () => {
   await coordinator.checkAndStage();
   await coordinator.checkAndStage();
   assert.deepEqual(state.calls, ['check', 'check']);
+});
+
+test('observer retirement prevents dispatch at either network boundary', async () => {
+  for (const boundary of ['checking', 'downloading']) {
+    const { state, coordinator } = fixture();
+    state.observe = ({ state: phase }) => {
+      if (phase === boundary || phase === 'stopped') coordinator.stop();
+    };
+    assert.equal((await coordinator.checkAndStage()).state, 'stopped');
+    assert.deepEqual(state.calls, boundary === 'checking' ? [] : ['check']);
+  }
+});
+
+test('reentrant status observers cannot start duplicate update work', async () => {
+  const { state, coordinator } = fixture();
+  let nested;
+  state.observe = ({ state: phase }) => {
+    if (phase === 'checking') nested = coordinator.checkAndStage(true);
+  };
+  const request = coordinator.checkAndStage();
+  await request;
+  assert.equal(nested, request);
+  assert.deepEqual(state.calls, ['check', 'fetch']);
+  state.flush = () => {
+    nested = coordinator.activateWhenSafe();
+  };
+  const activation = coordinator.activateWhenSafe();
+  await activation;
+  assert.equal(nested, activation);
+  assert.deepEqual(state.calls, ['check', 'fetch', 'flush', 'reload']);
 });

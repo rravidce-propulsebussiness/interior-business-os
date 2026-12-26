@@ -1,3 +1,4 @@
+import { networkAvailable } from './network-availability';
 import {
   createContext,
   useCallback,
@@ -57,7 +58,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [snapshot, setSnapshot] = useState(emptyWorkspaceSession);
   const session = useRef<WorkspaceSession | null>(null);
   const network = useNetworkState();
-  const online = network.isInternetReachable ?? network.isConnected ?? false;
+  const online = networkAvailable(network);
   const connectivity = useRef(online);
   useLayoutEffect(() => {
     connectivity.current = online;

@@ -1,3 +1,4 @@
+import { networkAvailable } from './network-availability.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { WorkspaceSession } from './workspace-session.ts';
@@ -784,4 +785,31 @@ test('navigation preferences do not invalidate fixture business data', async (t)
   const staging = f.session.getSnapshot();
   staging.store.emitChange('navigation-preference');
   assert.equal(f.session.getSnapshot().generation, staging.generation + 1);
+});
+
+test('network handoff cannot resume a paused lead feed', async (t) => {
+  const f = fixture(t);
+  await f.session.start();
+  await f.session.openStaging();
+  const observe = (isConnected, isInternetReachable) =>
+    f.session.setOnline(networkAvailable({ isConnected, isInternetReachable }));
+  for (const state of [
+    [false, true],
+    [undefined, true],
+    [true, false],
+    [undefined, undefined],
+  ]) {
+    observe(...state);
+    assert.equal(f.timers.size, 0);
+    assert.equal(await f.session.refreshStagingLeads(), 'blocked');
+  }
+  f.session.setStagingReadsPaused(true);
+  observe(true, true);
+  assert.equal(f.timers.size, 0);
+  observe(false, false);
+  f.session.setStagingReadsPaused(false);
+  observe(true, undefined);
+  assert.equal(f.timers.size, 1);
+  assert.equal([...f.timers][0].delay, 1);
+  assert.equal(f.calls.filter(([name]) => name === 'refresh').length, 0);
 });
