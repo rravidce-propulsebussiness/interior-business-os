@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   completionDraft,
+  completionMatches,
   evidenceFields,
   matchesEvidence,
   readCompletion,
@@ -58,6 +59,12 @@ test('completion requires exact local evidence, workspace and a real past date',
     '2028-02-29',
     '2028-03-01',
   );
+  const valid = (file) =>
+    completionMatches(target, result, file, owner, '2028-03-01');
+  assert.ok(valid(saved));
+  assert.equal(valid(null), false);
+  assert.equal(valid({ ...saved, revision: 4 }), false);
+  assert.equal(valid({ ...saved, id: 'replacement' }), false);
   assert.deepEqual(readCompletion(result), {
     date: '2028-02-29',
     evidenceId: row.id,

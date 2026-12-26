@@ -21,9 +21,11 @@ export function evidenceFields(target?: EvidenceTarget) {
   };
 }
 
+type EvidenceIdentity = Pick<EvidenceTarget, 'projectId' | 'milestoneId'>;
+
 export function matchesEvidence(
   row: { id: string; data: Record<string, unknown> },
-  target: EvidenceTarget,
+  target: EvidenceIdentity,
 ) {
   const file = row.data.attachment;
   return (
@@ -37,7 +39,7 @@ export function matchesEvidence(
 }
 
 export function completionDraft(
-  target: EvidenceTarget,
+  target: EvidenceIdentity,
   row: { id: string; revision: number; data: Record<string, unknown> },
   owner: Pick<LocalAttachment, 'scope' | 'mode'>,
   day: string,
@@ -76,4 +78,25 @@ export function readCompletion(value: unknown) {
   )
     return null;
   return { date, evidenceId, evidenceRevision };
+}
+
+export function completionMatches(
+  target: EvidenceIdentity,
+  recorded: NonNullable<ReturnType<typeof readCompletion>>,
+  row: Parameters<typeof completionDraft>[1] | null,
+  owner: Parameters<typeof completionDraft>[2],
+  today: string,
+) {
+  if (
+    !row ||
+    recorded.evidenceId !== row.id ||
+    recorded.evidenceRevision !== row.revision
+  )
+    return false;
+  try {
+    completionDraft(target, row, owner, recorded.date, today);
+    return true;
+  } catch {
+    return false;
+  }
 }

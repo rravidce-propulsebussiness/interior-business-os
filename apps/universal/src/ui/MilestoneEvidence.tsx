@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import {
   completionDraft,
+  completionMatches,
   matchesEvidence,
   readCompletion,
   type EvidenceTarget,
@@ -14,6 +15,59 @@ import { useWorkspaceRows } from '../data/use-workspace-rows';
 import { Button, Field, Notice, ui } from './components';
 import { useAttachmentCapture } from './useAttachmentCapture';
 import { useScopedTask } from './useScopedTask';
+
+function EvidenceCheck({
+  target,
+  recorded,
+}: {
+  target: EvidenceTarget;
+  recorded: NonNullable<ReturnType<typeof readCompletion>>;
+}) {
+  const { store, generation, switching, isCurrentScope } = useWorkspace();
+  const [missing, setMissing] = useState(false);
+  const { projectId, milestoneId } = target;
+  const { date, evidenceId, evidenceRevision } = recorded;
+  useEffect(() => {
+    if (!store || switching) return;
+    let active = true;
+    function show(valid: boolean) {
+      if (active && store && isCurrentScope(store, undefined, generation))
+        setMissing(!valid);
+    }
+    void store.getDraft('attachments', evidenceId).then(
+      (row) =>
+        show(
+          completionMatches(
+            { projectId, milestoneId },
+            { date, evidenceId, evidenceRevision },
+            row,
+            store,
+            localDay(),
+          ),
+        ),
+      () => show(false),
+    );
+    return () => {
+      active = false;
+    };
+  }, [
+    store,
+    generation,
+    switching,
+    isCurrentScope,
+    projectId,
+    milestoneId,
+    date,
+    evidenceId,
+    evidenceRevision,
+  ]);
+  return missing ? (
+    <Notice error>
+      The selected evidence is missing or has changed. Clear the completion
+      draft and select saved evidence again.
+    </Notice>
+  ) : null;
+}
 
 export function MilestoneEvidence({
   target,
@@ -103,6 +157,7 @@ export function MilestoneEvidence({
             Completion draft · {recorded.date}. Requires evidence review, QC and
             owner approval.
           </Notice>
+          <EvidenceCheck target={target} recorded={recorded} />
           <Button
             title="Clear completion draft"
             secondary

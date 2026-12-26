@@ -854,6 +854,25 @@ test('a local project pins its customer and quotation amount offline', async ({
   await expect(
     page.getByText('inspection-note.txt', { exact: true }),
   ).toBeVisible();
+  await click('Record completion with inspection-note.txt');
+  await expect(page.getByText(/Completion draft · Pending QC/)).toBeVisible();
+  await expect(
+    page.getByText('Saved on this device', { exact: true }),
+  ).toBeVisible();
+  await page.goto('/documents');
+  await click('Remove inspection-note.txt');
+  await click('Confirm file removal');
+  await expect(
+    page.getByText('No saved documents', { exact: true }),
+  ).toBeVisible();
+  await page.goto('/modules/projects');
+  await click('Open East villa');
+  await click('1. Site');
+  await expect(
+    page.getByText(/The selected evidence is missing or has changed/),
+  ).toBeVisible();
+  await click('Clear completion draft');
+  await expect(page.getByText(/Completion draft · Pending QC/)).toHaveCount(0);
   await click('Open daily report');
   await page.getByRole('textbox', { name: 'Report date' }).fill('2028-02-29');
   await expect(page.getByText('Planned · Site')).toBeVisible();
