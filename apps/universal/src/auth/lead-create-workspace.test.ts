@@ -817,3 +817,61 @@ describe('opt-in automatic delivery through the retained lead-create command', (
     scheduler.close();
   });
 });
+
+it('registers a retained queued lead creation after fresh admission and database reopen', async () => {
+  const owner = await fixture();
+  const editor = await capture(owner);
+  owner.f.setOnline(false);
+  const queued = await editor.submit(owner.f.environment);
+  const original = retained(owner, queued.id);
+  await owner.connection.close();
+  owner.f.setOnline(true);
+  const reopened = await owner.f.open();
+  const next = await reopened.coordinator.openEditor(
+    editor.draftId,
+    owner.f.environment,
+  );
+  const scheduler = foregroundSubmissions(reopened.store);
+  expect(next.submission()).toEqual(queued);
+  expect(owner.f.calls('commit')).toHaveLength(0);
+  scheduler.configure(true);
+  await scheduler.settle();
+  expect(next.submission()).toMatchObject({ id: queued.id, state: 'confirmed' });
+  expect(owner.f.calls('commit')).toHaveLength(1);
+  expect(retained(owner, queued.id).entry.body).toBe(original.entry.body);
+  expect(retained(owner, queued.id).origin).toEqual(original.origin);
+  scheduler.close();
+});
+
+it('registers a saved lead even if connectivity returns before the local submit finishes', async () => {
+  const owner = await fixture();
+  const editor = await capture(owner);
+  let interrupt = true;
+  const environment = {
+    ...owner.f.environment,
+    holdTransaction() {
+      const release = owner.f.environment.holdTransaction();
+      if (!interrupt) return release;
+      interrupt = false;
+      owner.f.setOnline(false);
+      return () => {
+        release();
+        owner.f.setOnline(true);
+      };
+    },
+  };
+  const queued = await editor.submit(environment);
+  expect(queued.state).toBe('queued');
+  expect(owner.f.calls('commit')).toHaveLength(0);
+  const original = retained(owner, queued.id);
+  const scheduler = foregroundSubmissions(owner.store);
+  scheduler.configure(true);
+  await scheduler.settle();
+  expect(editor.submission()).toMatchObject({
+    id: queued.id,
+    state: 'confirmed',
+  });
+  expect(owner.f.calls('commit')).toHaveLength(1);
+  expect(retained(owner, queued.id).entry.body).toBe(original.entry.body);
+  scheduler.close();
+});

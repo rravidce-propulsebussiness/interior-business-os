@@ -437,3 +437,26 @@ it('automatically sends a saved gate entry without preparing a new original', as
   expect(owner.f.savedCommands()[0]!.origin).toEqual(before.origin);
   scheduler.close();
 });
+
+it('registers a retained queued gate entry after fresh project access and database reopen', async () => {
+  const owner = await opened();
+  await save(owner);
+  owner.f.setOnline(false);
+  const queued = await owner.editor.submit(gateFields, owner.f.environment);
+  const original = owner.f.savedCommands()[0]!;
+  const draftId = owner.editor.draftId;
+  await owner.connection.close();
+  owner.f.setOnline(true);
+  const next = await owner.f.open();
+  const editor = await next.coordinator.openEditor(draftId, owner.f.environment);
+  const scheduler = foregroundSubmissions(next.store);
+  expect(editor.submission()).toEqual(queued);
+  expect(owner.f.calls('commit')).toHaveLength(0);
+  scheduler.configure(true);
+  await scheduler.settle();
+  expect(editor.submission()).toEqual({ id: queued.id, state: 'confirmed' });
+  expect(owner.f.calls('commit')).toHaveLength(1);
+  expect(owner.f.savedCommands()[0]!.entry.body).toBe(original.entry.body);
+  expect(owner.f.savedCommands()[0]!.origin).toEqual(original.origin);
+  scheduler.close();
+});

@@ -1,3 +1,5 @@
+import { sameOriginal, type Command, type Entry } from './outbox.ts';
+
 type DeliveryResult = 'queued' | 'done' | Readonly<{ retryAt: number }>;
 type Delivery = (online: () => boolean) => Promise<DeliveryResult>;
 type Job = { deliver: Delivery; attempted: number; retryAt: number | null };
@@ -152,4 +154,55 @@ export function foregroundSubmissions(store: object) {
     schedulers.set(store, scheduler);
   }
   return scheduler;
+}
+
+type QueuedSubmissionOptions = Readonly<{
+  current(): boolean;
+  busy(): boolean;
+  now(): number;
+  getEntry(id: string): Promise<Entry | null>;
+  deliver(
+    online: () => boolean,
+  ): Promise<Readonly<{ id: string; state: string }> | null>;
+}>;
+
+/** Register only an exact, durable queued original under its live editor grant.
+ * A recovered editor may register it after fresh admission; a draft or an
+ * attempted/unknown command can never become an automatic send. */
+export function registerQueuedSubmission(
+  store: object,
+  original: Command,
+  options: QueuedSubmissionOptions,
+): void {
+  foregroundSubmissions(store).register(original.id, async (online) => {
+    if (!online()) return 'queued';
+    try {
+      if (!options.current()) return 'done';
+    } catch {
+      return 'done';
+    }
+    if (options.busy()) return { retryAt: Date.now() + 1000 };
+    const entry = await options.getEntry(original.id);
+    if (
+      !options.current() ||
+      !entry ||
+      !sameOriginal(entry, original) ||
+      entry.state !== 'queued'
+    )
+      return 'done';
+    if (entry.nextAttemptAt > options.now())
+      return { retryAt: entry.nextAttemptAt };
+    if (!online()) return 'queued';
+    const result = await options.deliver(online);
+    if (!result || result.id !== original.id || result.state !== 'queued')
+      return 'done';
+    const latest = await options.getEntry(original.id);
+    if (!options.current()) return 'done';
+    return latest &&
+      sameOriginal(latest, original) &&
+      latest.state === 'queued' &&
+      latest.nextAttemptAt > options.now()
+      ? { retryAt: latest.nextAttemptAt }
+      : 'queued';
+  });
 }

@@ -1,4 +1,4 @@
-import { foregroundSubmissions } from './foreground-submissions';
+import { registerQueuedSubmission } from './foreground-submissions';
 import {
   parseUniversalProjectGateBody,
   type UniversalProjectGatePurpose,
@@ -509,8 +509,35 @@ export class ProjectGateWorkspace {
       (editor) => editor.assertCurrent(),
     );
     opened.assertCurrent();
+    const slot = this.editors.get(draftId);
+    if (slot?.editor === opened) this.scheduleQueued(slot, environment);
     return opened;
   }
+  private scheduleQueued(
+    slot: EditorSlot,
+    environment: ProjectGateEnvironment,
+  ) {
+    const original = slot.original;
+    if (!original || slot.view?.state !== 'queued') return;
+    registerQueuedSubmission(this.dependencies.store, original, {
+      current: () => {
+        slot.editor.assertCurrent();
+        return slot.original === original && slot.view?.state === 'queued';
+      },
+      busy: () => !!slot.submitting || this.isBusy(),
+      now: () => this.dependencies.now(),
+      getEntry: (id) => this.commands.get(id),
+      deliver: async (online) => {
+        const current: ProjectGateEnvironment = {
+          online,
+          holdTransaction: () => environment.holdTransaction(),
+        };
+        const fields = slot.editor.submissionFields();
+        return fields ? this.submit(slot, fields, current, false) : null;
+      },
+    });
+  }
+
   private submit(
     slot: EditorSlot,
     fields: WorkspaceData,
@@ -519,7 +546,6 @@ export class ProjectGateWorkspace {
   ): Promise<ProjectGateSubmissionView> {
     if (slot.submitting) return slot.submitting;
     slot.editor.assertCurrent();
-    const startedOffline = !environment.online();
     const prepared = parseUniversalProjectGateBody(
       JSON.stringify({
         operation: 'gate_add',
@@ -594,62 +620,8 @@ export class ProjectGateWorkspace {
     void pending.then(
       (view) => {
         if (slot.submitting === pending) slot.submitting = null;
-        const original = slot.original;
-        if (
-          !registerForReconnect ||
-          view.state !== 'queued' ||
-          !original ||
-          original.id !== view.id ||
-          (!startedOffline && environment.online())
-        )
-          return;
-        foregroundSubmissions(this.dependencies.store).register(
-          original.id,
-          async (online) => {
-            if (!online()) return 'queued';
-            try {
-              slot.editor.assertCurrent();
-              if (slot.original !== original || slot.view?.state !== 'queued')
-                return 'done';
-            } catch {
-              return 'done';
-            }
-            if (slot.submitting || this.isBusy())
-              return { retryAt: Date.now() + 1000 };
-            const entry = await this.commands.get(original.id);
-            slot.editor.assertCurrent();
-            if (
-              !entry ||
-              !sameOriginal(entry, original) ||
-              entry.state !== 'queued'
-            )
-              return 'done';
-            if (entry.nextAttemptAt > this.dependencies.now())
-              return { retryAt: entry.nextAttemptAt };
-            if (!online()) return 'queued';
-            const retainedFields = slot.editor.submissionFields();
-            if (!retainedFields) return 'done';
-            const current: ProjectGateEnvironment = {
-              online,
-              holdTransaction: () => environment.holdTransaction(),
-            };
-            const result = await this.submit(
-              slot,
-              retainedFields,
-              current,
-              false,
-            );
-            if (result.state !== 'queued') return 'done';
-            const latest = await this.commands.get(original.id);
-            slot.editor.assertCurrent();
-            return latest &&
-              sameOriginal(latest, original) &&
-              latest.state === 'queued' &&
-              latest.nextAttemptAt > this.dependencies.now()
-              ? { retryAt: latest.nextAttemptAt }
-              : 'queued';
-          },
-        );
+        if (registerForReconnect && view.state === 'queued')
+          this.scheduleQueued(slot, environment);
       },
       () => {
         if (slot.submitting === pending) slot.submitting = null;

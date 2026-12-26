@@ -899,3 +899,26 @@ it('automatically sends the exact previously submitted lead update on reconnect'
   expect(f.savedCommands()[0]!.origin).toEqual(retained.origin);
   scheduler.close();
 });
+
+it('registers a retained queued lead update after a fresh admission and database reopen', async () => {
+  const owner = await fixture();
+  const { f, editor } = owner;
+  const values = fields(f);
+  f.setOnline(false);
+  const queued = await editor.submit(values, f.environment);
+  const original = f.savedCommands()[0]!;
+  await owner.connection.close();
+  f.setOnline(true);
+  const reopened = await f.open();
+  const next = await reopened.coordinator.openEditor(ids.record, f.environment);
+  const scheduler = foregroundSubmissions(reopened.store);
+  expect(next.submission()).toEqual(queued);
+  expect(f.calls('commit')).toHaveLength(0);
+  scheduler.configure(true);
+  await scheduler.settle();
+  expect(next.submission()).toEqual({ id: queued.id, state: 'confirmed' });
+  expect(f.calls('commit')).toHaveLength(1);
+  expect(f.savedCommands()[0]!.entry.body).toBe(original.entry.body);
+  expect(f.savedCommands()[0]!.origin).toEqual(original.origin);
+  scheduler.close();
+});
