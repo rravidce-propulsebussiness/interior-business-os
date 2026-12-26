@@ -149,7 +149,9 @@ export class CallingReadTransport {
         return unknown;
       const raw = await boundedJsonResponse(response, {
         maxBytes:
-          query.action === 'lines' ? 8192 : UNIVERSAL_CALLING_RESPONSE_MAX_BYTES,
+          query.action === 'lines'
+            ? 8192
+            : UNIVERSAL_CALLING_RESPONSE_MAX_BYTES,
         signal: controller.signal,
       });
       const value =
@@ -184,8 +186,7 @@ export class CallingReadTransport {
         elapsed >= deadlineMs
       )
         return unknown;
-      if (data.action === 'lines')
-        return { kind: 'observed', response: data };
+      if (data.action === 'lines') return { kind: 'observed', response: data };
       if (data.action === 'incoming' && data.call) {
         // The server's remaining window is consumed in transit. Subtract the
         // entire request lifetime conservatively; never revive an expired ring.

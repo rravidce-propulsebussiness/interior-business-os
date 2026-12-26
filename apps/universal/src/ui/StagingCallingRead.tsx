@@ -117,7 +117,8 @@ export function StagingCallingRead({
             view,
             lines: null,
             busy: false,
-            message: 'Incoming call status is not confirmed. Refresh the lines.',
+            message:
+              'Incoming call status is not confirmed. Refresh the lines.',
           });
           return;
         }
@@ -185,9 +186,7 @@ export function StagingCallingRead({
           ))}
         </View>
       )}
-      {available && !!feedback?.message && (
-        <Notice>{feedback.message}</Notice>
-      )}
+      {available && !!feedback?.message && <Notice>{feedback.message}</Notice>}
     </Card>
   );
 }
