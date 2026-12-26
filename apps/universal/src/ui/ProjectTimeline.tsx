@@ -9,6 +9,7 @@ import {
   moveMilestone,
   timelineSummary,
 } from '../data/project-timeline';
+import { readCompletion } from '../data/milestone-evidence';
 import type { WorkspaceData } from '../data/workspace-types';
 import { operationForm } from '../domain/operation-form';
 import { Button, Card, Field, Notice, ui } from './components';
@@ -97,6 +98,9 @@ export function ProjectTimeline({
                 ? 'Complete the milestone name and dates.'
                 : `${row.planned_start} to ${row.planned_end}`}
             </Text>
+            {!!readCompletion(row.completion) && (
+              <Text style={ui.muted}>Completion draft · Pending QC</Text>
+            )}
             {expanded === id && (
               <>
                 <NativeFields
@@ -115,6 +119,14 @@ export function ProjectTimeline({
                 <MilestoneEvidence
                   key={id}
                   saved={saved && !Object.keys(issues).length}
+                  completion={row.completion}
+                  onCompletion={(completion) =>
+                    update({
+                      milestones: rows.map((item) =>
+                        item.id === id ? { ...item, completion } : item,
+                      ),
+                    })
+                  }
                   target={{
                     projectId: 'project-' + String(data.quotationId),
                     milestoneId: id,

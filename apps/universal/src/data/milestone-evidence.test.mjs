@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { evidenceFields, matchesEvidence } from './milestone-evidence.ts';
+import {
+  completionDraft,
+  evidenceFields,
+  matchesEvidence,
+  readCompletion,
+} from './milestone-evidence.ts';
 
 const target = {
   projectId: 'project-a',
@@ -24,4 +29,62 @@ test('ordinary files and mismatched IDs are excluded', () => {
   assert.throws(() => evidenceFields({ ...target, milestoneId: '' }));
   assert.equal(matchesEvidence({ ...row, id: 'other' }, target), false);
   assert.equal(matchesEvidence({ id: 'photo', data: {} }, target), false);
+});
+
+test('completion requires exact local evidence, workspace and a real past date', () => {
+  const owner = {
+    mode: 'fixture',
+    scope: { userId: 'owner', organizationId: 'company' },
+  };
+  const saved = {
+    ...row,
+    revision: 3,
+    data: {
+      ...row.data,
+      attachment: {
+        ...owner,
+        version: 1,
+        id: row.id,
+        name: 'foundation.jpg',
+        mimeType: 'image/jpeg',
+        byteLength: 12,
+      },
+    },
+  };
+  const result = completionDraft(
+    target,
+    saved,
+    owner,
+    '2028-02-29',
+    '2028-03-01',
+  );
+  assert.deepEqual(readCompletion(result), {
+    date: '2028-02-29',
+    evidenceId: row.id,
+    evidenceRevision: 3,
+  });
+  for (const date of ['2028-03-02', '2027-02-29', '']) {
+    assert.throws(() =>
+      completionDraft(target, saved, owner, date, '2028-03-01'),
+    );
+  }
+  for (const other of [
+    { ...owner, mode: 'verified' },
+    { ...owner, scope: { ...owner.scope, organizationId: 'other' } },
+  ]) {
+    assert.throws(() =>
+      completionDraft(target, saved, other, '2028-02-29', '2028-03-01'),
+    );
+  }
+  assert.throws(() =>
+    completionDraft(
+      { ...target, projectId: 'other' },
+      saved,
+      owner,
+      '2028-02-29',
+      '2028-03-01',
+    ),
+  );
+  assert.equal(readCompletion({ ...result, evidenceRevision: 0 }), null);
+  assert.equal(readCompletion({ ...result, date: 'invalid' }), null);
 });
