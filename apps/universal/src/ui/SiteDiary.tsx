@@ -16,15 +16,31 @@ import { DraftRecovery } from './DraftRecovery';
 
 const moduleId = 'site_journals';
 
-function Entry({ id, day, name }: { id: string; day: string; name: string }) {
+type Schedule = { milestones: unknown; saved: boolean };
+
+function Entry({
+  id,
+  day,
+  name,
+  milestones,
+  saved,
+}: Schedule & { id: string; day: string; name: string }) {
   const draft = useDraft(moduleId, id, {});
   const { data, ready, status, update } = draft;
-  const { document, issues } = diaryReview(data, day, name);
+  const { document, issues, plan } = diaryReview(data, day, name, milestones);
   return (
     <View style={{ gap: 10 }}>
       <DraftRecovery draft={draft} />
       {ready && (
         <>
+          {plan?.work.map((item) => (
+            <Text key={String(item.id)} style={ui.body}>
+              Planned · {String(item.name)}
+            </Text>
+          ))}
+          {(!plan || plan.incomplete > 0) && (
+            <Notice>Some milestones could not be included.</Notice>
+          )}
           {diaryFields.map(([key, label]) => (
             <Field
               key={key}
@@ -42,7 +58,7 @@ function Entry({ id, day, name }: { id: string; day: string; name: string }) {
           )}
           {document && (
             <DocumentActions
-              disabled={status !== 'saved'}
+              disabled={!saved || status !== 'saved'}
               document={document}
             />
           )}
@@ -102,7 +118,9 @@ function History({
 export function SiteDiary({
   project,
   name,
-}: {
+  milestones,
+  saved,
+}: Schedule & {
   project: string;
   name: string;
 }) {
@@ -138,7 +156,16 @@ export function SiteDiary({
               }}
             />
           )}
-          {id && <Entry key={id} id={id} day={day} name={name} />}
+          {id && (
+            <Entry
+              key={id}
+              id={id}
+              day={day}
+              name={name}
+              milestones={milestones}
+              saved={saved}
+            />
+          )}
         </>
       )}
     </Card>

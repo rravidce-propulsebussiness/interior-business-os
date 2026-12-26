@@ -856,6 +856,7 @@ test('a local project pins its customer and quotation amount offline', async ({
   ).toBeVisible();
   await click('Open daily report');
   await page.getByRole('textbox', { name: 'Report date' }).fill('2028-02-29');
+  await expect(page.getByText('Planned · Site')).toBeVisible();
   const curing = page.getByRole('textbox', { name: 'Curing areas and times' });
   await curing.fill('Slab at 8 am');
   await expect(page.getByText('Diary saved locally')).toBeVisible();

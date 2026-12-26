@@ -1,3 +1,4 @@
+import { dailyPlan, milestoneRows } from './project-timeline.ts';
 import type { DocumentSpec } from '../platform/device-types.ts';
 import { calendarDate } from './calendar-date.ts';
 import { projectQuotationId } from './project-source.ts';
@@ -30,7 +31,10 @@ export function diaryReview(
   data: WorkspaceData,
   day: string,
   projectName: string,
+  milestones?: unknown,
 ) {
+  const schedule = milestoneRows(milestones);
+  const plan = schedule && dailyPlan(schedule, day);
   const issues: Record<string, string> = {};
   const rows: string[][] = [];
   for (const [key, label] of diaryFields) {
@@ -46,16 +50,33 @@ export function diaryReview(
       issues[key] = 'Enter a whole number from 0 to 99,999.';
     rows.push([label, text]);
   }
+  const planned = plan?.work.map((item) => [
+    String(item.name),
+    String(item.planned_start),
+    String(item.planned_end),
+  ]);
   const document: DocumentSpec | null =
     calendarDate(day) && rows.length && !Object.keys(issues).length
       ? {
           title: 'Daily site report · ' + day,
           subtitle: projectName,
           sections: [
+            ...(planned?.length
+              ? [
+                  {
+                    heading: 'Current plan for this day',
+                    columns: ['Milestone', 'Start', 'End'],
+                    rows: planned,
+                  },
+                ]
+              : []),
             { heading: 'Site diary', columns: ['Item', 'Details'], rows },
           ],
-          footer: 'Local draft · Pending review',
+          footer:
+            !plan || plan.incomplete
+              ? 'Local draft · Incomplete schedule · Pending review'
+              : 'Local draft · Pending review',
         }
       : null;
-  return { issues, document };
+  return { issues, document, plan };
 }

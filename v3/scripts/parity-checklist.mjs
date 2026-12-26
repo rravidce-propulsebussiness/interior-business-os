@@ -5,15 +5,15 @@ import { pathToFileURL } from 'node:url';
 // No other route, handler, editor or action inherits acceptance from a feed.
 const observations = {
   project_tasks: [
-    'Local task identity and stale source version checks',
-    'local',
-    'apps/universal/src/data/operation-source.test.mjs',
+    'Offline site note retains task version across reload',
+    'browser',
+    '51957861531',
     'Verify hosted task permissions and conflict handling',
   ],
   'operation-stock-workspaces': [
-    'Local movement quantities, distinct stores and retained draft identity',
-    'local',
-    'apps/universal/src/data/stock-draft.test.mjs',
+    'Offline transfer rejects identical stores after reload',
+    'browser',
+    '51957861531',
     'Verify stock posting, balance reconciliation and retry receipts',
   ],
   whatsapp: [
@@ -21,6 +21,12 @@ const observations = {
     'local',
     'apps/universal/src/data/whatsapp-presentation.test.mjs',
     'Verify authorized line access, delivery and offline replay',
+  ],
+  project_milestones: [
+    'Current plan separated from recorded site diary work in draft reports',
+    'local',
+    'apps/universal/src/data/site-diary.test.mjs',
+    'Verify project schedule changes, evidence uploads and signed approvals',
   ],
   projects: [
     'Local milestone plan and daily view',

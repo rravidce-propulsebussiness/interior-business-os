@@ -29,3 +29,16 @@ test('diary PDF includes only recorded fields, including zero crew', () => {
   for (const invalid of [{}, { work: ' ' }, { crew: '-1' }, { crew: '2.5' }])
     assert.equal(diaryReview(invalid, day, 'Villa').document, null);
 });
+
+test('current schedule remains separate from recorded daily work', () => {
+  const day = '2028-02-29';
+  const task = { id: 'a', name: 'Site', planned_start: day, planned_end: day };
+  const schedule = [task, { id: 'b' }];
+  const review = (data) => diaryReview(data, day, 'Villa', schedule);
+  assert.equal(review({}).document, null);
+  const { document, plan } = review({ work: 'Survey completed' });
+  assert.equal(plan.incomplete, 1);
+  assert.deepEqual(document.sections[0].rows, [['Site', day, day]]);
+  assert.equal(document.sections[1].rows[0][1], 'Survey completed');
+  assert.match(document.footer, /Incomplete schedule/);
+});

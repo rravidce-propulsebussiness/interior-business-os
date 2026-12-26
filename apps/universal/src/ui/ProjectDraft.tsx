@@ -101,7 +101,12 @@ export function ProjectDraft({ quoteId }: { quoteId: string }) {
         />
       )}
       {ready && linked && store?.can('draft:write', 'site_journals') && (
-        <SiteDiary project={'project-' + quoteId} name={String(data.name)} />
+        <SiteDiary
+          project={'project-' + quoteId}
+          name={String(data.name)}
+          milestones={data.milestones}
+          saved={status === 'saved'}
+        />
       )}
       {linked ? (
         <ProjectLink
