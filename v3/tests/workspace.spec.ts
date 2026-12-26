@@ -125,7 +125,7 @@ async function workspacePresentation(page: Page) {
       text: region.textContent?.replace(/\s+/g, ' ').trim(),
       controls: [
         ...region.querySelectorAll(
-          'input,textarea,button,[role="button"],[role="link"],[role="switch"],[role="checkbox"],a',
+          'input,textarea,button,[role="button"],[role="link"],[role="switch"],[role="checkbox"],[role="radio"],a',
         ),
       ].map((node) => ({
         role: node.getAttribute('role') ?? node.tagName,
@@ -640,6 +640,9 @@ test('factory labels print one complete piece per selected paper size', async ({
   page,
 }, info) => {
   await page.goto('/cutlist');
+  await expect(
+    page.getByRole('radio', { name: 'Wardrobe', exact: true }),
+  ).toBeChecked();
   await page
     .getByRole('button', { name: 'Add unit and generate panels', exact: true })
     .click();
@@ -1259,15 +1262,20 @@ test('attendance stays with the selected date offline', async ({
   const day = page.getByRole('textbox', { name: 'Attendance date' });
   const notes = page.getByRole('textbox', { name: 'Attendance notes' });
   await day.fill('2028-02-29');
-  await page.getByRole('radio', { name: 'half day' }).click();
+  const halfDay = page.getByRole('radio', { name: 'half day' });
+  await expect(halfDay).not.toBeChecked();
+  await halfDay.click();
+  await expect(halfDay).toBeChecked();
   await notes.fill('Morning shift');
   await expect(page.getByText(/Attendance draft saved locally/)).toBeVisible();
   await expect(day).toHaveValue('2028-02-29');
   await day.fill('2028-03-01');
   await expect(notes).toHaveValue('');
+  await expect(halfDay).not.toBeChecked();
   await page.reload();
   await day.fill('2028-02-29');
   await expect(notes).toHaveValue('Morning shift');
-  await expect(page.getByRole('radio', { name: 'half day' })).toBeChecked();
+  await expect(halfDay).toBeChecked();
+  await expect(page.getByText(/Attendance draft saved locally/)).toBeVisible();
   await context.setOffline(false);
 });

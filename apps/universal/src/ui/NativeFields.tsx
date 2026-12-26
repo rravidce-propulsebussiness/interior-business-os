@@ -301,6 +301,7 @@ export function NativeFields({
                       key={option}
                       accessibilityRole="radio"
                       accessibilityState={{ checked: value === option }}
+                      aria-checked={value === option}
                       onPress={() => change(option)}
                       style={[s.option, value === option && s.selected]}
                     >

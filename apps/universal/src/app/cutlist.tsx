@@ -443,6 +443,7 @@ function BatchEditor({ id }: { id: string }) {
               accessibilityRole="radio"
               accessibilityLabel={item.label}
               accessibilityState={{ checked: data.item === item.key }}
+              aria-checked={data.item === item.key}
               onPress={() =>
                 update({
                   item: item.key,
