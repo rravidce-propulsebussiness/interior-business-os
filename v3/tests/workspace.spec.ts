@@ -1239,3 +1239,27 @@ test('offline salaries retain net pay', async ({ page, context }) => {
   await expect(page.getByText('Net pay · INR 35,099.99')).toBeVisible();
   await context.setOffline(false);
 });
+
+test('attendance stays with the selected date offline', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/modules/employees');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Open Villa supervisor' }).click();
+  const day = page.getByRole('textbox', { name: 'Attendance date' });
+  const notes = page.getByRole('textbox', { name: 'Attendance notes' });
+  await day.fill('2028-02-29');
+  await page.getByRole('radio', { name: 'half day' }).click();
+  await notes.fill('Morning shift');
+  await expect(page.getByText(/Attendance draft saved locally/)).toBeVisible();
+  await expect(day).toHaveValue('2028-02-29');
+  await day.fill('2028-03-01');
+  await expect(notes).toHaveValue('');
+  await page.reload();
+  await day.fill('2028-02-29');
+  await expect(notes).toHaveValue('Morning shift');
+  await expect(page.getByRole('radio', { name: 'half day' })).toBeChecked();
+  await context.setOffline(false);
+});

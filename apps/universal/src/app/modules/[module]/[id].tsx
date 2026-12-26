@@ -37,6 +37,8 @@ export default function Record() {
     return <VerifiedLeadRecord id={id} />;
   if (store?.mode === 'verified' && moduleId === 'projects')
     return <VerifiedProjectGate id={id} />;
+  if (moduleId === 'employees')
+    return <ReadOnlyRecord moduleId={moduleId} id={id} />;
   if (moduleId === 'salaries' && !salaryDraftId(id))
     return <ReadOnlyRecord moduleId={moduleId} id={id} />;
   if (financeKind(moduleId) && !id.startsWith('financial-'))

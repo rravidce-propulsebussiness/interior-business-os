@@ -142,6 +142,18 @@ export async function seedDemoWorkspace(store: ScopedWorkspaceStore) {
         checklist: [{ key: 'entry_door', required: true }],
       },
     },
+    {
+      kind: 'upsert',
+      module: 'employees',
+      id: '00000000-0000-4000-8000-000000000112',
+      revision: 1,
+      status: 'active',
+      data: {
+        name: second ? 'Office supervisor' : 'Villa supervisor',
+        employee_code: second ? 'TEST-B' : 'TEST-A',
+        designation: 'Supervisor',
+      },
+    },
   ];
   await store.applyChangeBatch({
     scope: store.scope,

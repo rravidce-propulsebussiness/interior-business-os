@@ -28,6 +28,12 @@ const observations = {
     'apps/universal/src/data/checklist-review.test.mjs',
     'Verify readiness, warranty, acknowledgement and server approval',
   ],
+  employees: [
+    'Local employee attendance by date and status',
+    'local',
+    'apps/universal/src/data/attendance-draft.test.mjs',
+    'Verify team permissions, employee identity and attendance conflicts',
+  ],
   salaries: [
     'Local salary review with exact deductions and net pay',
     'local',

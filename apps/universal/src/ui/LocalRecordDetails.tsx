@@ -1,3 +1,5 @@
+import { EmployeeAttendance } from './EmployeeAttendance';
+import { registerPresentation } from '../data/record-presentation';
 import { useEffect, useMemo, useState } from 'react';
 import { Text } from 'react-native';
 import { useWorkspace } from '../data/WorkspaceProvider';
@@ -58,7 +60,8 @@ export function LocalRecordDetails({
     store &&
     isCurrentScope(store, undefined, generation) &&
     loaded?.query === query &&
-    loaded.generation === generation &&
+    (loaded.generation === generation ||
+      (moduleId === 'employees' && store.mode === 'fixture' && !!loaded.row)) &&
     loaded.attempt === attempt;
   // Only isolated fixture details may be retained across screen lifetimes.
   // Verified rows must be re-read under the current authority and generation.
@@ -92,6 +95,24 @@ export function LocalRecordDetails({
         )}
       </Card>
     );
+  if (moduleId === 'employees' && store?.mode === 'fixture') {
+    const summary = registerPresentation(moduleId, row.data, row.status);
+    return (
+      <>
+        <Card title={summary.title}>
+          <Text style={ui.body}>{summary.subtitle}</Text>
+          <Text style={ui.muted}>{summary.status}</Text>
+        </Card>
+        {row.status === 'active' &&
+          row.id === id &&
+          row.module === moduleId &&
+          store.can('draft:read', 'attendance') &&
+          store.can('draft:write', 'attendance') && (
+            <EmployeeAttendance key={id} employee={id} />
+          )}
+      </>
+    );
+  }
   return (
     <Card>
       {(definition?.fields ?? [])
