@@ -6,7 +6,12 @@ import { useWorkspace } from '../data/WorkspaceProvider';
 import { createRegisterPageCache } from '../data/register-page-cache';
 import type { WorkspaceRecord } from '../data/workspace-types';
 import { workspaceModule } from '../domain/workspace-modules';
-import { Button, Card, Empty, ui } from './components';
+import {
+  confirmedContactPhone,
+  openConfirmedContactDialer,
+} from '../data/contact-dialer';
+import { Button, Card, Empty, Notice, ui } from './components';
+import { useScopedTask } from './useScopedTask';
 
 const details = createRegisterPageCache<WorkspaceRecord>(16);
 
@@ -113,6 +118,7 @@ export function LocalRecordDetails({
       </>
     );
   }
+  const phone = confirmedContactPhone(row, moduleId, id);
   return (
     <Card>
       {(definition?.fields ?? [])
@@ -136,6 +142,54 @@ export function LocalRecordDetails({
           );
         })}
       {!!row.status && <Text style={ui.body}>Status: {row.status}</Text>}
+      {phone && <ContactDialer moduleId={moduleId} id={id} phone={phone} />}
     </Card>
+  );
+}
+
+function ContactDialer({
+  moduleId,
+  id,
+  phone,
+}: {
+  moduleId: string;
+  id: string;
+  phone: string;
+}) {
+  const task = useScopedTask(JSON.stringify([moduleId, id, phone]));
+  async function call() {
+    const operation = task.begin();
+    if (!operation) return;
+    let message = '';
+    try {
+      await openConfirmedContactDialer(
+        operation.store,
+        operation.devices,
+        operation.assertCurrent,
+        moduleId,
+        id,
+        phone,
+      );
+    } catch {
+      message =
+        'The phone dialer could not be opened. Refresh the confirmed record and try again.';
+    } finally {
+      operation.finish(message);
+    }
+  }
+  return (
+    <>
+      <Button
+        title="Normal phone call"
+        secondary
+        busy={task.busy}
+        disabled={!task.available || task.busy}
+        onPress={() => void call()}
+      />
+      <Text style={ui.muted}>
+        Opens your device dialer independently of WhatsApp calling.
+      </Text>
+      {!!task.message && <Notice error>{task.message}</Notice>}
+    </>
   );
 }
