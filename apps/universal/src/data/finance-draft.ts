@@ -50,7 +50,7 @@ export function financeFields(module: string): OperationField[] {
   return fields;
 }
 
-function paise(value: string) {
+export function paise(value: string) {
   if (!/^\d{1,12}(\.\d{1,2})?$/.test(value)) return null;
   const [whole, fraction = ''] = value.split('.');
   return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));

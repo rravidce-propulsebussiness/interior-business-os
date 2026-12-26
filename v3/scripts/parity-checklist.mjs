@@ -28,6 +28,12 @@ const observations = {
     'apps/universal/src/data/checklist-review.test.mjs',
     'Verify readiness, warranty, acknowledgement and server approval',
   ],
+  salaries: [
+    'Local salary review with exact deductions and net pay',
+    'local',
+    'apps/universal/src/data/salary-draft.test.mjs',
+    'Verify authorized salary ledger posting and payment receipts',
+  ],
   dashboard: [
     'Scoped counts, pagination and workspace changes',
     'local',

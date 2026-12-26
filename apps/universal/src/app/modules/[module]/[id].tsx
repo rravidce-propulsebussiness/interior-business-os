@@ -1,3 +1,4 @@
+import { reviewSalary, salaryDraftId } from '../../../data/salary-draft';
 import { contactIssues } from '../../../data/contact-review';
 import { financeKind, reviewFinance } from '../../../data/finance-draft';
 import { DocumentActions } from '../../../ui/DocumentActions';
@@ -36,6 +37,8 @@ export default function Record() {
     return <VerifiedLeadRecord id={id} />;
   if (store?.mode === 'verified' && moduleId === 'projects')
     return <VerifiedProjectGate id={id} />;
+  if (moduleId === 'salaries' && !salaryDraftId(id))
+    return <ReadOnlyRecord moduleId={moduleId} id={id} />;
   if (financeKind(moduleId) && !id.startsWith('financial-'))
     return <ReadOnlyRecord moduleId={moduleId} id={id} />;
   const quoteId = projectQuotationId(id);
@@ -95,7 +98,12 @@ function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
   );
   const draft = useDraft(moduleId, id, defaults);
   const { data, update, ready, status } = draft;
-  const review = ready ? reviewFinance(moduleId, data) : null;
+  const totalLabel = moduleId === 'salaries' ? 'Net pay' : 'Total';
+  const review = !ready
+    ? null
+    : moduleId === 'salaries'
+      ? reviewSalary(data)
+      : reviewFinance(moduleId, data);
   return (
     <Screen
       title={definition?.title ?? 'Record'}
@@ -156,7 +164,9 @@ function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
         <Card title="Draft review">
           {review.document ? (
             <>
-              <Text style={ui.body}>Total · {review.total}</Text>
+              <Text style={ui.body}>
+                {totalLabel} · {review.total}
+              </Text>
               <DocumentActions
                 disabled={status !== 'saved'}
                 document={review.document}

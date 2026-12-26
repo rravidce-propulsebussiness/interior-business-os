@@ -25,6 +25,7 @@ function address(value: unknown): string {
   ]);
 }
 const identifiers: Readonly<Record<string, readonly string[]>> = {
+  salaries: ['employeeName', 'employee_name'],
   quotations: ['quotation_number', 'quotationNumber', 'title'],
   invoices: ['invoice_number', 'document_number', 'number'],
   finance: ['invoice_number', 'document_number', 'number'],
@@ -121,7 +122,7 @@ export function registerPresentation(
     case 'salaries':
       subtitle = join([
         first(data, ['employee_code', 'code']),
-        first(data, ['period', 'month', 'pay_period']),
+        first(data, ['salaryMonth', 'period', 'month', 'pay_period']),
         text(data.department),
       ]);
       break;

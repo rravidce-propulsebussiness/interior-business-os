@@ -1,3 +1,4 @@
+import { salaryFields } from '../data/salary-draft';
 import { financeFields, financeKind } from '../data/finance-draft';
 import { moduleDefinitions, type ModuleDefinition } from './module-catalog';
 
@@ -39,7 +40,12 @@ export const workspaceModules = [
     .map((item) => ({
       ...item,
       title: registerTitles[item.id] ?? item.title,
-      fields: financeKind(item.id) ? financeFields(item.id) : item.fields,
+      fields:
+        item.id === 'salaries'
+          ? salaryFields
+          : financeKind(item.id)
+            ? financeFields(item.id)
+            : item.fields,
     })),
 ];
 export function workspaceModule(id: string) {

@@ -1214,3 +1214,28 @@ test('inspection decisions recheck frozen results after reload', async ({
   ).toBeVisible();
   await context.setOffline(false);
 });
+
+test('offline salaries retain net pay', async ({ page, context }) => {
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).click();
+  const fill = (name: RegExp, value: string) =>
+    page.getByRole('textbox', { name }).fill(value);
+  await page.goto('/modules/salaries');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await click('New local draft');
+  await saved(page);
+  await fill(/^Employee name/, 'Sample staff');
+  await fill(/^Salary month/, '2026-12');
+  await fill(/^Gross pay/, '35800.10');
+  await fill(/^Deductions/, '35800.11');
+  await expect(
+    page.getByText('Deductions cannot exceed gross pay.'),
+  ).toBeVisible();
+  await fill(/^Deductions/, '700.11');
+  await saved(page);
+  await page.goto('/modules/salaries');
+  await click('Open Sample staff');
+  await expect(page.getByText('Net pay · INR 35,099.99')).toBeVisible();
+  await context.setOffline(false);
+});

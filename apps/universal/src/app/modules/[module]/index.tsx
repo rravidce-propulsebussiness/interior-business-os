@@ -120,7 +120,12 @@ export default function Register() {
             title="New local draft"
             disabled={!store}
             onPress={() => {
-              const prefix = financeKind(id) ? 'financial-' : '';
+              const prefix =
+                id === 'salaries'
+                  ? 'salary-'
+                  : financeKind(id)
+                    ? 'financial-'
+                    : '';
               open(prefix + Crypto.randomUUID());
             }}
           />
