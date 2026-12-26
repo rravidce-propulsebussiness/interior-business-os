@@ -37,6 +37,14 @@ export function siteQuantityIssues(
   }
   if (action === 'work_order_create' || action === 'work_order_measure')
     positive('quantity', input.quantity);
+  if (action === 'work_order_create') {
+    const amount = units(input.agreed_amount);
+    if (amount !== null && amount < 0n)
+      issues.push({
+        path: 'agreed_amount',
+        message: 'The agreed amount cannot be negative.',
+      });
+  }
   if (action === 'work_order_progress') {
     const completed = units(input.completed_percentage);
     const accepted = units(input.accepted_percentage);

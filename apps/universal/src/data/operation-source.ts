@@ -122,3 +122,20 @@ export function snagNeedsSeparateDraft(
     (key) => !!data[key],
   );
 }
+
+export function workNeedsSeparateDraft(
+  data: Readonly<Record<string, unknown>>,
+  next: { id: string; version: string },
+) {
+  if (!data.id || (data.id === next.id && data.version === next.version))
+    return false;
+  return [
+    'quantity',
+    'area_id',
+    'measurement_date',
+    'note',
+    'reason',
+    'completed_percentage',
+    'accepted_percentage',
+  ].some((key) => !!data[key]);
+}

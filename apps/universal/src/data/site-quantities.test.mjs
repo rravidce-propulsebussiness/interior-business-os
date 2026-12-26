@@ -33,3 +33,11 @@ test('work progress checks boundaries and accepted versus completed', () => {
     assert.deepEqual(siteQuantityIssues(action, { quantity: '0.001' }), []);
   }
 });
+
+test('agreed amounts reject negative fractions without rounding', () => {
+  const check = (agreed_amount) =>
+    siteQuantityIssues('work_order_create', { quantity: '1', agreed_amount });
+  assert.equal(check('-0.000001')[0].path, 'agreed_amount');
+  assert.deepEqual(check('0'), []);
+  assert.deepEqual(check('9999999999999999999.999999'), []);
+});

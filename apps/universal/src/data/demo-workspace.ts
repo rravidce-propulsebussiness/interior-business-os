@@ -198,6 +198,50 @@ export async function seedDemoWorkspace(store: ScopedWorkspaceStore) {
         version: 1,
       },
     },
+    {
+      kind: 'upsert',
+      module: 'work_measurements',
+      id: '00000000-0000-4000-8000-000000000120',
+      revision: 1,
+      status: 'submitted',
+      data: {
+        name: second ? 'Office floor measurement' : 'Villa floor measurement',
+        version: 1,
+      },
+    },
+    {
+      kind: 'upsert',
+      module: 'subcontractor_work_orders',
+      id: '00000000-0000-4000-8000-000000000119',
+      revision: 1,
+      status: 'active',
+      data: {
+        name: second ? 'Office painting' : 'Villa painting',
+        version: 1,
+      },
+    },
+    {
+      kind: 'upsert',
+      module: 'project_areas',
+      id: '00000000-0000-4000-8000-000000000118',
+      revision: 1,
+      status: 'active',
+      data: {
+        name: second ? 'Office entrance' : 'Villa entrance',
+        version: 1,
+      },
+    },
+    {
+      kind: 'upsert',
+      module: 'execution_plans',
+      id: '00000000-0000-4000-8000-000000000117',
+      revision: 1,
+      status: 'active',
+      data: {
+        name: second ? 'Office execution plan' : 'Villa execution plan',
+        version: 1,
+      },
+    },
   ];
   await store.applyChangeBatch({
     scope: store.scope,

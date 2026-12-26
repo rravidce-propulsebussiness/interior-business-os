@@ -4,6 +4,7 @@ import {
   missingReferences,
   operationSource,
   snagNeedsSeparateDraft,
+  workNeedsSeparateDraft,
   verifyOperationSource,
 } from './operation-source.ts';
 
@@ -119,5 +120,26 @@ test('snag edits stay with the selected defect and revision', () => {
     assert.equal(snagNeedsSeparateDraft(draft, other), true);
     const revised = { ...link, version: '4' };
     assert.equal(snagNeedsSeparateDraft(draft, revised), true);
+  }
+});
+
+test('work edits cannot follow a new order or measurement version', () => {
+  const link = { id: 'floor', version: '2' };
+  const other = { ...link, id: 'paint' };
+  const revised = { ...link, version: '3' };
+  assert.equal(workNeedsSeparateDraft(link, other), false);
+  for (const patch of [
+    { reason: 'Check quantity' },
+    { note: 'First floor' },
+    { quantity: '0.000001' },
+    { completed_percentage: '0' },
+    { accepted_percentage: '0' },
+    { area_id: 'entry' },
+    { measurement_date: '2028-02-29' },
+  ]) {
+    const data = { ...link, ...patch };
+    assert.equal(workNeedsSeparateDraft(data, link), false);
+    assert.equal(workNeedsSeparateDraft(data, other), true);
+    assert.equal(workNeedsSeparateDraft(data, revised), true);
   }
 });

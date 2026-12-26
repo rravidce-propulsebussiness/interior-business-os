@@ -1303,3 +1303,50 @@ test('offline snag assignment cannot move to another defect', async ({
   await expect(page.getByText(/draft passes the existing/)).toBeVisible();
   await context.setOffline(false);
 });
+
+test('work orders and measured quantities survive offline review', async ({
+  page,
+  context,
+}) => {
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).click();
+  const fill = (name: string, value: string) =>
+    page.getByRole('textbox', { name, exact: true }).fill(value);
+  const validate = async () => {
+    await saved(page);
+    await click('Validate draft');
+    await expect(page.getByText(/draft passes the existing/)).toBeVisible();
+  };
+  await page.goto('/operations/work_order_create');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await click('Villa execution plan');
+  await click('Villa joinery');
+  await click('Villa entrance');
+  await fill('Title *', 'Entrance doors');
+  await fill('Scope *', 'Install both doors');
+  await fill('Unit *', 'each');
+  await fill('Quantity *', '2');
+  await fill('Agreed amount *', '15000.50');
+  await saved(page);
+  await page.reload();
+  await validate();
+  await page.goto('/operations/work_order_measure');
+  await click('Villa flooring');
+  await expect(page.getByText('Selected version 1')).toBeVisible();
+  await fill('Measured quantity *', '20.125');
+  await fill('Measurement note *', 'Entrance flooring');
+  await saved(page);
+  await page.reload();
+  await click('Villa painting');
+  await expect(
+    page.getByText(/Use a separate draft for another work/).first(),
+  ).toBeVisible();
+  await validate();
+  await page.goto('/operations/measurement_verify');
+  await click('Villa floor measurement');
+  await expect(page.getByText('Selected version 1')).toBeVisible();
+  await fill('Reason *', 'Checked site dimensions');
+  await validate();
+  await context.setOffline(false);
+});

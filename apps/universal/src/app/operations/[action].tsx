@@ -3,6 +3,7 @@ import {
   missingReferences,
   readOperationSource,
   snagNeedsSeparateDraft,
+  workNeedsSeparateDraft,
 } from '../../data/operation-source';
 import * as Crypto from 'expo-crypto';
 import { stockPatch } from '../../data/stock-draft';
@@ -103,6 +104,15 @@ export default function OperationDraft() {
           ) {
             show(false, {
               id: 'Use a separate draft for another snag or version.',
+            });
+            return;
+          }
+          if (
+            definition?.group === 'work_order' &&
+            workNeedsSeparateDraft(data, row.link)
+          ) {
+            show(false, {
+              id: 'Use a separate draft for another work record or version.',
             });
             return;
           }
