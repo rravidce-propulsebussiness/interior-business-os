@@ -69,6 +69,15 @@ runs:
         apps/business-app/src/lib/mobile-project-gate-protocol.test.ts
         apps/business-app/src/app/dashboard/execution/interior-cutlist.test.ts
         apps/business-app/src/app/dashboard/execution/cutlist-csv.test.ts
+    - name: Test durable webhook receipts and retryable provider errors
+      shell: bash
+      run: >-
+        pnpm exec vitest run
+        apps/business-app/src/lib/meta-lead-webhook.test.ts
+        apps/business-app/src/lib/whatsapp-webhook-reliability.test.ts
+    - name: Check canonical API and existing business workspace types
+      shell: bash
+      run: pnpm --filter @business-os/business-app typecheck
     - name: Check public dependency hardening
       shell: bash
       run: pnpm security:dependency
