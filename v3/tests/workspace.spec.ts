@@ -522,6 +522,12 @@ test('custom factory panels and CSV exports survive an offline reload', async ({
   await expect(
     page.getByRole('textbox', { name: 'CUSTOM-1 length', exact: true }),
   ).toHaveValue('600.5');
+  const quantity = page.getByRole('textbox', { name: 'CUSTOM-1 quantity' });
+  const csv = page.getByRole('button', { name: 'Save CSV in Documents' });
+  await quantity.fill('5001');
+  await expect(csv).toBeDisabled();
+  await quantity.fill('1');
+  await expect(csv).toBeEnabled();
   await offlineReady(page);
   await context.setOffline(true);
   await page.reload();

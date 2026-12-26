@@ -1,3 +1,9 @@
+import {
+  boardPageIndex,
+  validPanelNumber,
+  withinPieceLimit,
+  withoutPanelInputs,
+} from '../data/cutlist-batch';
 import * as Crypto from 'expo-crypto';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -129,18 +135,14 @@ export default function Cutlist() {
         ? panel[key]
         : panel.edgeBanding[key].thickness,
     );
-  const validNumber = (value: string, key: string) =>
-    /^\d+(?:\.\d*)?$/.test(value) &&
-    Number.isFinite(Number(value)) &&
-    (['L1', 'L2', 'W1', 'W2'].includes(key)
-      ? Number(value) >= 0 && Number(value) <= 10
-      : Number(value) > 0) &&
-    (key !== 'quantity' || Number.isSafeInteger(Number(value)));
   const incompletePanel = panels.some((panel) =>
     (['length', 'width', 'quantity', 'L1', 'L2', 'W1', 'W2'] as const).some(
-      (key) => !validNumber(inputValue(panel, key), key),
+      (key) => !validPanelNumber(inputValue(panel, key), key),
     ),
   );
+  const oversized = !withinPieceLimit(panels);
+  const blockExport =
+    incompletePanel || oversized || !ready || status !== 'saved';
   const plan = useMemo(() => {
     try {
       if (incompletePanel)
@@ -160,6 +162,7 @@ export default function Cutlist() {
       return { value: null, error: calculationError(cause) };
     }
   }, [panels, data.boardKey, data.trim, data.kerf, incompletePanel]);
+  const boardIndex = boardPageIndex(boardPage, plan.value?.layouts.length ?? 0);
   function addUnit() {
     setError('');
     try {
@@ -280,7 +283,7 @@ export default function Cutlist() {
     key: 'length' | 'width' | 'quantity' | 'L1' | 'L2' | 'W1' | 'W2',
     raw: string,
   ) {
-    const patch: Partial<CutlistPanel> = !validNumber(raw, key)
+    const patch: Partial<CutlistPanel> = !validPanelNumber(raw, key)
       ? {}
       : key === 'length' || key === 'width' || key === 'quantity'
         ? { [key]: Number(raw) }
@@ -308,7 +311,8 @@ export default function Cutlist() {
     Math.max(0, Math.ceil(panels.length / 25) - 1),
   );
   const labels = useMemo(() => {
-    if (!panels.length) return { value: null, error: '' };
+    if (!panels.length || incompletePanel || oversized)
+      return { value: null, error: '' };
     try {
       return {
         value: factoryLabels(
@@ -322,7 +326,14 @@ export default function Cutlist() {
     } catch (cause) {
       return { value: null, error: calculationError(cause) };
     }
-  }, [panels, labelPage, data.labelWidth, data.labelHeight]);
+  }, [
+    panels,
+    labelPage,
+    data.labelWidth,
+    data.labelHeight,
+    incompletePanel,
+    oversized,
+  ]);
   const displayWidth = Math.max(200, Math.min(540, width - 100));
   return (
     <Screen
@@ -530,7 +541,7 @@ export default function Cutlist() {
       {!!panels.length && (
         <Card title={`Factory panels · ${panels.length} rows`}>
           <DocumentActions
-            disabled={incompletePanel}
+            disabled={blockExport}
             document={{
               title: String(data.title || 'Factory cutlist'),
               subtitle:
@@ -571,10 +582,21 @@ export default function Cutlist() {
                 'Review dimensions, deductions, grain, hardware and machining before manufacture. This draft has not been released to production.',
             }}
           />
+          {oversized && (
+            <Notice error>
+              Reduce this batch to 5,000 pieces before exporting.
+            </Notice>
+          )}
+          {incompletePanel && (
+            <Notice error>
+              Check panel lengths and widths (up to 6,000 mm), whole quantities
+              (1 to 5,000) and edge bands (0 to 10 mm) before exporting.
+            </Notice>
+          )}
           <ExportActions
             name="Factory_cutlist.csv"
-            content={factoryCsv(panels)}
-            disabled={incompletePanel}
+            content={blockExport ? '' : factoryCsv(panels)}
+            disabled={blockExport}
           />
           <Text style={ui.muted}>
             Decimal edits are retained in board layouts. Review machining and
@@ -706,6 +728,10 @@ export default function Cutlist() {
                       update(
                         serializableData({
                           panels: panels.filter((item) => item.id !== panel.id),
+                          panelInputs: withoutPanelInputs(
+                            panelInputs,
+                            panel.id,
+                          ),
                         }),
                       )
                     }
@@ -760,7 +786,7 @@ export default function Cutlist() {
               </Text>
               <DocumentActions
                 document={labels.value.document}
-                disabled={incompletePanel}
+                disabled={blockExport}
               />
               <View style={ui.row}>
                 <Button
@@ -815,7 +841,7 @@ export default function Cutlist() {
             </Text>
             <View style={s.boardGrid}>
               {plan.value.layouts
-                .slice(boardPage * 4, (boardPage + 1) * 4)
+                .slice(boardIndex * 4, (boardIndex + 1) * 4)
                 .map((layout) => {
                   const scale = displayWidth / plan.value!.board.length;
                   return (
@@ -867,14 +893,14 @@ export default function Cutlist() {
                 <Button
                   title="Previous boards"
                   secondary
-                  disabled={!boardPage}
-                  onPress={() => setBoardPage((value) => value - 1)}
+                  disabled={!boardIndex}
+                  onPress={() => setBoardPage(boardIndex - 1)}
                 />
                 <Button
                   title="Next boards"
                   secondary
-                  disabled={(boardPage + 1) * 4 >= plan.value.layouts.length}
-                  onPress={() => setBoardPage((value) => value + 1)}
+                  disabled={(boardIndex + 1) * 4 >= plan.value.layouts.length}
+                  onPress={() => setBoardPage(boardIndex + 1)}
                 />
               </View>
             )}
