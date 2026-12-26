@@ -2,7 +2,19 @@ begin;
 create function pg_temp.website_assert(ok boolean,label text) returns void language plpgsql as $$begin if ok is distinct from true then raise exception 'FAIL: %',label;end if;raise notice 'PASS: %',label;end$$;
 create function pg_temp.website_denied(command text,label text) returns void language plpgsql as $$begin begin execute command;exception when insufficient_privilege or check_violation or invalid_parameter_value or serialization_failure or unique_violation then raise notice 'PASS: %',label;return;end;raise exception 'FAIL: %',label;end$$;
 create function pg_temp.website_proof(site uuid,v integer,doc jsonb,restore uuid default null) returns jsonb language sql as $$select jsonb_build_object('keyId','phase8-test','purpose','website.publish','organizationId','dddddddd-dddd-4ddd-8ddd-dddddddddddd','websiteId',site,'version',v,'expiresAt',now()+interval '5 minutes','restoreId',restore,'build',jsonb_build_object('schemaVersion',1,'document',doc,'artifacts','[]'::jsonb));$$;
-create function pg_temp.website_signature(body jsonb) returns text language sql security definer set search_path='' as $$select encode(extensions.hmac(convert_to(body::text,'UTF8'),convert_to('phase8-test-key-not-a-production-secret-123456','UTF8'),'sha256'),'hex');$$;
+create function pg_temp.website_signature(body jsonb) returns text language sql security definer set search_path='' as $select encode(extensions.hmac(convert_to(body::text,'UTF8'),convert_to('phase8-test-key-not-a-production-secret-123456','UTF8'),'sha256'),'hex');$;
+-- Signed metadata fixtures test the database contract, not image decoding.
+create function pg_temp.website_media_proof(site uuid,mime text,payload text)
+returns jsonb language sql security definer set search_path='' as $
+ select jsonb_build_object(
+  'keyId','phase8-test','purpose','website.asset',
+  'organizationId','dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+  'websiteId',site,'expiresAt',now()+interval '5 minutes',
+  'name','MIME regression fixture','mime',mime,
+  'width',null,'height',null,'alt','MIME regression fixture',
+  'digest',encode(extensions.digest(decode(payload,'base64'),'sha256'),'hex')
+ );
+$;
 insert into private.website_build_keys(key_id,secret) values('phase8-test',convert_to('phase8-test-key-not-a-production-secret-123456','UTF8')) on conflict(key_id) do update set secret=excluded.secret,active=true;
 insert into public.organization_entitlements(organization_id,module_id,enabled,source,configuration) select 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',id,true,'manual','{"custom_domain":true,"custom_code":true,"developer_mode":true,"sites":20,"pages":100,"forms":true}' from public.modules where key='website' on conflict(organization_id,module_id,source) do update set enabled=true,configuration=excluded.configuration;
 update public.website_platform_settings set base_domain='sites.example',managed_subdomain_tls=true where id;
@@ -56,7 +68,87 @@ do $$declare org uuid='dddddddd-dddd-4ddd-8ddd-dddddddddddd';site uuid;other uui
  perform public.website_submit_lead('phase8-test.sites.example','/','consultation','{"name":"Different visitor","phone":"+919876543219","consent":true}');
  perform pg_temp.website_assert((select count(*)=1 from public.leads where organization_id=org and phone_normalized='+919876543219'),'distinct visitor does not merge into an unrelated lead');
  perform public.website_grant_developer(org,site,'33333333-3333-4333-8333-333333333333');
-end$$;
+end$;
+-- Exercise the canonical writer under the authenticated owner, with signed
+-- fixture metadata. Every row and fixture key is rolled back by this suite.
+do $media$
+declare
+ org uuid='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+ site uuid=current_setting('test.website_id')::uuid;
+ payload text=encode(convert_to('Website MIME persistence fixture','UTF8'),'base64');
+ proof jsonb;
+ invalid_proof jsonb;
+ asset uuid;
+ mime_type text;
+ failed_constraint text;
+ before_count bigint;
+begin
+ select count(*) into before_count from public.website_assets
+  where organization_id=org and website_id=site;
+ foreach mime_type in array array[
+  'image/jpeg','image/png','image/avif',
+  'image/webp','application/pdf','video/mp4'
+ ] loop
+  proof=pg_temp.website_media_proof(site,mime_type,payload);
+  asset=public.website_asset_save(org,site,proof::text,pg_temp.website_signature(proof),payload);
+  perform pg_temp.website_assert(
+   (select mime=mime_type and bytes=octet_length(decode(payload,'base64'))
+    from public.website_assets where id=asset)
+   and public.website_asset_read(org,asset)->>'mime'=mime_type
+   and public.website_asset_read(org,asset)->>'data'=payload,
+   format('website MIME %s preserves signed metadata and bytes',mime_type)
+  );
+ end loop;
+ foreach mime_type in array array['image/svg+xml','text/html','application/octet-stream'] loop
+  proof=pg_temp.website_media_proof(site,mime_type,payload);
+  begin
+   perform public.website_asset_save(org,site,proof::text,pg_temp.website_signature(proof),payload);
+   raise exception 'FAIL: unsupported website MIME % was accepted',mime_type;
+  exception when check_violation then
+   get stacked diagnostics failed_constraint=CONSTRAINT_NAME;
+   perform pg_temp.website_assert(failed_constraint='website_assets_mime_check',
+    format('website MIME constraint rejects %s',mime_type));
+  end;
+ end loop;
+ proof=pg_temp.website_media_proof(site,'image/jpeg',payload);
+ perform pg_temp.website_denied(
+  format('select public.website_asset_save(%L,%L,%L,''forged'',%L)',org,site,proof::text,payload),
+  'website MIME alignment retains signature verification'
+ );
+ perform pg_temp.website_denied(
+  format('select public.website_asset_save(%L,%L,%L,%L,%L)',
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',site,proof::text,pg_temp.website_signature(proof),payload),
+  'website MIME alignment retains tenant authorization'
+ );
+ invalid_proof=jsonb_set(proof,'{organizationId}',to_jsonb('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::text));
+ perform pg_temp.website_denied(
+  format('select public.website_asset_save(%L,%L,%L,%L,%L)',
+   org,site,invalid_proof::text,pg_temp.website_signature(invalid_proof),payload),
+  'website MIME alignment retains proof organization binding'
+ );
+ invalid_proof=jsonb_set(proof,'{websiteId}',to_jsonb('00000000-0000-4000-8000-000000000099'::text));
+ perform pg_temp.website_denied(
+  format('select public.website_asset_save(%L,%L,%L,%L,%L)',
+   org,site,invalid_proof::text,pg_temp.website_signature(invalid_proof),payload),
+  'website MIME alignment retains proof website binding'
+ );
+ invalid_proof=jsonb_set(proof,'{purpose}','"brochure.asset"'::jsonb);
+ perform pg_temp.website_denied(
+  format('select public.website_asset_save(%L,%L,%L,%L,%L)',
+   org,site,invalid_proof::text,pg_temp.website_signature(invalid_proof),payload),
+  'website MIME alignment retains proof purpose binding'
+ );
+ perform pg_temp.website_denied(
+  format('select public.website_asset_save(%L,%L,%L,%L,%L)',
+   org,site,proof::text,pg_temp.website_signature(proof),
+   encode(convert_to('Different bytes','UTF8'),'base64')),
+  'website MIME alignment retains digest binding'
+ );
+ perform pg_temp.website_assert(
+  (select count(*) from public.website_assets where organization_id=org and website_id=site)=before_count+6,
+  'rejected website media writes leave no asset metadata'
+ );
+end$media$;
 reset role;
 update public.website_platform_settings set disabled_components='["heading"]' where id;
 select pg_temp.website_assert(public.website_public('phase8-test.sites.example') is null,'platform component disable blocks incompatible public snapshot');

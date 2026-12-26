@@ -8,7 +8,8 @@ the acceptance work below.
 
 ## Current acceptance checkpoint
 
-The latest reviewed application source is
+The earlier application checkpoint with completed source, browser, Android
+emulator and full Foundation evidence is
 [1e575f72](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/1e575f72cb0cee826ed77a033860cc8b0e6e01af).
 Its shared source checks, browser suite and standalone Android emulator gate
 passed. iOS compiled as an unsigned standalone simulator application, but its
@@ -24,7 +25,7 @@ complete module parity, hosted staging and physical-device acceptance remain
 | iOS at 1e575f72                     | App compilation/package checks passed; XCTest ran and failed during first Settings navigation; exit 65                                                         |
 | BOQ at 1e575f72                     | 291 tests in 30 files passed, including 16 measured RCC cases                                                                                                  |
 | Retained Android client at 1e575f72 | 1,413 JVM tests passed, including seven request-body retry/unknown-outcome cases                                                                               |
-| Full Foundation at 6f714b1b         | 9,209 tests in 609 files; 396 migrations; five concurrency groups; legacy browser 42 passed and 93 skipped                                                     |
+| Full Foundation at 1e575f72         | 9,209 tests in 609 files; 396 migrations; five concurrency groups; legacy browser 42 passed and 93 skipped                                                     |
 
 These suites overlap and are not additive unique coverage. The full Foundation
 result belongs to its listed earlier source; it is not relabeled as a new
@@ -43,9 +44,10 @@ This correction still requires a new simulator result; none of the original
 acceptance conditions or deadlines is relaxed. The one-use archived-diagnostic
 job was removed after its evidence was captured.
 
-Repository metadata was refreshed across all 765 branches. There are 45 open
-pull requests, including draft migration PR760, and four obsolete PRs have been
-closed with explanations. No branch has been deleted and main is unchanged.
+The earlier 1e reference snapshot enumerated all 765 branches and recorded
+45 open pull requests, including draft migration PR760, after four explained
+closures. The subsequent PR571 closure is recorded below. No branch has been
+deleted and main is unchanged.
 The older December25 recovery bundle and audit ZIP are present in Library by
 exact filename and size. Their bytes were not re-downloaded in this check.
 The newer locally verified December26 bundle remains unuploaded because the
@@ -56,6 +58,41 @@ The module catalog remains an inventory: all 260 screen/handler parity entries
 and 273 canonical server actions still require complete behavioral acceptance.
 Partial shared workflows and synthetic passing tests do not certify the rest
 of the application.
+
+## Current source adaptations awaiting complete acceptance
+
+Shared checkpoint 3a2b422f adds local task predecessor validation: self-links
+and cross-project links are rejected after a current scoped local read.
+Its source gates passed 528 Node checks, and its browser/export gate passed
+122 storage cases and 34 rendered Playwright cases. This local review does
+not replace server cycle, version, authorization or receipt validation.
+
+PR571 has been closed after all 20 changed files were accounted for in V3.
+Ten are byte-identical and the remaining behavior is retained or replaced
+with passing relevant Foundation regressions. Its source branch is preserved.
+The fresh open-PR count after closure is 44; five PRs have now been closed and
+no branches have been deleted.
+
+The media source adaptation extracts PR310's missing AVIF/MP4 routing fix,
+aligns the website MIME constraint through the additive
+20261226205500 migration and keeps the independent brochure WebP-only rule.
+It also makes compared image-format signature fields byte preserving.
+The batch adds 33 planned Vitest cases and 21 planned PostgreSQL assertions,
+including the actual POST control flow, size/permission boundaries and
+canonical signed metadata round trips. These are prepared tests until CI
+executes them. Production metadata still has the old WebP/PDF/MP4 constraint;
+only constraint definitions were read, and no production migration was applied.
+
+Image inspection remains limited to signature and available dimension fields.
+It does not decode complete images or videos. AVIF's decoded dimensions and
+pixel limit are unverified; synthetic headers are not real-photo acceptance.
+
+Native failures remain in the ledger. The f346 Android run failed when adb
+root returned exit 1 before missing-key preservation could be checked; later
+restoration succeeded, but that does not make the incomplete case pass.
+The f346 iOS job was cancelled without executing steps, with no verified
+reason. The subsequent 3a native jobs have separate evidence and cannot
+retroactively replace those outcomes.
 
 ## Single frontend development entry point
 
