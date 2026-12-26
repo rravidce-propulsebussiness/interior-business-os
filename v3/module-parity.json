@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sourceDigest": "7520e5f34bd9ac95641dd6c5ba406db4783329db12f28a7e0122755f3c2e1e71",
+  "sourceDigest": "8537fcd34b3003c8583d8053946310dfb028eb2b688783b8c680cabe14339f20",
   "scope": "Every current Business app Next route file and explicit export in files with a use-server directive, plus registered mobile module/editor contracts. Dynamic UI event reachability, permissions and behavior require separate verification; no route or action is declared migrated by this inventory.",
   "sources": [
     {
@@ -2391,7 +2391,7 @@
       "route": "/dashboard/website/[id]/uploads/media",
       "source": "apps/business-app/src/app/dashboard/website/[id]/uploads/media/route.ts",
       "kind": "handler",
-      "sha256": "c2284f35837c26d95cef84f600ad079403e170a3603b85ad629f6fc8f84507c0",
+      "sha256": "bbcfcd0c3807ae44fca4059fd11be5128f618435e8c2cac9ad30408605bb150e",
       "migration": "unverified",
       "actionParity": "pending"
     },
