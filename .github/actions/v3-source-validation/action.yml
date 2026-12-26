@@ -17,6 +17,9 @@ runs:
           git diff --no-ext-diff -- "${files[@]}"
           git restore --worktree -- "${files[@]}"
         fi
+    - name: Verify migration filename integrity
+      shell: bash
+      run: node --test packages/database/scripts/check-migration-filenames.test.mjs
     - name: Verify canonical module discovery is current
       shell: bash
       run: node v3/scripts/extract-module-catalog.mjs --check
