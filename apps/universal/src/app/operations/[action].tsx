@@ -6,7 +6,7 @@ import {
   taskDependencyIssues,
 } from '../../data/operation-source';
 import * as Crypto from 'expo-crypto';
-import { stockPatch } from '../../data/stock-draft';
+import { stockIssueIssues, stockPatch } from '../../data/stock-draft';
 import { materialApprovalIssues } from '../../data/material-approval';
 import { useWorkspace } from '../../data/WorkspaceProvider';
 import { OperationPicker } from '../../ui/OperationPicker';
@@ -159,6 +159,10 @@ export default function OperationDraft() {
       live,
     );
     if (Object.keys(missing).length) return show(false, missing);
+    if (action === 'stock_issue_to_site') {
+      const errors = await stockIssueIssues(store, result.value.input, live);
+      return show(!Object.keys(errors).length, errors);
+    }
     if (action === 'request_approve' && reviewedSource) {
       try {
         const approvalIssues = await materialApprovalIssues(

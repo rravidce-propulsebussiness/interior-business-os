@@ -100,6 +100,12 @@ const observations = {
     'apps/universal/src/data/operation-source.test.mjs',
     'Verify dependency cycles, current versions and receipts on staging',
   ],
+  inventory_movements: [
+    'Local site issue checks for approved route, lot and remaining quantity',
+    'local',
+    'apps/universal/src/data/stock-draft.test.mjs',
+    'Verify live source balance, commit authority and receipts on staging',
+  ],
   'operation-stock-workspaces': [
     'Offline transfer rejects identical stores after reload',
     'browser',

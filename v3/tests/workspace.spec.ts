@@ -1514,3 +1514,40 @@ test('offline task dependency review keeps links inside the project', async ({
   await expect(page.getByText(/draft passes the existing/)).toBeVisible();
   await context.setOffline(false);
 });
+
+test('offline site issue respects the remaining request approval', async ({
+  page,
+  context,
+}) => {
+  const choose = (field: string, name: string) =>
+    page
+      .getByTestId('reference-' + field)
+      .getByRole('button', { name, exact: true })
+      .click();
+  const validate = async () => {
+    await saved(page);
+    await page.getByRole('button', { name: 'Validate draft' }).click();
+  };
+  await page.goto('/operations/stock_issue_to_site');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await choose('project_id', 'Villa interior test');
+  await choose('lot_id', 'VILLA-LOT-01');
+  await choose('source_location_id', 'Villa store');
+  await choose('destination_location_id', 'Villa annex');
+  await choose('request_item_id', 'Villa cement allocation');
+  await page.getByRole('textbox', { name: 'Received by *' }).fill('Test team');
+  await page.getByRole('textbox', { name: 'Reason *' }).fill('Stage delivery');
+  const quantity = page.getByRole('textbox', { name: 'Quantity *' });
+  await quantity.fill('2.000002');
+  await saved(page);
+  await page.reload();
+  await validate();
+  await expect(
+    page.getByText(/within the approved balance/).first(),
+  ).toBeVisible();
+  await quantity.fill('2.000001');
+  await validate();
+  await expect(page.getByText(/draft passes the existing/)).toBeVisible();
+  await context.setOffline(false);
+});
