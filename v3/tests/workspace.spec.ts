@@ -646,11 +646,16 @@ test('factory labels print one complete piece per selected paper size', async ({
   await expect(
     page.getByText('Labels 1–7 of 7', { exact: true }),
   ).toBeVisible();
-  const opened = page.waitForEvent('popup');
-  await page
+  const printLabels = page
     .getByRole('button', { name: 'Print draft / save PDF', exact: true })
-    .last()
-    .click();
+    .last();
+  await expect(page.getByText(/Unplaced panels: WR-BP/)).toBeVisible();
+  await expect(printLabels).toBeDisabled();
+  await page.getByRole('button', { name: '8 × 6 ft board' }).click();
+  await expect(page.getByTestId('board-count')).toContainText('7 pieces');
+  await expect(printLabels).toBeEnabled();
+  const opened = page.waitForEvent('popup');
+  await printLabels.click();
   const printPage = await opened;
   await expect(printPage.locator('article.label')).toHaveCount(7);
   await printPage.emulateMedia({ media: 'print' });

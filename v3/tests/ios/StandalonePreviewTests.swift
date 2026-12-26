@@ -12,9 +12,9 @@ final class StandalonePreviewTests: XCTestCase {
     private lazy var app = XCUIApplication(bundleIdentifier: bundleIdentifier)
     private enum AcceptanceFailure: Error { case prerequisite }
 
-    private func require(_ condition: Bool, _ message: String) throws {
+    private func require(_ condition: Bool, _ message: String, file: StaticString = #filePath, line: UInt = #line) throws {
         guard condition else {
-            XCTFail(message)
+            XCTFail(message, file: file, line: line)
             throw AcceptanceFailure.prerequisite
         }
     }
@@ -30,9 +30,9 @@ final class StandalonePreviewTests: XCTestCase {
     }
 
     @discardableResult
-    private func wait(_ labels: [String], timeout: TimeInterval = 30) throws -> XCUIElement {
+    private func wait(_ labels: [String], timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) throws -> XCUIElement {
         let result = element(labels)
-        try require(result.waitForExistence(timeout: timeout), "Expected synthetic preview control is missing")
+        try require(result.waitForExistence(timeout: timeout), "Expected synthetic preview control is missing", file: file, line: line)
         return result
     }
 
@@ -61,7 +61,7 @@ final class StandalonePreviewTests: XCTestCase {
         control.tap()
     }
 
-    private func route(_ path: String, title: String) throws {
+    private func route(_ path: String, title: String, file: StaticString = #filePath, line: UInt = #line) throws {
         let paths = ["/modules/leads", "/settings", "/quotations", "/boq"]
         try require(paths.contains(path), "Only fixed synthetic preview routes are permitted")
         guard let url = URL(string: "businessosv3dev://" + path) else {
@@ -69,7 +69,7 @@ final class StandalonePreviewTests: XCTestCase {
         }
         app.open(url)
         try require(app.wait(for: .runningForeground, timeout: 30), "Preview is not in the foreground")
-        try wait([title])
+        try wait([title], file: file, line: line)
     }
 
     private func createDraft(_ value: String) throws {
