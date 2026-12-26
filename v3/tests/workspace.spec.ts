@@ -1350,3 +1350,27 @@ test('work orders and measured quantities survive offline review', async ({
   await validate();
   await context.setOffline(false);
 });
+
+test('handover review retains an unchanged warranty boundary offline', async ({
+  page,
+  context,
+}) => {
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).click();
+  await page.goto('/operations/handover_save');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await click('Villa handover checklist');
+  await expect(page.getByText('Selected version 1')).toBeVisible();
+  const end = page.getByRole('textbox', { name: 'Warranty end' });
+  await end.fill('2028-02-28');
+  await saved(page);
+  await page.reload();
+  await click('Validate draft');
+  await expect(page.getByText(/Blank dates keep saved/).first()).toBeVisible();
+  await end.fill('2029-02-28');
+  await saved(page);
+  await click('Validate draft');
+  await expect(page.getByText(/draft passes the existing/)).toBeVisible();
+  await context.setOffline(false);
+});

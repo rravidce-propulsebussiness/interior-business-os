@@ -40,3 +40,29 @@ test('original keys are unique and handover reviews cannot be blank', () => {
   assert.ok(issues.results);
   assert.ok(issues.materials_review);
 });
+
+test('blank warranty fields retain dates from the same handover', () => {
+  const values = { warranty_start: '2028-02-29', warranty_end: '2029-02-28' };
+  for (const action of ['handover_save', 'handover_approve']) {
+    const original = { ...source, values };
+    const review = (warranty_start, warranty_end) =>
+      checklistIssues(action, original, {
+        ...answers('pass'),
+        warranty_start,
+        warranty_end,
+      });
+    assert.ok(review('', '2028-02-28').warranty_end);
+    assert.ok(review('2029-03-01', '').warranty_start);
+    assert.ok(review('2029-02-29', '').warranty_start);
+    assert.deepEqual(review('', '2028-02-29'), {});
+    assert.deepEqual(review('2029-03-01', '2030-03-01'), {});
+    assert.deepEqual(review('', ''), {});
+  }
+});
+
+test('flat handover records also retain saved dates', () => {
+  const original = { ...source, warranty_end: '2029-02-28' };
+  const draft = { ...answers('pass'), warranty_start: '2030-01-01' };
+  assert.ok(checklistIssues('handover_save', original, draft).warranty_start);
+  assert.deepEqual(checklistIssues('inspection_save', original, draft), {});
+});

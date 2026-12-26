@@ -138,6 +138,7 @@ export async function seedDemoWorkspace(store: ScopedWorkspaceStore) {
       status: 'draft',
       data: {
         name: second ? 'Office handover checklist' : 'Villa handover checklist',
+        values: { warranty_start: '2028-02-29', warranty_end: '2029-02-28' },
         version: 1,
         checklist: [{ key: 'entry_door', required: true }],
       },

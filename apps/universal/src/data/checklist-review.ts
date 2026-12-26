@@ -1,4 +1,31 @@
+import { calendarDate } from './calendar-date.ts';
 import type { WorkspaceData } from './workspace-types.ts';
+
+function warrantyIssues(
+  source: WorkspaceData,
+  data: WorkspaceData,
+  issues: Record<string, string>,
+) {
+  const saved = source.values;
+  let previous = source;
+  if (saved && typeof saved === 'object' && !Array.isArray(saved))
+    previous = saved;
+  const effective = (key: string) => {
+    const raw = data[key];
+    const date = raw === '' || raw == null ? previous[key] : raw;
+    if (date == null || date === '') return '';
+    if (typeof date === 'string' && calendarDate(date)) return date;
+    issues[key] = 'Review the warranty date. Use YYYY-MM-DD.';
+    return '';
+  };
+  const start = effective('warranty_start');
+  const end = effective('warranty_end');
+  if (start && end && start > end) {
+    const field = data.warranty_end ? 'warranty_end' : 'warranty_start';
+    issues[field] =
+      'Warranty end must be on or after the start. Blank dates keep saved values.';
+  }
+}
 
 export function frozenChecklist(source: WorkspaceData) {
   const rows = source.checklist;
@@ -59,6 +86,8 @@ export function checklistIssues(
   }
   if (seen.size !== keys.size)
     issues.results = 'Include every item from the original checklist.';
+  if (action === 'handover_save' || handover)
+    warrantyIssues(source, data, issues);
   if (handover) {
     for (const key of ['commercial_review', 'materials_review']) {
       const text = data[key];
