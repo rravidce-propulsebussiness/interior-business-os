@@ -764,8 +764,16 @@ test('a local project pins its customer and quotation amount offline', async ({
   await expect(
     page.getByText('Saved on this device', { exact: true }),
   ).toBeVisible();
+  await click('Add milestone');
+  await page.getByRole('textbox', { name: 'Name *', exact: true }).fill('Site');
+  await page.getByRole('textbox', { name: 'Planned start' }).fill('2028-02-29');
+  await page.getByRole('textbox', { name: 'Planned end' }).fill('2028-03-01');
+  await expect(
+    page.getByText('Saved on this device', { exact: true }),
+  ).toBeVisible();
   await page.goto('/modules/projects');
   await click('Open East villa');
+  await expect(page.getByRole('button', { name: '1. Site' })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue(
     'East villa',
   );

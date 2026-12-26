@@ -1,5 +1,8 @@
 import { isEstimateDraft } from './estimate-drafts.ts';
-import type { WorkspaceData } from './workspace-types.ts';
+import type {
+  ScopedWorkspaceStore,
+  WorkspaceData,
+} from './workspace-types.ts';
 
 type Customer = {
   id: string;
@@ -56,4 +59,23 @@ export function projectSource(
     site_address: '',
     notes: '',
   };
+}
+
+type SourceReader = Pick<ScopedWorkspaceStore, 'get' | 'getDraft'>;
+
+export async function readProjectSource(store: SourceReader, quoteId: string) {
+  const quote = await store.getDraft('quotations', quoteId);
+  const id = quote?.data.customerId;
+  if (!quote || typeof id !== 'string' || !id)
+    throw new Error('Select a saved customer.');
+  // The customer register gives a local edit precedence over the base record.
+  // Do not silently fall back to a base row hidden by a more recent edit.
+  const customer =
+    (await store.getDraft('customers', id)) ??
+    (await store.get('customers', id));
+  if (!customer) throw new Error('Customer unavailable.');
+  const latest = await store.getDraft('quotations', quoteId);
+  if (latest?.revision !== quote.revision)
+    throw new Error('The quotation changed during selection.');
+  return { quote, customer };
 }

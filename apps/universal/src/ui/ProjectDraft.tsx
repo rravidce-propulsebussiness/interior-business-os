@@ -1,11 +1,12 @@
 import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Text } from 'react-native';
-import { projectSource } from '../data/project-source';
+import { projectSource, readProjectSource } from '../data/project-source';
 import { useDraft } from '../data/use-draft';
 import { useWorkspace } from '../data/WorkspaceProvider';
 import { constructionQuote, interiorQuote, inr } from '../domain/calculators';
 import { Badge, Button, Card, Field, Notice, Screen, ui } from './components';
+import { ProjectTimeline } from './ProjectTimeline';
 import { DraftRecovery } from './DraftRecovery';
 
 export function ProjectDraft({ quoteId }: { quoteId: string }) {
@@ -19,14 +20,8 @@ export function ProjectDraft({ quoteId }: { quoteId: string }) {
     setBusy(true);
     setError('');
     try {
-      const quote = await store.getDraft('quotations', quoteId);
-      const id = quote?.data.customerId;
-      if (!quote || typeof id !== 'string') throw new Error();
-      const customer =
-        quote.data.customerSource === 'local-draft'
-          ? await store.getDraft('customers', id)
-          : await store.get('customers', id);
-      if (!customer || !isCurrentScope(store)) throw new Error();
+      const { quote, customer } = await readProjectSource(store, quoteId);
+      if (!isCurrentScope(store)) return;
       const amount =
         quote.data.mode === 'construction'
           ? constructionQuote(quote.data).total
@@ -88,6 +83,13 @@ export function ProjectDraft({ quoteId }: { quoteId: string }) {
             onChange={(notes) => update({ notes })}
           />
         </Card>
+      )}
+      {ready && linked && (
+        <ProjectTimeline
+          data={data}
+          update={update}
+          saved={status === 'saved'}
+        />
       )}
       <Button
         title="Open source quotation"

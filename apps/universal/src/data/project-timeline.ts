@@ -1,0 +1,74 @@
+import type { WorkspaceData } from './workspace-types.ts';
+
+export function milestoneRows(value: unknown): WorkspaceData[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return null;
+  const ids = new Set<string>();
+  for (const row of value) {
+    if (
+      !row ||
+      typeof row !== 'object' ||
+      Array.isArray(row) ||
+      typeof row.id !== 'string' ||
+      !row.id ||
+      ids.has(row.id)
+    )
+      return null;
+    ids.add(row.id);
+  }
+  return value;
+}
+
+function calendarDate(value: string) {
+  if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(value + 'T00:00:00Z');
+  if (!Number.isFinite(time)) return false;
+  return new Date(time).toISOString().startsWith(value);
+}
+
+export function milestoneIssues(row: WorkspaceData) {
+  const issues: Record<string, string> = {};
+  if (typeof row.name !== 'string' || !row.name.trim())
+    issues.name = 'Enter a milestone name.';
+  const start = String(row.planned_start ?? '');
+  const end = String(row.planned_end ?? '');
+  if (!calendarDate(start)) issues.planned_start = 'Use a valid YYYY-MM-DD.';
+  if (!calendarDate(end)) issues.planned_end = 'Use a valid YYYY-MM-DD.';
+  if (!issues.planned_start && !issues.planned_end && start > end)
+    issues.planned_end = 'End date must be on or after the start date.';
+  return issues;
+}
+
+export function moveMilestone(
+  rows: WorkspaceData[],
+  index: number,
+  step: -1 | 1,
+) {
+  const destination = index + step;
+  if (!rows[index] || !rows[destination]) return rows;
+  const next = rows.slice();
+  next[index] = rows[destination]!;
+  next[destination] = rows[index]!;
+  return next;
+}
+
+export function timelineSummary(rows: WorkspaceData[]) {
+  if (
+    !rows.length ||
+    rows.some((row) => Object.keys(milestoneIssues(row)).length)
+  )
+    return null;
+  const starts = rows.map((row) => String(row.planned_start)).sort();
+  const ends = rows.map((row) => String(row.planned_end)).sort();
+  return {
+    start: starts[0]!,
+    end: ends[ends.length - 1]!,
+    lines: rows.map((row, index) => [
+      index + 1,
+      String(row.name),
+      String(row.planned_start),
+      String(row.planned_end),
+      String(row.description ?? ''),
+    ]),
+  };
+}

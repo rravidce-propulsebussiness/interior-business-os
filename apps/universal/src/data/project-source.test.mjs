@@ -4,6 +4,7 @@ import {
   customerLink,
   projectQuotationId,
   projectSource,
+  readProjectSource,
 } from './project-source.ts';
 
 const customer = {
@@ -46,4 +47,29 @@ test('rejects invalid source references and non-positive estimates', () => {
   for (const amount of ['0', '-1', 'NaN', ''])
     assert.throws(() => projectSource(quote, customer, amount));
   assert.throws(() => projectSource({ ...quote, id: 'bad' }, customer, '1'));
+});
+
+test('customer draft takes precedence over a previously linked record', async () => {
+  const record = { ...customer, confirmation: 'server' };
+  const source = { ...quote, data: { ...quote.data, ...customerLink(record) } };
+  const result = await readProjectSource(
+    {
+      getDraft: async (module) => (module === 'quotations' ? source : customer),
+      get: async () => assert.fail('Shadowed record must not be read'),
+    },
+    source.id,
+  );
+  assert.throws(() => projectSource(result.quote, result.customer, '100'));
+});
+
+test('an edit during customer lookup invalidates the selection', async () => {
+  let revision = quote.revision;
+  const store = {
+    getDraft: async (module) => {
+      if (module === 'quotations') return { ...quote, revision };
+      revision++;
+      return customer;
+    },
+  };
+  await assert.rejects(readProjectSource(store, quote.id), /changed/);
 });

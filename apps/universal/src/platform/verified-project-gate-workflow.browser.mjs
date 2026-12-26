@@ -376,6 +376,11 @@ test('rendered gate explicit failed-editor reload uses the saved draft without a
       exact: true,
     })
     .click();
+  assert.equal(
+    await page.getByLabel('Notes', { exact: true }).inputValue(),
+    'My stale unsaved input',
+  );
+  await page.getByRole('button', { name: 'Confirm discard' }).click();
   await page.waitForFunction(
     () =>
       document.querySelector('[aria-label="Notes"]')?.value ===
@@ -778,6 +783,8 @@ test('rendered retired failed input keeps its exact discard action reachable aft
   await page
     .getByRole('button', { name: 'Discard my unsaved input', exact: true })
     .click();
+  assert.ok(!(await page.textContent('body')).includes(secret));
+  await page.getByRole('button', { name: 'Confirm discard' }).click();
   await page.waitForFunction(async () => {
     try {
       await window.fixture.store.flush();

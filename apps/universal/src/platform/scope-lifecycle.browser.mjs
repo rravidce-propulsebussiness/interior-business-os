@@ -311,6 +311,8 @@ test('a conflicting editor keeps raw input until explicit reload and can edit th
       name: 'Discard my unsaved edits and reload saved draft',
     })
     .click();
+  assert.equal(await page.evaluate(() => window.fixture.draft.status), 'error');
+  await page.getByRole('button', { name: 'Confirm discard' }).click();
   await page.waitForFunction(() => window.fixture.draft.status === 'saved');
   assert.equal(
     await page.evaluate(() => window.fixture.draft.data.name),
@@ -443,6 +445,8 @@ test('reload cancelled by a failed account switch leaves the raw input editable 
       name: 'Discard my unsaved edits and reload saved draft',
     })
     .click();
+  assert.equal(await page.evaluate(() => window.fixture.draft.status), 'error');
+  await page.getByRole('button', { name: 'Confirm discard' }).click();
   await page.waitForFunction(() => window.fixture.draft.status === 'saved');
   assert.equal(
     await page.evaluate(() => window.fixture.draft.data.name),
