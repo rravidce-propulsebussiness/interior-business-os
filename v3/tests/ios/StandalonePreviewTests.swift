@@ -62,12 +62,13 @@ final class StandalonePreviewTests: XCTestCase {
         control.tap()
     }
 
-    private func route(_ path: String, title: String, file: StaticString = #filePath, line: UInt = #line) throws {
+    private func route(_ path: String, title: String) throws {
         let paths = ["/modules/leads", "/settings", "/quotations", "/boq"]
         try require(paths.contains(path), "Only fixed synthetic preview routes are permitted")
-        let navigation = app.descendants(matching: .scrollView)
+        // Fabric attaches this identifier to its wrapper, which need not be a scrollView.
+        let navigation = app.descendants(matching: .any)
             .matching(identifier: "workspace-navigation").firstMatch
-        try require(navigation.waitForExistence(timeout: 30), "Preview navigation is missing", file: file, line: line)
+        try require(navigation.waitForExistence(timeout: 30), "Preview navigation is missing")
         let link = navigation.descendants(matching: .any)
             .matching(identifier: "workspace-nav:" + path).firstMatch
         // This harness selects a phone, where the ordinary navigation scrolls
@@ -77,14 +78,14 @@ final class StandalonePreviewTests: XCTestCase {
             if attempt < 12 { navigation.swipeLeft() }
             else { navigation.swipeRight() }
         }
-        try require(link.exists && link.isHittable, "Preview navigation item is unreachable", file: file, line: line)
+        try require(link.exists && link.isHittable, "Preview navigation item is unreachable")
         link.tap()
         let content = app.descendants(matching: .any)
             .matching(identifier: "workspace-content").firstMatch
         let heading = content.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@", title)
         ).firstMatch
-        try require(heading.waitForExistence(timeout: 30), "Preview destination did not open", file: file, line: line)
+        try require(heading.waitForExistence(timeout: 30), "Preview destination did not open")
     }
 
     private func waitForLeadRegister() throws {

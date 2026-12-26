@@ -305,6 +305,45 @@ jobs:
               },
               'cleanupFailure': {'owned-simulator-cleanup-unverified'},
           }
+          stage_labels = {
+              'launch', 'draft-a', 'quotation', 'boq', 'workspace-b',
+              'restart-a', 'recover-calculations', 'restart-b', 'complete',
+          }
+          diagnostic_categories = {
+              'test-source-error', 'module-unavailable', 'symbol-unavailable',
+              'type-mismatch', 'member-unavailable', 'actor-isolation',
+              'assertion-failure',
+          }
+
+          def validated_runtime_details(report):
+              details = {}
+              if 'stages' in report:
+                  stages = report['stages']
+                  if (type(stages) is not list or len(stages) > 32
+                          or any(type(stage) is not str or stage not in stage_labels
+                                 for stage in stages)):
+                      raise ValueError()
+                  details['stages'] = stages
+              if 'testDiagnostics' in report:
+                  diagnostics = report['testDiagnostics']
+                  if type(diagnostics) is not list or len(diagnostics) > 20:
+                      raise ValueError()
+                  for item in diagnostics:
+                      if (type(item) is not dict
+                              or set(item) != {'source', 'line', 'column', 'category'}
+                              or type(item['source']) is not str
+                              or item['source'] != 'StandalonePreviewTests.swift'
+                              or type(item['line']) is not int
+                              or not 0 <= item['line'] <= 999999
+                              or (item['column'] is not None and (
+                                  type(item['column']) is not int
+                                  or not 0 <= item['column'] <= 999999))
+                              or type(item['category']) is not str
+                              or item['category'] not in diagnostic_categories):
+                          raise ValueError()
+                  details['testDiagnostics'] = diagnostics
+              return details
+
           source = os.environ.get('GITHUB_SHA', '')
           valid_source = re.fullmatch(r'[a-f0-9]{40}', source) is not None
           safe = {
@@ -357,6 +396,7 @@ jobs:
                   if (isinstance(cleanup, dict)
                           and type(cleanup.get('deletedOwnedSimulator')) is bool):
                       safe['deletedOwnedSimulator'] = cleanup['deletedOwnedSimulator']
+                  safe.update(validated_runtime_details(report))
           except (OSError, ValueError, UnicodeError, RecursionError):
               safe = {
                   'sourceCommit': source if valid_source else 'unavailable',
@@ -479,6 +519,45 @@ jobs:
               },
               'cleanupFailure': {'owned-simulator-cleanup-unverified'},
           }
+          stage_labels = {
+              'launch', 'draft-a', 'quotation', 'boq', 'workspace-b',
+              'restart-a', 'recover-calculations', 'restart-b', 'complete',
+          }
+          diagnostic_categories = {
+              'test-source-error', 'module-unavailable', 'symbol-unavailable',
+              'type-mismatch', 'member-unavailable', 'actor-isolation',
+              'assertion-failure',
+          }
+
+          def validated_runtime_details(report):
+              details = {}
+              if 'stages' in report:
+                  stages = report['stages']
+                  if (type(stages) is not list or len(stages) > 32
+                          or any(type(stage) is not str or stage not in stage_labels
+                                 for stage in stages)):
+                      raise ValueError()
+                  details['stages'] = stages
+              if 'testDiagnostics' in report:
+                  diagnostics = report['testDiagnostics']
+                  if type(diagnostics) is not list or len(diagnostics) > 20:
+                      raise ValueError()
+                  for item in diagnostics:
+                      if (type(item) is not dict
+                              or set(item) != {'source', 'line', 'column', 'category'}
+                              or type(item['source']) is not str
+                              or item['source'] != 'StandalonePreviewTests.swift'
+                              or type(item['line']) is not int
+                              or not 0 <= item['line'] <= 999999
+                              or (item['column'] is not None and (
+                                  type(item['column']) is not int
+                                  or not 0 <= item['column'] <= 999999))
+                              or type(item['category']) is not str
+                              or item['category'] not in diagnostic_categories):
+                          raise ValueError()
+                  details['testDiagnostics'] = diagnostics
+              return details
+
           source = os.environ.get('GITHUB_SHA', '')
           valid_source = re.fullmatch(r'[a-f0-9]{40}', source) is not None
           result = os.environ.get('V3_IOS_JOB_RESULT', '')
@@ -500,7 +579,10 @@ jobs:
                       'physicalDeviceVerified', 'productionReleaseAccepted',
                       'deletedOwnedSimulator',
                   }
-                  allowed = {'sourceCommit', 'reportStatus', 'xcodebuildExitCode'} | set(enums) | booleans
+                  allowed = {
+                      'sourceCommit', 'reportStatus', 'xcodebuildExitCode',
+                      'stages', 'testDiagnostics',
+                  } | set(enums) | booleans
                   if (type(report) is not dict or set(report) - allowed
                           or report.get('sourceCommit') != source
                           or type(report.get('reportStatus')) is not str
@@ -520,6 +602,7 @@ jobs:
                           type(report['xcodebuildExitCode']) is not int or
                           not -255 <= report['xcodebuildExitCode'] <= 255):
                       raise ValueError()
+                  validated_runtime_details(report)
                   safe.update(report)
           except (ValueError, UnicodeError, RecursionError):
               safe['reportStatus'] = 'invalid-step-output'

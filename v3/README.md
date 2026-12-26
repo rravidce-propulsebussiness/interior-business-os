@@ -6,6 +6,57 @@ canonical backend and shared calculation engines are being integrated on
 `business-os-v3`. Production replacement and repository cleanup remain gated on
 the acceptance work below.
 
+## Current acceptance checkpoint
+
+The latest reviewed application source is
+[1e575f72](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/1e575f72cb0cee826ed77a033860cc8b0e6e01af).
+Its shared source checks, browser suite and standalone Android emulator gate
+passed. iOS compiled as an unsigned standalone simulator application, but its
+runtime acceptance failed at the first Settings navigation. Production release,
+complete module parity, hosted staging and physical-device acceptance remain
+**false**.
+
+| Evidence                            | Actual result                                                                                                                                                  |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shared source at 1e575f72           | 527 Node checks; 101 Android and 48 iOS harness checks; 652 universal tests; 1,733 canonical tests; 13 webhook tests; formatting, lint and strict types passed |
+| Browser at 1e575f72                 | 122 storage tests and 33 rendered Playwright tests passed; web, Android JavaScript and iOS JavaScript exports passed                                           |
+| Android at 1e575f72                 | Development APK compiled; strict synthetic emulator offline/recovery/encryption gate passed; production signing and physical-device acceptance unverified      |
+| iOS at 1e575f72                     | App compilation/package checks passed; XCTest ran and failed during first Settings navigation; exit 65                                                         |
+| BOQ at 1e575f72                     | 291 tests in 30 files passed, including 16 measured RCC cases                                                                                                  |
+| Retained Android client at 1e575f72 | 1,413 JVM tests passed, including seven request-body retry/unknown-outcome cases                                                                               |
+| Full Foundation at 6f714b1b         | 9,209 tests in 609 files; 396 migrations; five concurrency groups; legacy browser 42 passed and 93 skipped                                                     |
+
+These suites overlap and are not additive unique coverage. The full Foundation
+result belongs to its listed earlier source; it is not relabeled as a new
+execution for a later commit. All 39 live-auth browser workflow instances were
+skipped. Password-recovery fixtures do not establish database disaster recovery.
+
+The exact saved iOS artifact was retrieved through read-only CI and its ZIP
+digest matched GitHub metadata. It records only the "launch" stage and an
+assertion at Swift caller line 226. The app had reached its first Settings
+navigation, but the forwarded caller location collapsed three possible
+assertions into one. The replacement test queries the exact navigation
+identifier without constraining the Fabric wrapper to a scroll-view element,
+and retains each assertion's actual source location. The existing compact
+report now carries only validated stage names and fixed-source diagnostics.
+This correction still requires a new simulator result; none of the original
+acceptance conditions or deadlines is relaxed. The one-use archived-diagnostic
+job was removed after its evidence was captured.
+
+Repository metadata was refreshed across all 765 branches. There are 45 open
+pull requests, including draft migration PR760, and four obsolete PRs have been
+closed with explanations. No branch has been deleted and main is unchanged.
+The older December25 recovery bundle and audit ZIP are present in Library by
+exact filename and size. Their bytes were not re-downloaded in this check.
+The newer locally verified December26 bundle remains unuploaded because the
+execution workspace is offline; it must not be described as safely retained
+outside that workspace.
+
+The module catalog remains an inventory: all 260 screen/handler parity entries
+and 273 canonical server actions still require complete behavioral acceptance.
+Partial shared workflows and synthetic passing tests do not certify the rest
+of the application.
+
 ## Single frontend development entry point
 
 `pnpm dev` launches the universal native development client only. Use
