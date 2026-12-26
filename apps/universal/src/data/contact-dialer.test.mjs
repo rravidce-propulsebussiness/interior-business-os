@@ -26,17 +26,17 @@ function harness(row = record()) {
 }
 
 test('confirmed lead and customer numbers use the ordinary phone dialer', async () => {
-  for (const module of ['leads', 'customers']) {
-    const { store, devices, calls } = harness(record(module));
+  for (const moduleId of ['leads', 'customers']) {
+    const { store, devices, calls } = harness(record(moduleId));
     assert.equal(
-      confirmedContactPhone(record(module), module, 'contact-1'),
+      confirmedContactPhone(record(moduleId), moduleId, 'contact-1'),
       phone,
     );
     await openConfirmedContactDialer(
       store,
       devices,
       () => {},
-      module,
+      moduleId,
       'contact-1',
       phone,
     );
