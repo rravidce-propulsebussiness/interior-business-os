@@ -375,9 +375,19 @@ test('edit expiry removes private raw input while the separate confirmed read re
     active: window.fixture.store.isActive(),
   }));
   assert.equal(state.active, true);
-  assert.match(state.text, /Confirmed lead A/);
   assert.ok(!state.text.includes('Unsubmitted private note'));
   assert.deepEqual(state.values, []);
+  // A retired edit grant invalidates the generation. The separate confirmed
+  // read must return under the still-live read grant, not a stale snapshot.
+  await page.waitForFunction(() =>
+    document.body.textContent.includes('Confirmed lead A'),
+  );
+  assert.equal(await page.locator('input,textarea').count(), 0);
+  assert.ok(
+    !(await page.locator('body').textContent()).includes(
+      'Unsubmitted private note',
+    ),
+  );
   assert.equal(
     await page
       .getByRole('button', { name: 'Submit lead update', exact: true })

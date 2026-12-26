@@ -70,8 +70,7 @@ export async function readProjectSource(store: SourceReader, quoteId: string) {
   const customer =
     (await store.getDraft('customers', id)) ??
     (await store.get('customers', id));
-  if (!customer || customer.id !== id)
-    throw new Error('Customer unavailable.');
+  if (!customer || customer.id !== id) throw new Error('Customer unavailable.');
   const latest = await store.getDraft('quotations', quoteId);
   if (
     latest?.id !== quoteId ||

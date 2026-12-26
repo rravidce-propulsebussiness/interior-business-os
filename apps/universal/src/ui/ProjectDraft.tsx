@@ -23,7 +23,10 @@ export function ProjectDraft({ quoteId }: { quoteId: string }) {
     if (!attempt) return;
     let error = '';
     try {
-      const { quote, customer } = await readProjectSource(attempt.store, quoteId);
+      const { quote, customer } = await readProjectSource(
+        attempt.store,
+        quoteId,
+      );
       if (
         !attempt.isCurrent() ||
         !isCurrentScope(attempt.store, attempt.devices, generation)

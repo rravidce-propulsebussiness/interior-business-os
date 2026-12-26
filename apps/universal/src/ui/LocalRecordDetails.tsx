@@ -32,9 +32,7 @@ export function LocalRecordDetails({
     let active = true;
     const owner = query.store;
     const current = () =>
-      active &&
-      owner !== null &&
-      isCurrentScope(owner, undefined, generation);
+      active && owner !== null && isCurrentScope(owner, undefined, generation);
     if (owner && !switching) {
       void owner
         .get(query.moduleId, query.id)

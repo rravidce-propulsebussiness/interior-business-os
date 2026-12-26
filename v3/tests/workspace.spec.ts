@@ -832,9 +832,7 @@ test('a local project pins its customer and quotation amount offline', async ({
   await expect(
     page.getByText('Completion draft · Pending QC', { exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByText(/Completion draft · 2026-01-01/),
-  ).toBeVisible();
+  await expect(page.getByText(/Completion draft · 2026-01-01/)).toBeVisible();
   await expect(
     page.getByText('inspection-note.txt · Selected evidence', { exact: true }),
   ).toBeVisible();

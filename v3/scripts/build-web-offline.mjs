@@ -24,19 +24,26 @@ const paths = (await files(root))
   .filter((path) => !path.endsWith('.map'))
   .sort();
 const digest = createHash('sha256');
+// A changed worker policy must not reuse the active worker's cache namespace.
+digest.update(await readFile(new URL(import.meta.url)));
 for (const path of paths) {
   digest.update(relative(root, path));
   digest.update(await readFile(path));
 }
 const version = digest.digest('hex').slice(0, 20);
-const urls = paths.map(
-  (path) => '/' + relative(root, path).split(sep).join('/'),
-);
+const urls = [
+  ...paths.map((path) => '/' + relative(root, path).split(sep).join('/')),
+  '/offline.js',
+];
 const worker = `/* Generated from the exact Expo export. Only application-shell assets are cached. */
 const CACHE = 'business-os-v3-shell-${version}';
 const ASSETS = ${JSON.stringify(urls)};
 const STATIC = new Set(ASSETS);
-const workspacePath = (path) => /^\\/(?:$|modules(?:\\/|$)|operations(?:\\/|$)|quotations$|boq$|rcc$|cutlist$|manufacturing$|settings$|login$|documents$)/.test(path);
+const workspacePath = (path) => /^\\/(?:|modules(?:\\/[a-zA-Z0-9_-]+){0,2}|operations(?:\\/[a-zA-Z0-9_-]+)?|quotations|boq|rcc|cutlist|manufacturing|settings|login|documents|lead-create|lead-draft|leads|fixture)\\/?$/.test(path);
+// Only the two batch screens accept an exact, non-secret navigation parameter.
+// The response is always the generic application shell, never a query response.
+const batchSearch = /^\\?batch=(?:working-cutlist|batch-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/;
+const workspaceNavigation = (url) => workspacePath(url.pathname) && (!url.search || ((url.pathname === '/cutlist' || url.pathname === '/manufacturing') && batchSearch.test(url.search)));
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)));
 });
@@ -46,10 +53,10 @@ self.addEventListener('activate', event => {
 });
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.origin !== self.location.origin || url.search) return;
-  if (event.request.mode === 'navigate' && workspacePath(url.pathname)) {
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (event.request.mode === 'navigate' && workspaceNavigation(url)) {
     event.respondWith(caches.open(CACHE).then(cache => cache.match('/index.html')).then(response => response || fetch(event.request)));
-  } else if (STATIC.has(url.pathname)) {
+  } else if (!url.search && STATIC.has(url.pathname)) {
     event.respondWith(caches.open(CACHE).then(cache => cache.match(url.pathname)).then(response => response || fetch(event.request)));
   }
 });
