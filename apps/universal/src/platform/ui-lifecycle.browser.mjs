@@ -34,7 +34,7 @@ before(async () => {
       }]));
       fixture.currentStore = fixture.stores.A;
       fixture.callReads=[];
-      if(new URL(location.href).searchParams.get('mode')==='calling')window.fetch=(url,init)=>{const request=new URL(url);if(request.origin!=='https://staging.example.test'||request.pathname!=='/api/universal/calling/read'||init.method!=='GET')throw Error('Unexpected calling request');const pending=deferred();fixture.callReads.push({query:Object.fromEntries(request.searchParams),scope:fixture.auth.scope.capture(),...pending});return pending.promise;};
+      if(new URL(location.href).searchParams.get('mode')==='calling')window.fetch=(url,init)=>{const request=new URL(url);if(request.origin!=='https://staging.example.test'||request.pathname!=='/api/universal/calling/read'||init.method!=='GET')throw Error('Unexpected calling request');const pending=deferred();fixture.callReads.push({query:Object.fromEntries(request.searchParams),scope:fixture.auth.scope.capture(),signal:init.signal,...pending});return pending.promise;};
       fixture.respondCalling=(index,value)=>{const item=fixture.callReads[index];item.resolve(Response.json({version:1,requestId:item.query.requestId,scope:{userId:item.scope.userId,organizationId:item.scope.organizationId},action:item.query.action,...value}));};
     `,
     'react-native': `
@@ -667,6 +667,7 @@ test('calling screen clears line choices on background and connection changes', 
     .click();
   await page.waitForFunction(() => window.fixture.callReads.length === 2);
   await page.evaluate(() => window.fixture.setCallingOnline(false));
+  await page.waitForFunction(() => window.fixture.callReads[1].signal.aborted);
   await page.evaluate(
     (id) => window.fixture.respondCalling(1, { lines: [id] }),
     reviewedLine,

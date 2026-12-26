@@ -26,6 +26,7 @@ export function StagingCallingRead({
   const committed = useRef<typeof view | null>(null);
   const sequence = useRef(0);
   const pending = useRef(false);
+  const activeRead = useRef<AbortController | null>(null);
   const expiry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [snapshot, setSnapshot] = useState<
     (Feedback & { view: typeof view }) | null
@@ -36,6 +37,8 @@ export function StagingCallingRead({
     const invalidate = () => {
       sequence.current += 1;
       pending.current = false;
+      activeRead.current?.abort();
+      activeRead.current = null;
       if (expiry.current !== null) clearTimeout(expiry.current);
       expiry.current = null;
     };
@@ -76,12 +79,15 @@ export function StagingCallingRead({
     )
       return;
     const attempt = ++sequence.current;
+    const controller = new AbortController();
+    activeRead.current = controller;
     pending.current = true;
     if (expiry.current !== null) clearTimeout(expiry.current);
     expiry.current = null;
     const current = () =>
       committed.current === view &&
       sequence.current === attempt &&
+      !controller.signal.aborted &&
       authController.scope.isCurrent(scope) &&
       admissionLifecycle.isForeground();
     const lines = line === null ? null : (feedback?.lines ?? null);
@@ -95,7 +101,7 @@ export function StagingCallingRead({
       );
       const requestId = randomUUID();
       if (line === null) {
-        const result = await transport.lines(requestId);
+        const result = await transport.lines(requestId, controller.signal);
         if (!current()) return;
         setSnapshot({
           view,
@@ -107,7 +113,10 @@ export function StagingCallingRead({
               : 'Could not verify the reviewed calling lines.',
         });
       } else {
-        const result = await transport.incoming(requestId);
+        const result = await transport.incoming(
+          requestId,
+          controller.signal,
+        );
         if (!current()) return;
         if (
           result.kind !== 'observed' ||
@@ -153,7 +162,10 @@ export function StagingCallingRead({
           message: 'The calling observation is unavailable.',
         });
     } finally {
-      if (sequence.current === attempt) pending.current = false;
+      if (sequence.current === attempt) {
+        pending.current = false;
+        if (activeRead.current === controller) activeRead.current = null;
+      }
     }
   }
 

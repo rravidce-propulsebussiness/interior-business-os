@@ -48,16 +48,23 @@ export class CallingReadTransport {
     this.origin = configuration.enabled ? configuration.config.apiOrigin : null;
   }
 
-  incoming(requestId: string): Promise<CallingReadResult> {
-    return this.read({ action: 'incoming', requestId });
+  incoming(
+    requestId: string,
+    signal?: AbortSignal,
+  ): Promise<CallingReadResult> {
+    return this.read({ action: 'incoming', requestId }, signal);
   }
 
-  events(callId: string, requestId: string): Promise<CallingReadResult> {
-    return this.read({ action: 'events', callId, requestId });
+  events(
+    callId: string,
+    requestId: string,
+    signal?: AbortSignal,
+  ): Promise<CallingReadResult> {
+    return this.read({ action: 'events', callId, requestId }, signal);
   }
 
-  lines(requestId: string): Promise<CallingLinesResult> {
-    return this.read({ action: 'lines', requestId });
+  lines(requestId: string, signal?: AbortSignal): Promise<CallingLinesResult> {
+    return this.read({ action: 'lines', requestId }, signal);
   }
 
   isCurrent() {
@@ -66,12 +73,20 @@ export class CallingReadTransport {
     );
   }
 
-  private read(operation: CallOperation): Promise<CallingReadResult>;
-  private read(operation: LinesOperation): Promise<CallingLinesResult>;
+  private read(
+    operation: CallOperation,
+    signal?: AbortSignal,
+  ): Promise<CallingReadResult>;
+  private read(
+    operation: LinesOperation,
+    signal?: AbortSignal,
+  ): Promise<CallingLinesResult>;
   private async read(
     operation: CallOperation | LinesOperation,
+    signal?: AbortSignal,
   ): Promise<CallingReadResult | CallingLinesResult> {
     if (
+      signal?.aborted ||
       !this.origin ||
       !this.isCurrent() ||
       !validIdentity(this.owner.userId) ||
@@ -97,6 +112,9 @@ export class CallingReadTransport {
     const query: UniversalCallingQuery | UniversalCallingLinesQuery =
       parsed.data;
     const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal?.addEventListener('abort', cancel, { once: true });
+    if (signal?.aborted) cancel();
     const unsubscribe = this.tokens.scope.subscribe(() => controller.abort());
     const stopLifecycle = this.lifecycle.subscribe(() => controller.abort());
     const timeout = setTimeout(() => controller.abort(), deadlineMs);
@@ -204,6 +222,7 @@ export class CallingReadTransport {
       return unknown;
     } finally {
       clearTimeout(timeout);
+      signal?.removeEventListener('abort', cancel);
       unsubscribe();
       stopLifecycle();
       controller.abort();

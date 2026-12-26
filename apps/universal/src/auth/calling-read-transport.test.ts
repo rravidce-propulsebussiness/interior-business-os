@@ -457,3 +457,45 @@ describe('reviewed calling line transport', () => {
     expect(f.listeners.size).toBe(0);
   });
 });
+
+describe('explicit calling screen cancellation', () => {
+  it('does not dispatch a read whose screen is already retired', async () => {
+    const f = fixture(configuration, null);
+    const view = new AbortController();
+    view.abort();
+    expect(await f.transport.lines(requestId, view.signal)).toEqual({
+      kind: 'unknown',
+    });
+    expect(f.getAccessToken).not.toHaveBeenCalled();
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it.each(['token', 'network', 'body'] as const)(
+    'cancels a pending %s even if the underlying adapter ignores abort',
+    async (stage) => {
+      const f = fixture();
+      const view = new AbortController();
+      const bearer = deferred<string>();
+      const network = deferred<Response>();
+      if (stage === 'token')
+        f.getAccessToken.mockReturnValueOnce(bearer.promise);
+      if (stage === 'network') f.fetcher.mockReturnValueOnce(network.promise);
+      if (stage === 'body')
+        f.fetcher.mockResolvedValueOnce(
+          new Response(new ReadableStream(), {
+            headers: { 'content-type': 'application/json' },
+          }),
+        );
+      const pending = f.transport.incoming(requestId, view.signal);
+      if (stage !== 'token')
+        await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledTimes(1));
+      view.abort();
+      expect(await pending).toEqual({ kind: 'unknown' });
+      bearer.resolve('unsigned.fixture.signature');
+      network.resolve(Response.json(incoming()));
+      await Promise.resolve();
+      expect(f.fetcher).toHaveBeenCalledTimes(stage === 'token' ? 0 : 1);
+      expect(f.listeners.size).toBe(0);
+    },
+  );
+});
