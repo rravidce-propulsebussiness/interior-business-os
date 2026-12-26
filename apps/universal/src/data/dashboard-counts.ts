@@ -16,6 +16,16 @@ export type DashboardSource = {
 const modules = ['leads', 'projects', 'customers'] as const;
 const batchSize = 200;
 
+export function dashboardAccess(source: DashboardSource): string {
+  return modules
+    .map(
+      (key) =>
+        Number(source.can('record:read', key)) +
+        2 * Number(source.can('draft:read', key)),
+    )
+    .join('');
+}
+
 export async function readDashboardCounts(
   source: DashboardSource,
   current: () => boolean,
@@ -51,16 +61,21 @@ export async function readDashboardCounts(
       if (rows.length < batchSize) return total;
     }
   };
+  guard();
+  const access = dashboardAccess(source);
   const counts = { leads: 0, projects: 0, customers: 0, drafts: 0 };
   for (const moduleKey of modules) {
     counts[moduleKey] = await count('record', moduleKey);
     counts.drafts += await count('draft', moduleKey);
   }
   guard();
+  if (dashboardAccess(source) !== access)
+    throw new Error('Dashboard access changed');
   return Object.freeze(counts);
 }
 
 type Entry = {
+  access: string;
   generation: number;
   value: DashboardCounts | null;
   pending: Promise<DashboardCounts>;
@@ -72,7 +87,10 @@ export function createDashboardCountCache() {
   return {
     peek(source: DashboardSource, generation: number, current: () => boolean) {
       const entry = entries.get(source);
-      return current() && source.isActive() && entry?.generation === generation
+      return current() &&
+        source.isActive() &&
+        entry?.generation === generation &&
+        entry.access === dashboardAccess(source)
         ? entry.value
         : null;
     },
@@ -84,8 +102,11 @@ export function createDashboardCountCache() {
       if (!current() || !source.isActive())
         return Promise.reject(new Error('Dashboard scope retired'));
       const existing = entries.get(source);
-      if (existing?.generation === generation) return existing.pending;
+      const access = dashboardAccess(source);
+      if (existing?.generation === generation && existing.access === access)
+        return existing.pending;
       const entry: Entry = {
+        access,
         generation,
         value: null,
         pending: Promise.resolve().then(async () => {
@@ -94,6 +115,8 @@ export function createDashboardCountCache() {
             const counts = await readDashboardCounts(source, valid);
             if (!valid() || !source.isActive())
               throw new Error('Dashboard scope retired');
+            if (dashboardAccess(source) !== access)
+              throw new Error('Dashboard access changed');
             entry.value = counts;
             return counts;
           } catch (error) {

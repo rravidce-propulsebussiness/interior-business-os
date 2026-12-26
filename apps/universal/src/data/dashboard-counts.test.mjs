@@ -138,3 +138,23 @@ test('new generation invalidates older in-flight work; failures remain retryable
   f.source.list = original;
   assert.equal((await cache.load(f.source, 3, current)).leads, 0);
 });
+
+test('revoking an earlier draft collection invalidates the whole scan', async () => {
+  const f = fixture({}, { leads: 4, customers: 2 });
+  const list = f.source.listDrafts;
+  f.source.listDrafts = async (module, query) => {
+    if (module === 'customers') f.denied.add('draft:read:leads');
+    return list(module, query);
+  };
+  await assert.rejects(readDashboardCounts(f.source, current), /changed/);
+  assert.equal((await readDashboardCounts(f.source, current)).drafts, 2);
+});
+
+test('same-generation cache excludes revoked draft counts', async () => {
+  const f = fixture({}, { projects: 3, customers: 1 });
+  const cache = createDashboardCountCache();
+  assert.equal((await cache.load(f.source, 1, current)).drafts, 4);
+  f.denied.add('draft:read:projects');
+  assert.equal(cache.peek(f.source, 1, current), null);
+  assert.equal((await cache.load(f.source, 1, current)).drafts, 1);
+});

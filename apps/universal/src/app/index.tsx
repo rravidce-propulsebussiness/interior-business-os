@@ -5,6 +5,7 @@ import { useWorkspace } from '../data/WorkspaceProvider';
 import type { ScopedWorkspaceStore } from '../data/workspace-types';
 import {
   createDashboardCountCache,
+  dashboardAccess,
   readDashboardCounts,
 } from '../data/dashboard-counts';
 import type { DashboardCounts } from '../data/dashboard-counts';
@@ -50,8 +51,11 @@ export default function Dashboard() {
   const { store, generation, switching, isCurrentScope, admission } =
     useWorkspace();
   const staging = store?.mode === 'verified';
+  const access =
+    store && !switching && isCurrentScope(store) ? dashboardAccess(store) : '';
   const [retry, setRetry] = useState(0);
   const [loaded, setStats] = useState<{
+    access: string;
     owner: ScopedWorkspaceStore;
     generation: number;
     counts: DashboardCounts | null;
@@ -62,6 +66,7 @@ export default function Dashboard() {
     !switching &&
     isCurrentScope(store) &&
     loaded?.owner === store &&
+    loaded.access === access &&
     loaded.generation === generation
       ? loaded
       : null;
@@ -86,17 +91,23 @@ export default function Dashboard() {
     void request.then(
       (counts) => {
         if (active && current())
-          setStats({ owner: store, generation, counts, error: false });
+          setStats({ access, owner: store, generation, counts, error: false });
       },
       () => {
         if (active && current())
-          setStats({ owner: store, generation, counts: null, error: true });
+          setStats({
+            access,
+            owner: store,
+            generation,
+            counts: null,
+            error: true,
+          });
       },
     );
     return () => {
       active = false;
     };
-  }, [store, generation, switching, isCurrentScope, retry]);
+  }, [store, generation, switching, isCurrentScope, retry, access]);
   return (
     <Screen
       title="Your business, in focus"
