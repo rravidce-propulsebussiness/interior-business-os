@@ -24,6 +24,10 @@ const files = new Map([
   ],
   ['data/outbox.ts', new URL('../data/outbox.ts', import.meta.url)],
   [
+    'data/contact-review.ts',
+    new URL('../data/contact-review.ts', import.meta.url),
+  ],
+  [
     'data/workspace-command-registry.ts',
     new URL('../data/workspace-command-registry.ts', import.meta.url),
   ],
@@ -75,7 +79,25 @@ let browser;
 let server;
 let origin;
 before(async () => {
-  server = createServer(async (request, response) => {
+  // Resolve the allowlisted graph before launch so missing runtime imports
+  // identify the actual dependency instead of a parent module fetch failure.
+  const modules = new Map();
+  for (const [route, file] of files) {
+    const source = await readFile(file, 'utf8');
+    const compiled = ts.transpileModule(source, {
+      compilerOptions: {
+        target: ts.ScriptTarget.ES2022,
+        module: ts.ModuleKind.ESNext,
+      },
+    }).outputText;
+    for (const entry of ts.preProcessFile(compiled).importedFiles) {
+      const dependency = new URL(entry.fileName, file);
+      const key = [...files].find(([, url]) => url.href === dependency.href);
+      assert.ok(key, `${route} needs a fixture mapping for ${entry.fileName}`);
+    }
+    modules.set(route, compiled);
+  }
+  server = createServer((request, response) => {
     const route = new URL(request.url, 'http://localhost').pathname.slice(1);
     if (!route) {
       response.writeHead(200, { 'Content-Type': 'text/html' });
@@ -89,13 +111,7 @@ before(async () => {
       return;
     }
     try {
-      const source = await readFile(file, 'utf8');
-      const compiled = ts.transpileModule(source, {
-        compilerOptions: {
-          target: ts.ScriptTarget.ES2022,
-          module: ts.ModuleKind.ESNext,
-        },
-      }).outputText;
+      const compiled = modules.get(route);
       response.writeHead(200, {
         'Content-Type': 'text/javascript',
         'Cache-Control': 'no-store',
