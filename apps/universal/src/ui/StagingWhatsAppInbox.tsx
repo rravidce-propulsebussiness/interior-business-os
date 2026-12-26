@@ -79,6 +79,46 @@ function Conversations({
   );
 }
 
+function ThreadMessages({
+  rows,
+}: {
+  rows: Extract<WhatsAppReadResponse, { action: 'thread' }>['rows'];
+}) {
+  const [query, setQuery] = useState('');
+  const term = query.trim().toLowerCase();
+  const matches = rows.filter(
+    (row) => !term || messageText(row.body).toLowerCase().includes(term),
+  );
+  return (
+    <>
+      <Field
+        label="Search loaded messages"
+        value={query}
+        onChange={(value) => setQuery(value.slice(0, 200))}
+        placeholder="Message text"
+      />
+      {!!query && (
+        <Button title="Clear search" secondary onPress={() => setQuery('')} />
+      )}
+      {!matches.length && (
+        <Text style={ui.body}>No matching messages in this view.</Text>
+      )}
+      {matches.map((message) => (
+        <Card key={message.id}>
+          <Text style={ui.muted}>
+            {messageDirection(message.direction)} · {message.type} ·{' '}
+            {message.status}
+          </Text>
+          <Text style={ui.body}>{messageText(message.body)}</Text>
+          <Text style={ui.muted}>
+            {new Date(message.occurred_at).toLocaleString()}
+          </Text>
+        </Card>
+      ))}
+    </>
+  );
+}
+
 /** Shared staging inbox. Observations are not saved or reused offline until
  * a separate durable WhatsApp admission and projection has been reviewed. */
 export function StagingWhatsAppInbox({
@@ -321,18 +361,7 @@ export function StagingWhatsAppInbox({
           <Text style={ui.muted}>
             Recent messages only. This is not the complete conversation history.
           </Text>
-          {result.rows.map((message) => (
-            <Card key={message.id}>
-              <Text style={ui.muted}>
-                {messageDirection(message.direction)} · {message.type} ·{' '}
-                {message.status}
-              </Text>
-              <Text style={ui.body}>{messageText(message.body)}</Text>
-              <Text style={ui.muted}>
-                {new Date(message.occurred_at).toLocaleString()}
-              </Text>
-            </Card>
-          ))}
+          <ThreadMessages key={result.requestId} rows={result.rows} />
         </View>
       )}
       {available && !!feedback?.message && <Notice>{feedback.message}</Notice>}

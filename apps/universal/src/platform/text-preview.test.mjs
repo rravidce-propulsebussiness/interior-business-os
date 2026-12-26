@@ -6,7 +6,11 @@ test('CSV preview bounds rendering without splitting a rupee sign', async () => 
   const prefix = 'a'.repeat(32767);
   const bytes = new TextEncoder().encode(prefix + '₹500');
   const file = { mimeType: 'text/csv', byteLength: bytes.length };
-  const result = await textPreview(file, async () => bytes, () => {});
+  const result = await textPreview(
+    file,
+    async () => bytes,
+    () => {},
+  );
   assert.deepEqual(result, { text: prefix, truncated: true });
 });
 

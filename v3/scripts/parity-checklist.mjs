@@ -4,6 +4,24 @@ import { pathToFileURL } from 'node:url';
 // Each observation describes only the named behavior at its recorded revision.
 // No other route, handler, editor or action inherits acceptance from a feed.
 const observations = {
+  project_tasks: [
+    'Local task identity and stale source version checks',
+    'local',
+    'apps/universal/src/data/operation-source.test.mjs',
+    'Verify hosted task permissions and conflict handling',
+  ],
+  'operation-stock-workspaces': [
+    'Local movement quantities, distinct stores and retained draft identity',
+    'local',
+    'apps/universal/src/data/stock-draft.test.mjs',
+    'Verify stock posting, balance reconciliation and retry receipts',
+  ],
+  whatsapp: [
+    'Inbox filtering and attachment placeholder display',
+    'local',
+    'apps/universal/src/data/whatsapp-presentation.test.mjs',
+    'Verify authorized line access, delivery and offline replay',
+  ],
   projects: [
     'Local milestone plan and daily view',
     'browser',

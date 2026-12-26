@@ -33,3 +33,12 @@ test('attachment tokens are hidden and direction does not claim delivery', () =>
   assert.equal(messageDirection('outbound'), 'Outgoing');
   assert.equal(messageDirection('inbound'), 'Incoming');
 });
+
+test('truncated inbox media identifiers stay out of display and search', () => {
+  const last = 'Photo [[WA_MEDIA:internal-ref';
+  assert.equal(messageText(last), 'Photo [attachment]');
+  assert.equal(
+    conversationMatches({ ...row, last_message: last }, 'internal', false),
+    false,
+  );
+});
