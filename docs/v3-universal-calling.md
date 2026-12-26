@@ -3,7 +3,7 @@
 The first bearer calling boundary exposes two explicit, read-only observations
 from the existing WhatsApp calling implementation. It does not place, answer,
 claim, release, reject or terminate a call, update agent presence, obtain TURN
-credentials, poll automatically or enable a calling UI. No real calls or
+credentials, poll automatically or enable live call controls. No real calls or
 provider requests were made while implementing this boundary.
 
 The ordinary `tel:` dialer remains a separate platform service. This API adds no
@@ -61,12 +61,23 @@ facade does not inject an Authorization shortcut into ambient cookie services.
 GET /api/universal/calling/read
 ```
 
-Every request supplies `organizationId`, `connectionId`, `requestId` and
-`action`. The identifiers are UUIDs. `action` is exactly `incoming` or `events`;
+Call-specific requests supply `organizationId`, `connectionId`, `requestId` and
+`action`. The identifiers are UUIDs. `action` is `incoming`, `events` or the separate `lines` directory operation;
 `events` additionally requires an explicit opaque provider `callId`. The call ID
 retains its exact characters, including valid Base64 `+`, `/` and `=` characters,
 and must be URL-encoded by the caller. Duplicate or unknown query parameters are
 rejected. There is no POST export or generic action dispatch.
+
+The separate `lines` operation accepts only `organizationId`, `requestId` and
+`action=lines`. It returns at most 50 distinct opaque connection UUIDs. It
+checks canonical manager or assigned-line access and connected caller-RLS
+metadata against the reviewed tuples twice, suppressing changes between reads.
+It returns no provider IDs, customer details or credentials. The staging
+account screen can explicitly refresh these choices and inspect incoming-call
+availability for one choice. Each check obtains a fresh server observation;
+results are cleared on scope or lifecycle changes and observed ring windows
+expire locally. Nothing is persisted, polled automatically or callable from
+these controls.
 
 Both responses include the exact version, request ID, verified user/organization
 scope, connection ID and action:

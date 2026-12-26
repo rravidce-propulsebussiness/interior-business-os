@@ -14,6 +14,7 @@ import { AuthClientError, safeAuthError } from '../auth/errors';
 import type { OrganizationChoice } from '../auth/scoped-api';
 import { StagingReadControls } from '../ui/StagingReadControls';
 import { StagingAndroidRegistration } from '../ui/StagingAndroidRegistration';
+import { StagingCallingRead } from '../ui/StagingCallingRead';
 import { ProjectGatePicker } from '../ui/ProjectGatePicker';
 import {
   Badge,
@@ -423,6 +424,9 @@ export default function SignIn() {
               online={online}
               disabled={busy}
             />
+          )}
+          {auth.organizationId && (
+            <StagingCallingRead key={epoch} online={online} disabled={busy} />
           )}
           <Button title="Sign out" secondary onPress={() => void signOut()} />
         </Card>

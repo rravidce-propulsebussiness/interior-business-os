@@ -45,6 +45,7 @@ before(async () => {
       export const useWindowDimensions=()=>({width:1200,height:900});
     `,
     'react-native-safe-area-context': `export {View as SafeAreaView} from 'react-native';`,
+    'expo-crypto': `export const randomUUID=()=>crypto.randomUUID();`,
     'expo-router': `
       import React,{useSyncExternalStore} from 'react';import {flushSync} from 'react-dom';import {fixture} from 'test-runtime';
       const subscribe=listener=>{fixture.listeners.add(listener);return()=>fixture.listeners.delete(listener);};
