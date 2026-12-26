@@ -333,6 +333,18 @@ export async function seedDemoWorkspace(store: ScopedWorkspaceStore) {
         version: 1,
       },
     },
+    {
+      kind: 'upsert',
+      module: 'project_tasks',
+      id: '00000000-0000-4000-8000-000000000126',
+      revision: 1,
+      status: 'todo',
+      data: {
+        name: 'Task from separate project',
+        project_id: '00000000-0000-4000-8000-000000000127',
+        version: 1,
+      },
+    },
   ];
   await store.applyChangeBatch({
     scope: store.scope,

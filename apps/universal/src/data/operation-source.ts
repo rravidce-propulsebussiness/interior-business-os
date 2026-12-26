@@ -67,6 +67,36 @@ export async function verifyOperationSource(
   return source.version === data.version;
 }
 
+export async function taskDependencyIssues(
+  store: Source,
+  task: Awaited<ReturnType<typeof readOperationSource>>,
+  predecessor: unknown,
+  current: () => boolean,
+): Promise<Record<string, string>> {
+  const project = task.data.project_id;
+  const unavailable = 'Choose an available predecessor from this project.';
+  if (
+    !current() ||
+    typeof predecessor !== 'string' ||
+    !predecessor ||
+    typeof project !== 'string' ||
+    !project
+  )
+    return { predecessor_id: unavailable };
+  if (predecessor.toLowerCase() === task.link.id.toLowerCase())
+    return { predecessor_id: 'A task cannot be its own predecessor.' };
+  try {
+    const row = await store.get('project_tasks', predecessor);
+    if (!current() || !matchesReference(row, 'project_tasks', predecessor))
+      return { predecessor_id: unavailable };
+    if (row.data.project_id !== project)
+      return { predecessor_id: 'Choose a predecessor from the same project.' };
+  } catch {
+    return { predecessor_id: unavailable };
+  }
+  return {};
+}
+
 type ReferenceField = {
   key: string;
   reference?: string;

@@ -1474,3 +1474,35 @@ test('task and milestone progress remain bound to the reviewed source', async ({
   }
   await context.setOffline(false);
 });
+
+test('offline task dependency review keeps links inside the project', async ({
+  page,
+  context,
+}) => {
+  const choose = (field: string, name: string) =>
+    page
+      .getByTestId('reference-' + field)
+      .getByRole('button', { name, exact: true })
+      .click();
+  const validate = async () => {
+    await saved(page);
+    await page.getByRole('button', { name: 'Validate draft' }).click();
+  };
+  await page.goto('/operations/dependency_add');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await choose('id', 'Sample villa inspection');
+  await expect(page.getByText('Selected version 1')).toBeVisible();
+  await choose('predecessor_id', 'Sample villa inspection');
+  await validate();
+  await expect(page.getByText(/own predecessor/).first()).toBeVisible();
+  await choose('predecessor_id', 'Task from separate project');
+  await saved(page);
+  await page.reload();
+  await validate();
+  await expect(page.getByText(/same project/).first()).toBeVisible();
+  await choose('predecessor_id', 'Villa wiring task');
+  await validate();
+  await expect(page.getByText(/draft passes the existing/)).toBeVisible();
+  await context.setOffline(false);
+});

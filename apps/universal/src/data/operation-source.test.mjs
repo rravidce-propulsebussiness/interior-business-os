@@ -6,6 +6,7 @@ import {
   requestNeedsSeparateDraft,
   snagNeedsSeparateDraft,
   sourceNeedsSeparateDraft,
+  taskDependencyIssues,
   workNeedsSeparateDraft,
   verifyOperationSource,
 } from './operation-source.ts';
@@ -200,4 +201,40 @@ test('an untouched source selection can be corrected without another draft', () 
     sourceNeedsSeparateDraft(data, { id: 'source-b', version: '3' }),
     false,
   );
+});
+
+test('predecessors must be other tasks in the same project', async () => {
+  const task = {
+    link: { id: 'task-one', version: '1' },
+    data: { project_id: 'villa' },
+    status: 'todo',
+  };
+  const row = {
+    module: 'project_tasks',
+    id: 'wiring',
+    confirmation: 'server',
+    data: { project_id: 'villa' },
+  };
+  let reads = 0;
+  let current = true;
+  const store = {
+    async get(module, id) {
+      assert.equal(module, 'project_tasks');
+      assert.equal(id, 'wiring');
+      reads++;
+      return row;
+    },
+  };
+  const review = (id) => taskDependencyIssues(store, task, id, () => current);
+  assert.match((await review('TASK-ONE')).predecessor_id, /own predecessor/);
+  assert.equal(reads, 0);
+  assert.deepEqual(await review('wiring'), {});
+  row.data.project_id = 'neighbor';
+  assert.match((await review('wiring')).predecessor_id, /same project/);
+  row.confirmation = 'local';
+  const unavailable = /available predecessor/;
+  assert.match((await review('wiring')).predecessor_id, unavailable);
+  current = false;
+  assert.match((await review('wiring')).predecessor_id, unavailable);
+  assert.equal(reads, 3);
 });

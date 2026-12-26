@@ -3,6 +3,7 @@ import {
   missingReferences,
   readOperationSource,
   sourceNeedsSeparateDraft,
+  taskDependencyIssues,
 } from '../../data/operation-source';
 import * as Crypto from 'expo-crypto';
 import { stockPatch } from '../../data/stock-draft';
@@ -139,6 +140,18 @@ export default function OperationDraft() {
     const result = prepareOperationForm(action, data as DraftValues);
     if (!result.ok) return show(false, collectIssues(result.issues));
     if (!definition || !live()) return;
+    if (
+      reviewedSource &&
+      (action === 'dependency_add' || action === 'dependency_remove')
+    ) {
+      const errors = await taskDependencyIssues(
+        store,
+        reviewedSource,
+        result.value.input.predecessor_id,
+        live,
+      );
+      return show(!Object.keys(errors).length, errors);
+    }
     const missing = await missingReferences(
       store,
       definition.fields,

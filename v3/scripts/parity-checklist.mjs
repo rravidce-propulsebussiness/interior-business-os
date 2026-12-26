@@ -94,6 +94,12 @@ const observations = {
     '51957861531',
     'Verify hosted task permissions and conflict handling',
   ],
+  task_dependencies: [
+    'Local predecessor identity and same-project review',
+    'local',
+    'apps/universal/src/data/operation-source.test.mjs',
+    'Verify dependency cycles, current versions and receipts on staging',
+  ],
   'operation-stock-workspaces': [
     'Offline transfer rejects identical stores after reload',
     'browser',
