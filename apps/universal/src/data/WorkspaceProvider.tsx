@@ -19,6 +19,7 @@ import type { ProjectGateReadAdmission } from '../auth/project-gate-admission-tr
 import { admissionLifecycle } from '../auth/admission-lifecycle';
 import type { LeadReadV2Admission } from '../auth/lead-read-v2-transport';
 import { createDeviceServices } from '../platform/device-services';
+import { startTemporaryExportMaintenance } from '../platform/temporary-export-maintenance';
 import type { DeviceServices } from '../platform/device-types';
 import { openWorkspaceStore } from './workspace-store';
 import { demoScopes, seedDemoWorkspace } from './demo-workspace';
@@ -65,6 +66,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     session.current?.setOnline(online);
   }, [online]);
   useEffect(() => {
+    const maintenance = startTemporaryExportMaintenance();
     const owner = new WorkspaceSession({
       fixtures: demoScopes,
       open: openWorkspaceStore,
@@ -80,11 +82,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const stop = owner.subscribe(() => setSnapshot(owner.getSnapshot()));
     void owner.start().catch(() => undefined);
     const foreground = AppState.addEventListener('change', (state) => {
-      if (state === 'active') owner.refreshView();
+      if (state === 'active') {
+        maintenance.refresh();
+        owner.refreshView();
+      }
     });
     return () => {
       stop();
       foreground.remove();
+      maintenance.close();
       if (session.current === owner) session.current = null;
       void owner.dispose().catch(() => undefined);
     };

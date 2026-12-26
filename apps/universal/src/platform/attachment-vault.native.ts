@@ -9,6 +9,8 @@ import {
 } from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
+import { createTemporaryExportResource } from './temporary-export-policy.ts';
+import { withTemporaryNativeExport } from './temporary-export-maintenance.native.ts';
 import {
   attachmentAdditionalData,
   attachmentExtension,
@@ -22,7 +24,7 @@ import type { DeviceScope } from './device-policy.ts';
 import type { LocalAttachment } from './device-types.ts';
 
 export function createNativeAttachmentVault(owner: DeviceScope) {
-  const exports = new Map<string, ReturnType<typeof setTimeout>>();
+  let exportsClosed = false;
   let location: Promise<{
     directory: Directory;
     cache: Directory;
@@ -50,9 +52,7 @@ export function createNativeAttachmentVault(owner: DeviceScope) {
       const cache = new Directory(Paths.cache, 'business-os-v3-exports', hash);
       directory.create({ intermediates: true, idempotent: true });
       cache.create({ intermediates: true, idempotent: true });
-      // Previous process exports are deliberately temporary. They never become the durable source.
-      for (const entry of cache.list())
-        if (entry instanceof File) entry.delete();
+      // Startup maintenance handles other owners without interrupting live OS handoffs.
       return { directory, cache, hash };
     })());
   const keyName = (hash: string, id: string) => `v3.attachment.${hash}.${id}`;
@@ -154,29 +154,43 @@ export function createNativeAttachmentVault(owner: DeviceScope) {
     return bytes;
   }
 
-  async function exportForOs(attachment: LocalAttachment): Promise<string> {
-    const bytes = await readBytes(attachment);
-    const { cache } = await getLocation();
-    owner.check();
+  async function withExportForOs(
+    attachment: LocalAttachment,
+    callback: (uri: string) => Promise<void>,
+  ): Promise<void> {
+    const check = () => {
+      owner.check();
+      if (exportsClosed) throw new Error('Attachment export scope is closed');
+    };
+    check();
+    validateAttachment(attachment, owner);
+    const { cache, hash } = await getLocation();
+    check();
     const file = new File(
       cache,
-      `${randomUUID()}.${attachmentExtension(attachment.mimeType)}`,
+      randomUUID() + '.' + attachmentExtension(attachment.mimeType),
     );
-    file.create({ overwrite: false });
-    try {
-      await file.write(bytes);
-      owner.check();
-      // Some Android handoffs finish before the receiving app reads the file. Leave a bounded window.
-      const timer = setTimeout(() => {
-        removeFile(file);
-        exports.delete(file.uri);
-      }, 15 * 60_000);
-      exports.set(file.uri, timer);
-      return file.uri;
-    } catch (error) {
-      removeFile(file);
-      throw error;
-    }
+    const marker = new File(cache, file.name + '.retention');
+    const resource = createTemporaryExportResource(
+      {
+        key: hash + '/' + file.name,
+        check,
+        artifact: {
+          create: () => file.create({ overwrite: false }),
+          write: (bytes) => file.write(bytes),
+          createMarker: () => marker.create({ overwrite: false }),
+          writeMarker: (record) => marker.writeSync(record),
+          remove() {
+            if (file.exists) file.delete();
+          },
+          removeMarker() {
+            if (marker.exists) marker.delete();
+          },
+        },
+      },
+      await readBytes(attachment),
+    );
+    await withTemporaryNativeExport(resource, () => callback(file.uri));
   }
 
   async function remove(attachment: LocalAttachment): Promise<void> {
@@ -190,11 +204,9 @@ export function createNativeAttachmentVault(owner: DeviceScope) {
   }
 
   async function close(): Promise<void> {
-    for (const [uri, timer] of exports) {
-      clearTimeout(timer);
-      removeFile(new File(uri));
-    }
-    exports.clear();
+    exportsClosed = true;
+    // Retire new exports immediately. Existing OS handoffs keep their private
+    // process lease and minimum grace period, even after this owner closes.
   }
   function discardPickedUri(uri: string): void {
     if (isSandboxCacheUri(uri, Paths.cache.uri)) removeFile(new File(uri));
@@ -204,7 +216,7 @@ export function createNativeAttachmentVault(owner: DeviceScope) {
     readBytes,
     savePickedUri,
     discardPickedUri,
-    exportForOs,
+    withExportForOs,
     remove,
     close,
   };

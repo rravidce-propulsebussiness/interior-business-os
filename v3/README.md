@@ -9,116 +9,130 @@ the acceptance work below.
 ## Current acceptance checkpoint
 
 Production release, complete module parity, hosted staging and physical-device
-acceptance remain **false**. The complete matrix still has 260 screen/handler
-entries requiring behavioral acceptance and 273 server actions requiring
-implementation/reachability review. Partial workflows do not certify those
-remaining modules.
+acceptance remain **false**. The complete matrix has 260 screen/handler entries
+requiring behavioral acceptance and 273 server actions requiring implementation
+and reachability review. Partial workflows do not certify those remaining modules.
 
-The last published source before this consolidation patch is
-[860c7f04](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/860c7f04dc0a0e20bb3a1c6437e1e4d1d06723f5).
-Its source checks and browser/export gate passed: 528 Node cases, six migration
-guards, 101 Android and 48 iOS harness cases, 652 universal tests, 1,733 canonical
-tests, 13 webhook cases and three dependency checks; formatting, lint, strict
-types and generated inventory equality also passed. Real browser execution
-passed 122 storage cases and 34 Playwright workflows, with all three JavaScript
-exports.
+The last executed source/browser checkpoint is
+[97dadef2](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/97dadef22363d5e18e257fa21e21a45e8a0f67f3).
+Its source gate passed 529 Node cases, six migration guards, 101 Android and
+52 iOS harness cases, 652 universal tests in 35 files, 1,733 canonical tests in
+68 files, 13 webhook cases and three dependency checks. Formatting, lint,
+strict types and generated inventory equality passed. Actual Chromium execution
+passed 123 storage cases and 34 Playwright workflows, with all three JavaScript
+exports. The new queued-open attachment-vault retirement case actually executed
+and passed; it is no longer a prepared-only test.
 
-The current Foundation run has passed its focused tests, fresh database/types/
-seeds/catalog gate, concurrency checks and application builds. Its full
-regression/security/recovery workflow was still running when this evidence was
-prepared. The next changes below have their own pending CI; earlier test
-results are not attributed to them.
+The complete Foundation run for source
+[860c7f04](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/860c7f04dc0a0e20bb3a1c6437e1e4d1d06723f5)
+passed 9,242 tests in 612 files, all four application builds, 397 migrations,
+89 preserved migration hashes, five concurrent transaction groups and the
+configured dependency/client/selected-text secret scans. Its retained browser
+suite passed 42 cases and skipped 93; all 39 instances of 13 live-authenticated
+workflows remained skipped. Eight local password-recovery fixtures do not
+establish database disaster recovery. Scoped suite counts overlap.
 
-Separately, completed Foundation source f346e107 passed 9,209 tests across
-609 files, all four application builds, 396 migrations, 89 preserved migration
-hashes, five concurrency groups and configured dependency/client/selected
-secret scans. Its retained browser suite passed 42 cases and skipped 93.
-All 39 instances of 13 live-authenticated workflows remained skipped. The
-eight local password-recovery fixtures do not establish database disaster
-recovery. Scoped suite counts overlap and must not be added as unique coverage.
+Later Foundation runs at aa76d71 and 97dade have passed focused checks, fresh
+database verification, concurrency and application builds, but their final
+regression/security/recovery steps were still running at this evidence snapshot.
+They must not inherit the earlier full-workflow result.
 
 Native evidence remains source-specific:
 
-- Source 3a2b422f compiled and verified a standalone Android development APK and
-  passed the strict synthetic offline/encryption/recovery emulator gate.
-  Production signer, physical-device, provider and upgrade acceptance remain open.
-- The same source compiled its unsigned iOS simulator app and passed package/
-  embedded-bundle checks. Runtime then failed at Swift line 81 during the first
-  Settings navigation. The navigation container was found; the exact link was
-  absent or not hittable. The destination, draft and recovery stages were not reached.
-- The f346 Android attempt failed when adb root returned exit 1 before missing-key
-  preservation verification. Restoration completed. Its iOS job was cancelled
-  without executing a step. These retained results are not erased by later passes.
+- Source 860c7f04 compiled and verified a standalone Android development APK and
+  passed the strict synthetic offline/encryption/recovery emulator gate. Its iOS
+  app compiled and passed identity/bundle checks, then failed the first Settings
+  navigation at Swift line 81. The old diagnostic summary cannot distinguish
+  an absent link from an unhittable link.
+- Source 97dade compiled and verified its Android development APK. The iOS
+  unsigned Release simulator app also compiled and passed identity/bundle checks.
+  Both native runtime jobs were still running at 22:25 UTC on 26 December.
+  Its fixed failure-only iOS observations now have 52 passing portable guards;
+  the actual simulator verdict remains separate.
+- Earlier failed and cancelled attempts remain in the evidence ledger. A later
+  pass does not erase their outcomes. No physical-device, production signer,
+  live-provider, in-place upgrade or iOS offline acceptance is claimed.
 
-The new iOS test patch adds fixed failure-only observations through the existing
-bounded diagnostic transport. It freezes the failed Boolean before observing
-known identifiers and storage notices. Routes, swipe limits, deadlines, tap,
-destination checks and failed outcomes remain unchanged. Four added portable
-guards are prepared; native execution is still required. The patch does not
-claim to fix the underlying navigation or storage condition.
+## Current source changes awaiting CI
 
-## Current source adaptations awaiting complete acceptance
+This source batch contains three independently reviewed changes. Previous
+successful test totals are not attributed to these new source bytes.
 
-The website media adaptation reuses PR310's AVIF/MP4 routing correction,
-aligns the website MIME constraint in the additive 20261226205500 migration,
-makes format-signature comparisons byte preserving, and retains the
-brochure writer's separate WebP-only rule. All 33 new Vitest cases passed
-within the 57-case focused website suite.
+- Native attachment printing and sharing now use a private callback that retains
+  each temporary file through the OS handoff and a minimum 15-minute grace.
+  Startup and foreground maintenance cover recognized files in the reserved
+  app-private export cache across retired owner namespaces. Persisted bounded
+  markers survive restarts; monotonic expiry recovers failed timers; a round
+  cursor reaches later payloads and owners. The 22 new Node cases await actual
+  CI. A manually type-erased tool-host compatibility run is not a Node or native
+  runtime result.
+- The selected quotation stage-item rename rule is extracted into the existing
+  shared core package. Stage-derived structural protection, duplicate checks,
+  immutable snapshots, flow/guide references and final save validation remain
+  authoritative. Materials guidance links to the existing Finance Expenses tab.
+  The 18 new core cases await execution. This does not complete the universal
+  quotation module; PR235 remains open pending replacement verification.
+- Android timing observations reuse existing launch and UI actions. Three new
+  portable cases cover strict optional launch metrics and host monotonic
+  intervals. No extra ADB command, navigation attempt, retry or timeout is added.
+  Observations are emitted only after existing runtime/encryption acceptance
+  succeeds. No timing sample has run yet; host intervals include ADB and
+  UIAutomator overhead. Warm startup, memory, large databases and representative
+  physical devices remain unmeasured.
 
-The first attempt, 25c392e, applied all 397 migrations to disposable PostgreSQL
-but then failed on a SQL test-helper quoting error before any of the 21 new
-SQL assertions ran. Its source gate also identified stale route-inventory
-digests. Both were corrected in 860c7f04; the corrected database gate passed.
-The complete later workflow and individual terminal SQL notices remain subject
-to log review. No production migration was applied. A read-only metadata check
-confirmed that production still has the old WebP/PDF/MP4 constraint.
+Native cache maintenance is scheduled independently of workspace admission; it
+does not finish before admission. Each pass limits later metadata/deletion work
+to 16 namespaces and 16 recognized payloads per namespace, while Expo's
+Directory.list still materializes an unpaged array. Enumeration memory and
+latency remain unbounded. Persistent clock or I/O errors retain safely and retry;
+a short process lifetime can interrupt cleanup. Real receiving-app, restart,
+printing and sharing acceptance remain open. Durable encrypted attachment files
+and SecureStore keys are unchanged. Cloud upload resumption and restoration are
+not implemented by this change.
 
-Image inspection remains limited to signatures and available dimension fields.
-It does not decode complete images or videos; AVIF decoded dimensions and pixel
-limits remain unverified. Synthetic headers are not real-photo acceptance.
+## Verified adaptations and repository consolidation
 
-The next reviewed source batch also includes:
+PR310's media routing, signature handling and additive MIME migration were
+adapted and verified at 860c7f04. All 57 focused media tests and all 21 explicit
+new SQL assertions passed, within the completed Foundation run. The original
+25c392e attempt applied migrations but failed on SQL helper quoting before those
+assertions ran; corrected source and the failed attempt are both recorded.
+Production still has the earlier WebP/PDF/MP4 constraint; no production migration
+was applied. AVIF full decoding and decoded pixel limits remain unverified.
 
-- PR706's four shared administration implementations: brochure controls, website
-  controls, domain styles and owner-theme styles. App-local client wrappers keep
-  their own server actions and icons. CSS bytes, Tailwind discovery, authorization,
-  form fields and payload construction are preserved. The broken membership-plan
-  link now points to the existing `/admin/plans` route. Two retained rendering
-  cases and both application builds remain CI gates for the extraction.
-- A browser attachment-vault retirement fix. Account switching no longer waits
-  for an IndexedDB open queued behind another tab's blocked deletion. Existing
-  owner checks close and reject a late result. A real Chromium regression verifies
-  close before unblocking, rejected saving, zero stored rows and final deletion;
-  this new case is prepared for CI.
-- PR6's private deployment-environment filename ignores. These do not rotate
-  secrets, remove tracked history or import its old environment/provisioning
-  templates.
+PR706's four duplicated administration groups are now shared: brochure
+controls, website controls, domain styles and owner-theme styles. Client
+wrappers retain their own server actions and icons. CSS bytes, permissions and
+payload construction remain intact; the broken plans link targets the existing
+/admin/plans route. The extraction removes 1,196 net source lines. Its focused
+rendering/build steps passed, with complete later Foundation results still
+pending. PR706 remains open until that verification is reviewed.
 
-Native attachment export cleanup remains incomplete across process death.
-The 15-minute timer operates while the process remains alive; restart cleanup
-currently runs lazily only for the reopened owner's cache. Another owner's
-old plaintext OS-export file can remain in app-private cache until that
-namespace is opened or the OS clears it. No cross-account UI disclosure was
-demonstrated. A bounded startup cleanup design and native restart test remain
-required. Durable sealed files and SecureStore keys were not changed.
+Seven superseded PRs have been closed with explanations and a reference to
+PR760: 705, 703, 552, 569, 571, 310 and 2. PR2's competing vinext preview was
+deliberately retired under the approved architecture, not represented as merged
+or functionally equivalent. All original source branches remain.
 
-PR571 was closed after all 20 proposed files were accounted for and relevant
-Foundation regressions passed. The latest complete open-PR pagination returned
-44, after five explained closures. PRs with unique work, including 194, 196 and
-19, remain preserved. PR310 and PR706 are not closed before their replacement
-verification. All 765 branch references remain; no branch was deleted and main
-is unchanged.
+Complete branch pagination still contains 765 unique references; all 764
+non-V3 heads matched the original inventory at the 21:40 UTC refresh. Later
+complete open-PR pagination returned 42 at 22:04 UTC. Main is unchanged; no
+branch or release tag was deleted. PRs194, 196, 19, 81, 83, 85, 86 and 107 contain
+identified unique work and remain preserved. Old package writers must not
+replace the current 32-section/pricing-aware canonical transaction.
+
+The exact 97dade tree contains 3,981 tracked blobs totaling 42,898,214 bytes.
+GitHub's separately dated repository/history metric is 298,686 KiB. These
+different scopes are not interchangeable.
 
 The older December25 recovery bundle and audit ZIP are present in Library by
-exact filename and size, but their bytes were not re-downloaded in the metadata
-check. The newer locally verified December26 bundle remains unuploaded because
-the execution workspace is offline. It does not cover later commits or
-uncommitted changes. The uncommitted daily-report work must be recovered from
-that workspace rather than reconstructed from a summary.
+exact name and size; their bytes were not re-downloaded in the metadata check.
+The locally restored December26 bundle remains unuploaded because the execution
+workspace is offline. It excludes later commits and uncommitted changes, and
+does not authorize branch deletion. Uncommitted daily-report work must be
+recovered from the workspace rather than reconstructed from a summary.
 
-The dated checkpoint sections below preserve earlier implementation and test
-records. Current acceptance decisions use the source-specific evidence above
-and `v3/acceptance-evidence.json`.
+The dated sections below preserve earlier evidence. Current decisions use
+source-specific outcomes above and `v3/acceptance-evidence.json`.
 
 ## Single frontend development entry point
 

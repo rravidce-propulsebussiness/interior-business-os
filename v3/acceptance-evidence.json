@@ -151,6 +151,20 @@
         "commentId": 8103148053,
         "replacement": 760,
         "scope": "All 20 changed files accounted for: 10 byte-identical and 10 retained/equivalent; relevant completed Foundation regressions passed. Source branch and three migrations retained."
+      },
+      {
+        "number": 310,
+        "merged": false,
+        "commentId": 8104271755,
+        "replacement": 760,
+        "scope": "Adapted media routing/schema/errors; full corrected Foundation and 21 new SQL checks passed. Source branch retained."
+      },
+      {
+        "number": 2,
+        "merged": false,
+        "commentId": 8104315243,
+        "replacement": 760,
+        "scope": "Deliberate retirement of alternate vinext preview under the approved architecture; source branch and seven unique commits retained."
       }
     ],
     "originalSourceBranchesRetained": true,
@@ -171,19 +185,24 @@
         "status": "Sixteen new measured-quantity cases and all 291 BOQ integrity tests passed at b5. Manual structural overrides and save/report parity remain pending; PR remains open."
       }
     ],
-    "openPullRequestsLastVerified": 44,
-    "closedPullRequestCount": 5,
+    "openPullRequestsLastVerified": 42,
+    "closedPullRequestCount": 7,
     "preparedPullRequests": [
       {
         "number": 706,
-        "scope": "Four duplicated administration implementation groups and broken plans link; pending CI."
+        "scope": "Four administration implementation groups published; focused step and builds passed, full current verification pending."
+      },
+      {
+        "number": 235,
+        "scope": "Three-file shared stage rename and materials guidance extraction reviewed; 18 new core cases await execution."
       },
       {
         "number": 6,
-        "scope": "Private deployment environment filename ignores only; environment templates and historical provisioning claims are not imported."
+        "scope": "Private deployment environment filename ignores only; historical templates and provisioning claims not imported."
       }
     ],
-    "uniqueWorkStillPreserved": [194, 196, 19, 6]
+    "uniqueWorkStillPreserved": [194, 196, 19, 6, 81, 83, 85, 86, 107],
+    "openPullRequestsVerifiedAt": "2026-12-26T22:04:22Z"
   },
   "repositoryRefreshAtB5": {
     "sourceCommit": "b5b4c1c262312bbeaa27205ae41c78541f7b44cb",
@@ -296,8 +315,297 @@
   },
   "checks": [
     {
+      "id": "published-97dade-native-compilation",
+      "status": "android_verified_ios_compiled_runtime_pending",
+      "sourceCommit": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
+      "checkoutCommit": "8b21656d4fd2ea6b337e4724f7883ceca514dc20",
+      "runId": 52013994951,
+      "observedAt": "2026-12-26T22:25:24Z",
+      "androidCompileJobId": 160824103872,
+      "androidRuntimeJobId": 160830875311,
+      "androidCompileSeconds": 1018,
+      "apkBytes": 70152315,
+      "apkSha256": "01d86fda0671140b144d79fadd5f6383d7af26b6833f9fbdb82a44067e40d493",
+      "apkArtifactId": 17938314607,
+      "apkArtifactZipSha256": "9a9722b8eed58bbc5702a89e690eed342d76e9349271c65af49dda08b3a03c6b",
+      "iosJobId": 160824103870,
+      "iosUnsignedReleaseCompilation": "passed",
+      "iosIdentityAndEmbeddedBundle": "passed",
+      "androidEmulator": "in_progress",
+      "iosSimulator": "in_progress",
+      "productionReleaseAccepted": false,
+      "physicalDeviceVerified": false,
+      "limitation": "Development identifiers, code1 and test Android signer only. This source predates the cache, stage-rule and timing batch. No production binary or native-runtime pass is inferred from compilation."
+    },
+    {
+      "id": "quotation-stage-rename-extraction-pr235",
+      "status": "reviewed_pending_ci",
+      "sourcePullRequest": 235,
+      "sourceHead": "5b9fc2d5954602eeeeb2534f0494dc05ef097dd7",
+      "preparedAgainst": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
+      "reviewCommit": "e97400738d5ee3743fdc6fe096c749cf5729e3d7",
+      "filesReviewed": 3,
+      "newCoreCases": 18,
+      "independentReview": true,
+      "formatOnlyAdaptations": 2,
+      "sourcePullRequestClosed": false,
+      "scope": "Extracts the current selected stage-item rename into the existing shared core module. Structural protection and standard-item collisions derive from the stage code. Existing snapshot, mandatory checks, flow/guide reconciliation and final save validation remain authoritative. Materials guidance uses the existing Expenses route.",
+      "limitation": "New tests have not executed. This small shared-rule extraction does not implement the full universal quotation editor or certify module parity. The separate ordered execution-flow editor is unchanged."
+    },
+    {
+      "id": "native-temporary-export-maintenance",
+      "status": "reviewed_pending_ci",
+      "preparedAgainst": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
+      "reviewCommit": "1f8d6ae29d265509b7ffea8f8178b857c4d1b4ce",
+      "filesReviewed": 7,
+      "newNodeCases": 22,
+      "independentReview": true,
+      "expectedSourceNodeCases": 551,
+      "durableAttachmentStorageChanged": false,
+      "secureStoreChanged": false,
+      "scope": "A private callback holds each OS export through an active handoff and then a minimum 15-minute grace. Startup and foreground maintenance cover only recognized payloads in the reserved app-private export cache, including retired owner namespaces. Persisted bounded markers survive restarts; monotonic expiry recovers failed timers; a round cursor avoids later-owner starvation.",
+      "preliminaryCheck": "22 tool-host V8 compatibility cases passed after manual type erasure; this is not Node, TypeScript, formatter, Expo or device execution.",
+      "limits": {
+        "namespacesPerPass": 16,
+        "payloadsPerNamespace": 16,
+        "pendingOrGraceLeases": 64,
+        "retentionMarkerReadBytes": 65,
+        "enumerationPaged": false,
+        "cleanupCompletedBeforeAdmission": false,
+        "cloudUploadRecoveryImplemented": false,
+        "physicalDeviceAccepted": false
+      },
+      "limitation": "Scheduling is independent of database/session admission but asynchronous. Expo Directory.list materializes unpaged arrays; enumeration memory and latency remain unbounded. Persistent clock/I/O failure retains safely; short process lifetime may interrupt a sweep. Native restart, receiving-app handoff, sharing and printing still require runtime acceptance."
+    },
+    {
+      "id": "android-startup-performance-observations",
+      "status": "reviewed_pending_ci",
+      "preparedAgainst": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
+      "reviewCommit": "8ed5a7dddd13fba0074dda51059520363f857f28",
+      "reviewCommitOnV3Branch": true,
+      "newPortableTests": 3,
+      "expectedAndroidHarnessTests": 104,
+      "newDeviceCommands": 0,
+      "acceptanceRelaxed": false,
+      "scope": "Collect only bounded Android launch-state/total/wait fields after the existing success guard and host monotonic durations around existing first launch, first local lead navigation and post-force-stop draft recovery.",
+      "limitation": "No new timing samples have executed. Host intervals include ADB/UIAutomator overhead. Warm-start, memory, large-dataset, representative physical-device and full production performance acceptance remain unmeasured.",
+      "independentReview": true,
+      "reporting": "The same fixed observation object is saved and printed after existing runtime/encryption acceptance succeeds. No command bodies or application data are included.",
+      "publicationPlan": "This integration retains the reviewed timing commit as its parent; actual measurements remain pending."
+    },
+    {
+      "id": "pr107-structured-labour-gate-review",
+      "status": "unique_work_preserved",
+      "pr": 107,
+      "sourceHead": "954ac14d67bfa0aea79ab37e37f9b730fc3ed265",
+      "sourceBranch": "feature/construction-phase9-labor-idempotency-20261014",
+      "filesReviewed": 5,
+      "sourceMigrationBlob": "f044e48a69f2cb7d5b47bf628f50f9e052c938b9",
+      "dependencyPr": 103,
+      "scope": "Trade-wise arrival/departure counts and manager day reconciliation remain distinct from the existing generic site-gate canonical receipt workflow.",
+      "limitation": "Generic gate tests do not establish this structured workflow's parity. A transient useRef request ID is not suitable for durable V3 unknown-outcome recovery. Source and dependent work remain preserved."
+    },
+    {
+      "id": "package-custom-fields-unmerged-review",
+      "status": "unique_work_preserved",
+      "reviewedAgainst": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
+      "pullRequests": [
+        {
+          "number": 81,
+          "head": "9c894e0d72f50aa9d33be1dbb8c0239011cae9ca",
+          "files": 12
+        },
+        {
+          "number": 83,
+          "head": "753d27b1490ef93152d4e8e99ad8fa40a479fb55",
+          "files": 13
+        },
+        {
+          "number": 85,
+          "head": "0e18d6e6de3eb043bc4b1d9d7c851cb139f4c1d4",
+          "files": 23
+        },
+        {
+          "number": 86,
+          "head": "07c82e3cd7b52956a56933f8c951ef70eeecad7d",
+          "files": 23
+        }
+      ],
+      "currentCanonicalMigration": "20261121000000_construction_package_32_specs.sql",
+      "currentCanonicalBlob": "2ccb99bf85936dfb5665a6ec7fb844b2fe38659b",
+      "scope": "Structured drawing selections and per-section custom field contracts remain absent. Existing editable categories, brand-free plan fields and master defaults provide partial overlap only.",
+      "requiredAdaptation": "Use one current-writer-aware additive migration and shared snapshot/editor/document contract. Preserve current 32-section, 24000-byte section, 27000-byte input and pricing unit/treatment/value rules.",
+      "limitation": "Copying the old October replacement writers would either be overwritten in a fresh migration chain or regress current limits/pricing if applied later. Historical tests are not current integration acceptance; all four PRs and source branches remain open."
+    },
+    {
+      "id": "pr2-alternate-preview-retirement",
+      "status": "deliberately_retired",
+      "pr": 2,
+      "sourceHead": "06d35b593ba65f6fff57cdfb8a6ddcbd2dfc8d6d",
+      "sourceBranch": "codex/cloudflare-free-compatibility",
+      "filesReviewed": 5,
+      "uniqueCommitsPreserved": 7,
+      "commentId": 8104315243,
+      "closedAt": "2026-12-26T22:01:34Z",
+      "merged": false,
+      "branchDeleted": false,
+      "providerConfigurationChanged": false,
+      "scope": "Alternate vinext/Vite preview and throwing image/PDF shims are outside the final Expo/Next.js architecture. Supported current UI subpaths have explicit exports. No domain transaction, database migration or authorization fix was identified.",
+      "limitation": "Deliberate retirement, not a claim that the alternate deployment was merged, equivalent or fully verified. Source history remains preserved."
+    },
+    {
+      "id": "pr310-adapted-closure",
+      "status": "completed",
+      "pr": 310,
+      "sourceHead": "b48d1710d53ea6abdcbbd46a658abee70840e48e",
+      "sourceBranch": "fix/website-media-jpeg-png-avif-20261103",
+      "filesReviewed": 8,
+      "replacementPr": 760,
+      "replacementCommits": [
+        "25c392e27fd6945834aba20ffa7ee6309e9c235a",
+        "860c7f04dc0a0e20bb3a1c6437e1e4d1d06723f5"
+      ],
+      "verifiedSource": "860c7f04dc0a0e20bb3a1c6437e1e4d1d06723f5",
+      "evidenceRun": 52010224548,
+      "commentId": 8104271755,
+      "closedAt": "2026-12-26T21:59:16Z",
+      "merged": false,
+      "branchDeleted": false,
+      "productionMigrationApplied": false,
+      "scope": "All proposed functional behavior adapted and validated; original branch retained. Closing the old PR does not merge V3 or deploy its schema."
+    },
+    {
+      "id": "consolidation-format-and-ios-test-failed-attempts",
+      "status": "failed_attempts_preserved",
+      "attempts": [
+        {
+          "sourceCommit": "fa89e43959908c567f0a7ed55c32b132f1bee55d",
+          "checkoutCommit": "dae432404e24ddc30e56b28dc5f8ca977cf9277b",
+          "foundationRunId": 52012991046,
+          "foundationJobId": 160819474390,
+          "sourceJobId": 160819474673,
+          "failures": [
+            "Two Prettier hunks in the new browser regression.",
+            "New iOS portable privacy test matched the safe privateApplicationDataExported schema key."
+          ],
+          "iosPortablePassed": 51,
+          "iosPortableFailed": 1
+        },
+        {
+          "sourceCommit": "8e24c2248505787e91485dce18e575e8fe371359",
+          "checkoutCommit": "66549acbcea4785efbf02f74e0411e8908d497e6",
+          "foundationRunId": 52013110885,
+          "foundationJobId": 160819861738,
+          "failures": ["Inherited two browser regression formatting hunks."]
+        },
+        {
+          "sourceCommit": "aa76d71df1f057a5c821dc2c3dc6108d759446ec",
+          "pushRunId": 52013467638,
+          "pushJobId": 160821090758,
+          "prRunId": 52013473717,
+          "browserJobId": 160822763535,
+          "browserConclusion": "skipped",
+          "formatting": "passed",
+          "iosPortablePassed": 51,
+          "iosPortableFailed": 1,
+          "failures": [
+            "Overbroad new iOS portable privacy-test assertion; actual injected sensitive sentinels were not exported."
+          ]
+        }
+      ],
+      "correctedBy": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
+      "scope": "Correction verifies the explicit no-export flag and the exact injected path/error strings. Runtime/Swift gates were unchanged and all 52 portable guards subsequently passed.",
+      "limitation": "A repaired portable assertion is not a fix for the actual iOS navigation failure."
+    },
+    {
+      "id": "published-860-ios-runtime",
+      "status": "compiled_runtime_failed",
+      "sourceCommit": "860c7f04dc0a0e20bb3a1c6437e1e4d1d06723f5",
+      "checkoutCommit": "7a18cc5ec57dbfea110d888e467c7f0cdc5ea820",
+      "runId": 52010224537,
+      "jobId": 160811698531,
+      "reportJobId": 160823658085,
+      "unsignedReleaseCompilation": "passed",
+      "identityAndEmbeddedBundle": "passed",
+      "phase": "xctest-runtime",
+      "failure": "runtime-xcodebuild-failed",
+      "xcodebuildExitCode": 65,
+      "stages": ["launch"],
+      "testDiagnostics": [
+        {
+          "source": "StandalonePreviewTests.swift",
+          "line": 81,
+          "column": null,
+          "category": "assertion-failure"
+        }
+      ],
+      "commandGroupSettled": true,
+      "deletedOwnedSimulator": true,
+      "offlineVerified": false,
+      "physicalDeviceVerified": false,
+      "productionReleaseAccepted": false,
+      "limitation": "This older source has no enriched fixed observations. The first Settings link existence/hittability conjunction failed after the navigation container was found; absence, obstruction and storage readiness remain unobserved alternatives."
+    },
+    {
+      "id": "published-860-android-emulator",
+      "status": "passed",
+      "sourceCommit": "860c7f04dc0a0e20bb3a1c6437e1e4d1d06723f5",
+      "checkoutCommit": "7a18cc5ec57dbfea110d888e467c7f0cdc5ea820",
+      "runId": 52010224537,
+      "compileJobId": 160811698536,
+      "emulatorJobId": 160817443989,
+      "harnessTestsPassed": 101,
+      "apkBytes": 70152367,
+      "apkSha256": "c725d279b0461dd06a5aa6524f2524213081df89f4fa8478fe0904429eaee168",
+      "apkArtifactId": 17935969113,
+      "apkArtifactZipSha256": "1fa8a9d30522efa29a4b0e499fa91984ff6ba58f3d28ab20f028a77d5d19dcfe",
+      "emulatorArtifactId": 17937832172,
+      "emulatorArtifactBytes": 2471,
+      "emulatorArtifactZipSha256": "b0947161e69705944885c573c9fb41d813b1985d5e6d7db687a32eb477c00711",
+      "runtimeStartedAt": "2026-12-26T21:39:33Z",
+      "runtimeCompletedAt": "2026-12-26T21:52:12Z",
+      "scope": "Standalone development APK identity, test signing, ABIs, embedded bundle, offline synthetic drafts/calculations and strict functional encrypted-storage/recovery gate passed.",
+      "limitation": "Physical-device, live-provider, production signing and in-place-upgrade acceptance remain unverified. Artifact JSON was not independently unpacked; earlier failed attempts are preserved."
+    },
+    {
+      "id": "published-97dade-source-browser",
+      "status": "passed",
+      "sourceCommit": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
+      "checkoutCommit": "8b21656d4fd2ea6b337e4724f7883ceca514dc20",
+      "pushRunId": 52013989979,
+      "pushJobId": 160822661949,
+      "prRunId": 52013994951,
+      "prJobId": 160822677242,
+      "browserJobId": 160824103864,
+      "counts": {
+        "node": 529,
+        "migration": 6,
+        "androidHarness": 101,
+        "iosHarness": 52,
+        "universal": 652,
+        "universalFiles": 35,
+        "canonical": 1733,
+        "canonicalFiles": 68,
+        "webhook": 13,
+        "webhookFiles": 2,
+        "dependency": 3,
+        "browserStorage": 123,
+        "playwright": 34
+      },
+      "formatting": "passed",
+      "lint": "passed",
+      "strictTypes": "passed",
+      "catalogEquality": "passed",
+      "allThreeJavaScriptExports": true,
+      "exportsArtifactId": 17937764249,
+      "exportsArtifactBytes": 5658848,
+      "exportsArtifactZipSha256": "6610aecfc12a34117ca375e68c5a9f355fa71ee0060622c0e1cff1482b232ffb",
+      "scope": "Includes shared-actor milestone bounds, browser queued-open retirement, admin extraction and corrected fixed iOS diagnostic guards.",
+      "limitation": "Native compiles/runtime and full current Foundation are separate. These overlapping suites do not establish every-module, hosted/provider or production acceptance."
+    },
+    {
       "id": "shared-platform-admin-consolidation-pr706",
-      "status": "prepared_for_ci",
+      "status": "published_focused_step_passed_full_verification_pending",
       "preparedAgainst": "860c7f04dc0a0e20bb3a1c6437e1e4d1d06723f5",
       "sourcePullRequest": 706,
       "sourceHead": "ad2be26bb71647ee5c555bec4c75043d337566ad",
@@ -308,28 +616,45 @@
       "serverActionsChanged": false,
       "permissionChecksChanged": false,
       "scope": "Two brochure controls, two website controls, two domain stylesheets and two owner-theme stylesheets are consolidated into four shared implementations. Each app retains its own client adapter and server actions. The business-admin plans link targets the existing /admin/plans route. All CSS bytes and action payload construction are preserved.",
-      "limitation": "Prepared source equivalence and compatibility review; new render/build/browser execution is pending. This is retained platform-administration cleanup, not universal business-module parity."
+      "limitation": "The focused step containing both retained server-rendering assertions passed, and the relevant business build passed in that run. Full terminal per-case/build logs are still pending. Interactive click submission and universal business-module parity are not established by two rendering tests.",
+      "sourceCommit": "fa89e43959908c567f0a7ed55c32b132f1bee55d",
+      "retainedAt": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
+      "netSourceLinesRemoved": 1196,
+      "focusedRunId": 52013473752,
+      "focusedJobId": 160821018884
     },
     {
       "id": "browser-attachment-retirement-queued-open",
-      "status": "prepared_for_ci",
+      "status": "passed_real_chromium",
       "preparedAgainst": "860c7f04dc0a0e20bb3a1c6437e1e4d1d06723f5",
       "newChromiumCases": 1,
       "baselineVaultBlob": "d84e2cce6b17defd1bc8b80be7c3a649615d5159",
       "scope": "DeviceServices already retires its owner synchronously. Vault close no longer awaits an IndexedDB opening request queued behind another tab; a late connection is closed and existing owner checks reject the retired save. The real Chromium case keeps deletion blocked while checking close completion, then verifies rejected saving, zero rows and no surviving late connection.",
-      "limitation": "New regression not executed at preparation. It uses real browser IndexedDB/WebCrypto with isolated synthetic records; no cloud transfer or native-cache acceptance."
+      "limitation": "The actual real Chromium regression executed, including zero-row and final-delete assertions. Isolated synthetic records and HTTP/platform fixtures are used; cloud attachment transfer and native export-cache acceptance remain separate.",
+      "sourceCommit": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
+      "checkoutCommit": "8b21656d4fd2ea6b337e4724f7883ceca514dc20",
+      "runId": 52013994951,
+      "jobId": 160824103864,
+      "regressionPassed": true,
+      "totalBrowserCasesPassed": 123,
+      "playwrightCasesPassed": 34,
+      "artifactId": 17937873815,
+      "artifactBytes": 183796,
+      "artifactZipSha256": "6e5b3078afc2759139c5e7a778cbe00ad639399581353ce86c1cb9f32bf5269d"
     },
     {
       "id": "native-attachment-export-restart-retention-gap",
-      "status": "unverified_limitation",
+      "status": "identified_on_predecessor_source",
       "reviewedSource": "860c7f04dc0a0e20bb3a1c6437e1e4d1d06723f5",
       "source": "apps/universal/src/platform/attachment-vault.native.ts",
       "scope": "Temporary plaintext exports use a 15-minute in-process removal timer and scope-close cleanup. Process death loses timers. Current startup cleanup is lazy and visits only the reopened owner's export directory.",
-      "limitation": "A different owner's old export can remain in app-private cache until that namespace is reopened or the OS clears it. No cross-account UI disclosure was demonstrated. Bounded process-start cleanup and a native workspace-A export / process-death / workspace-B restart regression remain required. Sealed durable files and SecureStore keys were not changed."
+      "limitation": "A reviewed replacement is included in this source batch and awaits actual CI/native verification; no prior runtime gap is retrospectively marked passed.",
+      "sourceCommit": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
+      "followUpCheck": "native-temporary-export-maintenance"
     },
     {
       "id": "ios-navigation-failure-fixed-observations",
-      "status": "prepared_for_ci",
+      "status": "portable_tests_passed_native_pending",
       "preparedAgainst": "860c7f04dc0a0e20bb3a1c6437e1e4d1d06723f5",
       "newPortableTests": 4,
       "expectedPortableTests": 52,
@@ -340,7 +665,11 @@
       "appCodeChanged": false,
       "acceptanceRelaxed": false,
       "scope": "Only a frozen false navigation verdict triggers fixed observations of global/scoped identifier presence, hittability and known content/storage notices. Both compact-report allowlists are extended with the exact labels. The original failed Boolean, fixed routes, swipe count, deadlines, tap and destination assertions remain authoritative.",
-      "limitation": "Diagnostics do not fix or identify the runtime cause before execution. No arbitrary hierarchy, label, frame, path or app data is emitted. Native compilation and execution of the changed test are pending."
+      "limitation": "All four new portable tests passed after the false-positive redaction assertion was corrected. These tests validate bounded evidence handling, not actual Swift navigation. New native execution and root-cause diagnosis remain pending.",
+      "sourceCommit": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
+      "portableTestsPassed": 52,
+      "sourceRunId": 52013994951,
+      "sourceJobId": 160822677242
     },
     {
       "id": "published-860-source-browser",
@@ -371,12 +700,12 @@
       "types": "passed",
       "canonicalInventory": "passed",
       "allThreeJavaScriptExports": true,
-      "nativeExecution": "separate_pending",
+      "nativeExecution": "Android development compile/emulator passed; iOS compiled and failed first navigation, recorded separately",
       "limitation": "These scopes overlap retained evidence and do not establish full module, provider, hosted or device acceptance."
     },
     {
-      "id": "published-860-foundation-progress",
-      "status": "in_progress",
+      "id": "published-860-foundation-complete",
+      "status": "passed_with_skips",
       "sourceCommit": "860c7f04dc0a0e20bb3a1c6437e1e4d1d06723f5",
       "runId": 52010224548,
       "jobId": 160810622323,
@@ -390,9 +719,38 @@
         "business-app build",
         "workspace typecheck and builds"
       ],
-      "activeStep": "pnpm check",
-      "fullWorkflowAccepted": false,
-      "limitation": "Step metadata is confirmed; terminal detailed logs, full-suite counts, audit and recovery results are not yet accepted for this source."
+      "activeStep": null,
+      "fullWorkflowAccepted": true,
+      "limitation": "Disposable database and synthetic/local checks only. The 93 browser skips include live authenticated cases. Password-recovery fixtures are not database disaster recovery; counts overlap. This source predates shared-admin consolidation and native-cache changes.",
+      "checkoutCommit": "7a18cc5ec57dbfea110d888e467c7f0cdc5ea820",
+      "completedAt": "2026-12-26T21:56:35Z",
+      "erpJobId": 160810622040,
+      "counts": {
+        "vitest": 9242,
+        "vitestFiles": 612,
+        "focusedMedia": 57,
+        "focusedMediaFiles": 9,
+        "newMediaCases": 33,
+        "newMediaSqlChecks": 21,
+        "quotation": 245,
+        "quotationFiles": 19,
+        "migrations": 397,
+        "preservedMigrationHashes": 89,
+        "concurrencyGroups": 5,
+        "typecheckedProjects": 14,
+        "appBuilds": 4,
+        "clientJsScanned": 132,
+        "selectedSecretTextFilesScanned": 9451,
+        "recoveryFixtures": 8,
+        "legacyBrowserPassed": 42,
+        "legacyBrowserSkipped": 93,
+        "erp": 47,
+        "erpFiles": 10
+      },
+      "liveAuthInstancesSkipped": 39,
+      "uniqueLiveAuthWorkflowsSkipped": 13,
+      "productionDependencyAudit": "No known vulnerabilities found",
+      "evidence": "Root and agent read terminal logs, all 21 explicit new SQL PASS notices and successful job metadata."
     },
     {
       "id": "published-25c-media-failed-attempt",
@@ -617,7 +975,7 @@
     },
     {
       "id": "website-media-mime-and-signature-adaptation",
-      "status": "focused_tests_and_database_gate_passed_full_run_pending",
+      "status": "corrected_full_foundation_passed",
       "preparedAgainst": "3a2b422f5a092aaae7dbd11980457b76f77b4f4d",
       "sourcePullRequest": 310,
       "sourcePullRequestHead": "b48d1710d53ea6abdcbbd46a658abee70840e48e",
@@ -644,13 +1002,18 @@
       "productionDataRead": false,
       "productionMigrationsApplied": false,
       "scope": "Route AVIF/AVIS to the existing image validator; keep six MP4 brands with byte-exact comparison. Make five existing image-format signature comparisons byte preserving. Add safely redacted constraint errors and an additive website MIME migration; retain brochure WebP-only enforcement and canonical permissions/proof/digest checks.",
-      "limitation": "Focused 57-case website/media run passed at 25c, including all 33 new cases. Its SQL delimiter failure is preserved. Corrected 860 source/browser and combined database gate passed; full Foundation/terminal assertion review is pending. Inspector remains limited to signatures and available dimensions; complete decoding, AVIF pixel bounds, hosted uploads and production rollout are unverified.",
+      "limitation": "All 57 focused website/media cases, all 21 new SQL checks and the corrected full Foundation run passed. The first delimiter/catalog failure remains recorded. Image inspection remains limited to signatures and available dimensions; full decoding, AVIF pixel bounds, hosted uploads and production rollout remain unverified.",
       "publishedSourceCommits": [
         "25c392e27fd6945834aba20ffa7ee6309e9c235a",
         "860c7f04dc0a0e20bb3a1c6437e1e4d1d06723f5"
       ],
       "executedNewVitestCases": 33,
-      "fullCorrectedFoundationAccepted": false
+      "fullCorrectedFoundationAccepted": true,
+      "executedPostgreSqlAssertions": 21,
+      "validationSource": "860c7f04dc0a0e20bb3a1c6437e1e4d1d06723f5",
+      "validationRun": 52010224548,
+      "pullRequestClosed": true,
+      "closureCommentId": 8104271755
     },
     {
       "id": "published-1e-android-emulator",
@@ -2901,12 +3264,12 @@
     "Process-independent native attachment export cleanup after owner A process death and owner B startup"
   ],
   "publishedCiCheckpoint": {
-    "commit": "860c7f04dc0a0e20bb3a1c6437e1e4d1d06723f5",
-    "tree": "303a51965d33a2fff119d12040fd6e159ca5a5e5",
+    "commit": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
+    "tree": "724f2d499348acc895a392ab10c2a22d577b9fd0",
     "migrationPullRequest": 760,
     "productionDeployment": false,
     "validationPendingAtPublication": true,
-    "scope": "Last published source before the new consolidation and attachment-retirement patch. Current source/browser checks passed; its full Foundation and native runs remain separately pending. This record does not claim execution of the prepared changes.",
+    "scope": "Last executed source/browser checkpoint before later prepared source changes. Native and full Foundation outcomes are recorded separately; no blanket current-head acceptance.",
     "executionWorkspace": {
       "status": "offline",
       "errorCode": "environment_offline",
@@ -2916,7 +3279,7 @@
       "publishedInventoryReferenceOverlay": true,
       "recoveryArchiveLibraryRetentionVerified": false
     },
-    "latestSuccessfulSourceCheckpoint": "860c7f04dc0a0e20bb3a1c6437e1e4d1d06723f5"
+    "latestSuccessfulSourceCheckpoint": "97dadef22363d5e18e257fa21e21a45e8a0f67f3"
   },
   "databaseEvidenceArtifacts": [
     {
@@ -3099,5 +3462,38 @@
     "openPullRequests": 44,
     "repositorySizeKiB": 298686,
     "archived": false
+  },
+  "repositoryRefreshAt97dade": {
+    "sourceCommit": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
+    "lastCompleteBranchRefreshAt": "2026-12-26T21:40:14Z",
+    "branches": 765,
+    "branchPages": [100, 100, 100, 100, 100, 100, 100, 65, 0],
+    "openPullRequestsVerifiedAt": "2026-12-26T22:04:22Z",
+    "openPullRequestPages": [42, 0],
+    "openPullRequests": 42,
+    "closedPullRequestsThisWork": 7,
+    "branchesDeleted": 0,
+    "trackedFiles": 3981,
+    "trackedBytes": 42898214,
+    "githubRepositorySizeKiB": 298686,
+    "sourceBranchesRetained": true,
+    "scope": "Branch inventory, later exact tree and later complete PR list are separately dated; repository/history size is the GitHub provider metric, not tracked-file or artifact bytes."
+  },
+  "currentSourceBatch": {
+    "preparedAt": "2026-12-26T22:25:24Z",
+    "baseCommit": "97dadef22363d5e18e257fa21e21a45e8a0f67f3",
+    "parentReviewCommit": "8ed5a7dddd13fba0074dda51059520363f857f28",
+    "otherReviewedSources": [
+      "1f8d6ae29d265509b7ffea8f8178b857c4d1b4ce",
+      "e97400738d5ee3743fdc6fe096c749cf5729e3d7"
+    ],
+    "newCases": {
+      "node": 22,
+      "core": 18,
+      "androidHarness": 3
+    },
+    "executionStatus": "pending_ci",
+    "localExecutionAvailable": false,
+    "productionReleaseAccepted": false
   }
 }

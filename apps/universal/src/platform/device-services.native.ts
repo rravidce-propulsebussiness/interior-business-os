@@ -155,23 +155,27 @@ export function createDeviceServices(
       validateAttachment(attachment, owner);
       if (attachment.mimeType !== 'application/pdf')
         throw new Error('Only PDF attachments can be sent to the print dialog');
-      const uri = await vault.exportForOs(attachment);
+      await vault.withExportForOs(attachment, async (uri) => {
+        owner.check();
+        await Print.printAsync({ uri });
+      });
       owner.check();
-      await Print.printAsync({ uri });
     },
     async shareAttachment(attachment) {
       validateAttachment(attachment, owner);
       if (!(await Sharing.isAvailableAsync()))
         throw new Error('File sharing is unavailable on this device');
-      const uri = await vault.exportForOs(attachment);
-      owner.check();
-      await Sharing.shareAsync(uri, {
-        mimeType: attachment.mimeType,
-        dialogTitle: attachment.name,
-        ...(attachment.mimeType === 'application/pdf'
-          ? { UTI: 'com.adobe.pdf' }
-          : {}),
+      await vault.withExportForOs(attachment, async (uri) => {
+        owner.check();
+        await Sharing.shareAsync(uri, {
+          mimeType: attachment.mimeType,
+          dialogTitle: attachment.name,
+          ...(attachment.mimeType === 'application/pdf'
+            ? { UTI: 'com.adobe.pdf' }
+            : {}),
+        });
       });
+      owner.check();
     },
     previewText: (file) => textPreview(file, vault.readBytes, owner.check),
     deleteAttachment: vault.remove,
