@@ -1,6 +1,10 @@
 import {
   UNIVERSAL_CALLING_RESPONSE_MAX_BYTES,
   universalCallingQuerySchema,
+  universalCallingLinesQuerySchema,
+  universalCallingLinesResponseSchema,
+  type UniversalCallingLinesQuery,
+  type UniversalCallingLinesResponse,
   universalCallingResponseSchema,
   type UniversalCallingQuery,
   type UniversalCallingResponse,
@@ -14,6 +18,13 @@ import { validIdentity, type SessionScope } from './session-epoch';
 export type CallingReadResult =
   | Readonly<{ kind: 'observed'; response: UniversalCallingResponse }>
   | Readonly<{ kind: 'unknown' }>;
+export type CallingLinesResult =
+  | Readonly<{ kind: 'observed'; response: UniversalCallingLinesResponse }>
+  | Readonly<{ kind: 'unknown' }>;
+type CallOperation =
+  | { action: 'incoming'; requestId: string }
+  | { action: 'events'; callId: string; requestId: string };
+type LinesOperation = { action: 'lines'; requestId: string };
 const unknown = Object.freeze({ kind: 'unknown' as const });
 const deadlineMs = 20_000;
 
@@ -28,7 +39,7 @@ export class CallingReadTransport {
   constructor(
     configuration: AuthConfiguration,
     private readonly tokens: ScopedTokenSource,
-    private readonly connectionId: string,
+    private readonly connectionId: string | null,
     private readonly lifecycle: AdmissionLifecycle,
     private readonly fetcher: UniversalFetch = (url, init) => fetch(url, init),
     private readonly now: () => number = () => performance.now(),
@@ -45,17 +56,21 @@ export class CallingReadTransport {
     return this.read({ action: 'events', callId, requestId });
   }
 
+  lines(requestId: string): Promise<CallingLinesResult> {
+    return this.read({ action: 'lines', requestId });
+  }
+
   isCurrent() {
     return (
       this.tokens.scope.isCurrent(this.owner) && this.lifecycle.isForeground()
     );
   }
 
+  private read(operation: CallOperation): Promise<CallingReadResult>;
+  private read(operation: LinesOperation): Promise<CallingLinesResult>;
   private async read(
-    operation:
-      | { action: 'incoming'; requestId: string }
-      | { action: 'events'; callId: string; requestId: string },
-  ): Promise<CallingReadResult> {
+    operation: CallOperation | LinesOperation,
+  ): Promise<CallingReadResult | CallingLinesResult> {
     if (
       !this.origin ||
       !this.isCurrent() ||
@@ -65,13 +80,22 @@ export class CallingReadTransport {
       typeof TextDecoder !== 'function'
     )
       return unknown;
-    const parsed = universalCallingQuerySchema.safeParse({
-      ...operation,
-      organizationId: this.owner.organizationId,
-      connectionId: this.connectionId,
-    });
+    if ((operation.action === 'lines') !== (this.connectionId === null))
+      return unknown;
+    const parsed =
+      operation.action === 'lines'
+        ? universalCallingLinesQuerySchema.safeParse({
+            ...operation,
+            organizationId: this.owner.organizationId,
+          })
+        : universalCallingQuerySchema.safeParse({
+            ...operation,
+            organizationId: this.owner.organizationId,
+            connectionId: this.connectionId,
+          });
     if (!parsed.success) return unknown;
-    const query: UniversalCallingQuery = parsed.data;
+    const query: UniversalCallingQuery | UniversalCallingLinesQuery =
+      parsed.data;
     const controller = new AbortController();
     const unsubscribe = this.tokens.scope.subscribe(() => controller.abort());
     const stopLifecycle = this.lifecycle.subscribe(() => controller.abort());
@@ -123,22 +147,26 @@ export class CallingReadTransport {
         (response.url && response.url !== url)
       )
         return unknown;
-      const value = universalCallingResponseSchema.safeParse(
-        await boundedJsonResponse(response, {
-          maxBytes: UNIVERSAL_CALLING_RESPONSE_MAX_BYTES,
-          signal: controller.signal,
-        }),
-      );
+      const raw = await boundedJsonResponse(response, {
+        maxBytes:
+          query.action === 'lines' ? 8192 : UNIVERSAL_CALLING_RESPONSE_MAX_BYTES,
+        signal: controller.signal,
+      });
+      const value =
+        query.action === 'lines'
+          ? universalCallingLinesResponseSchema.safeParse(raw)
+          : universalCallingResponseSchema.safeParse(raw);
       if (!value.success || controller.signal.aborted || !this.isCurrent())
         return unknown;
       const data = value.data;
       if (
         data.scope.userId !== this.owner.userId ||
         data.scope.organizationId !== this.owner.organizationId ||
-        data.connectionId !== this.connectionId ||
         data.requestId !== query.requestId ||
         data.action !== query.action
       )
+        return unknown;
+      if (data.action !== 'lines' && data.connectionId !== this.connectionId)
         return unknown;
       if (
         query.action === 'events' &&
@@ -156,6 +184,8 @@ export class CallingReadTransport {
         elapsed >= deadlineMs
       )
         return unknown;
+      if (data.action === 'lines')
+        return { kind: 'observed', response: data };
       if (data.action === 'incoming' && data.call) {
         // The server's remaining window is consumed in transit. Subtract the
         // entire request lifetime conservatively; never revive an expired ring.

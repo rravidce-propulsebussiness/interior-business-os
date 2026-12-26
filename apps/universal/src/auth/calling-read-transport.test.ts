@@ -50,7 +50,10 @@ function events() {
 function incoming(remainingMs = 40000) {
   return { ...base, action: 'incoming', call: { id: callId, remainingMs } };
 }
-function fixture(config = configuration, connection = connectionId) {
+function fixture(
+  config = configuration,
+  connection: string | null = connectionId,
+) {
   const scope = new SessionEpoch();
   scope.set(userId, organizationId);
   const getAccessToken = vi.fn(async () => 'unsigned.fixture.signature');
@@ -381,5 +384,76 @@ describe('fixed transient calling read transport', () => {
         kind: 'unknown',
       });
     }
+  });
+});
+
+describe('reviewed calling line transport', () => {
+  const directory = {
+    version: 1,
+    requestId,
+    scope: { userId, organizationId },
+    action: 'lines',
+    lines: [connectionId, otherId],
+  };
+
+  it('loads line choices through the existing bearer boundary', async () => {
+    const f = fixture(configuration, null);
+    f.fetcher.mockResolvedValueOnce(Response.json(directory));
+    expect(await f.transport.lines(requestId)).toEqual({
+      kind: 'observed',
+      response: directory,
+    });
+    const [url, init] = f.fetcher.mock.calls[0]!;
+    expect(Object.fromEntries(new URL(url).searchParams)).toEqual({
+      action: 'lines',
+      requestId,
+      organizationId,
+    });
+    expect(init).toMatchObject({
+      method: 'GET',
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+    });
+  });
+
+  it('rejects invalid directory and call operation combinations before auth', async () => {
+    const directoryOwner = fixture(configuration, null);
+    const callOwner = fixture();
+    expect(await directoryOwner.transport.incoming(requestId)).toEqual({
+      kind: 'unknown',
+    });
+    expect(await callOwner.transport.lines(requestId)).toEqual({
+      kind: 'unknown',
+    });
+    expect(directoryOwner.getAccessToken).not.toHaveBeenCalled();
+    expect(callOwner.getAccessToken).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { ...directory, lines: [connectionId, connectionId] },
+    { ...directory, requestId: otherId },
+    { ...directory, scope: { userId, organizationId: otherId } },
+    { ...directory, providerToken: 'not allowed' },
+    { ...directory, lines: ['invalid'] },
+    { ...directory, lines: Array(51).fill(connectionId) },
+    incoming(),
+  ])('rejects invalid or mismatched directory response %#', async (body) => {
+    const f = fixture(configuration, null);
+    f.fetcher.mockResolvedValueOnce(Response.json(body));
+    expect(await f.transport.lines(requestId)).toEqual({ kind: 'unknown' });
+  });
+
+  it('discards line discovery across app background and resume', async () => {
+    const f = fixture(configuration, null);
+    const result = deferred<Response>();
+    f.fetcher.mockReturnValueOnce(result.promise);
+    const pending = f.transport.lines(requestId);
+    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledTimes(1));
+    f.lifecycleEvent(false);
+    f.lifecycleEvent(true);
+    result.resolve(Response.json(directory));
+    expect(await pending).toEqual({ kind: 'unknown' });
+    expect(f.listeners.size).toBe(0);
   });
 });
