@@ -1,5 +1,4 @@
 import { supportsTextPreview } from '../platform/text-preview';
-import { useScopedTask } from '../ui/useScopedTask';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { documentFile } from '../data/document-file';

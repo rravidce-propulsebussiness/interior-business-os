@@ -816,6 +816,7 @@ test('offline quotation floors replace BOQ inputs only after confirmation', asyn
     page.getByRole('button', { name, exact: true });
   const field = (name: string) =>
     page.getByRole('textbox', { name, exact: true });
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/quotations');
   await offlineReady(page);
   await context.setOffline(true);
@@ -829,6 +830,11 @@ test('offline quotation floors replace BOQ inputs only after confirmation', asyn
   await expect(page.getByTestId('quotation-total')).toHaveText('₹35,64,000.00');
   await expect(page.getByText('Draft saved on this device')).toBeVisible();
   await page.goto('/boq');
+  const addFloor = page.getByTestId('boq-add-floor');
+  await expect(addFloor).toBeInViewport();
+  await addFloor.click();
+  await expect(field('Length (ft) · 2')).toHaveValue('40');
+  await button('Remove floor 2').click();
   await button('Preview saved quotation floors').click();
   await button('Cancel').click();
   await expect(field('Length (ft) · 1')).toHaveValue('40');
@@ -852,6 +858,17 @@ test('offline quotation floors replace BOQ inputs only after confirmation', asyn
   await expect(floors).toHaveCount(2);
   await expect(print.getByText('Work quantities')).toBeVisible();
   await print.close();
+  const readyMix = page.getByRole('switch', { name: 'Use ready-mix concrete' });
+  await expect(readyMix).toBeChecked();
+  await readyMix.click();
+  await expect(page.getByText(/Generated from 2 floor/)).toHaveCount(0);
+  await button('Generate quantities').click();
+  const siteMixWarning = page.getByText(/M20 site mix: provisional recipe/);
+  await expect(siteMixWarning).toBeVisible();
+  await expect(page.getByText(/concrete \(M20 ready-mix\)/)).toHaveCount(0);
+  await page.reload();
+  await expect(readyMix).not.toBeChecked();
+  await expect(siteMixWarning).toBeVisible();
   await field('Slab thickness (in)').fill('6');
   await expect(page.getByText(/Generated from 2 floor/)).toHaveCount(0);
   await button('Generate quantities').click();

@@ -291,15 +291,15 @@ final class StandalonePreviewTests: XCTestCase {
         try route("/boq", title: "Construction BOQ")
         try wait(["Local draft"])
         if create {
-            try tap(["Add floor"])
-            // Generation is above the expanded floors in the normal form.
+            try tap(["boq-add-floor"])
+            // Return to the header action if adding a floor shifted the scroll view.
             for _ in 0..<12 {
-                let generate = element(["Generate quantities"])
+                let generate = element(["boq-generate-quantities"])
                 if generate.exists && generate.isHittable { break }
                 let scroll = try contentScroll()
                 scroll.swipeDown()
             }
-            try tap(["Generate quantities"])
+            try tap(["boq-generate-quantities"])
         }
         var countFound = false
         var floorsFound = false

@@ -68,6 +68,7 @@ export function constructionBoq(data: WorkspaceData) {
       ...data,
       slabThicknessIn: boqSlab(data.slabThicknessIn),
     }),
+    settings: { readyMixConcrete: data.readyMixConcrete === 0 ? 0 : 1 },
     stageColumns: true,
     splitBeamSlab: true,
   });

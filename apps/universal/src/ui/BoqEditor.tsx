@@ -11,7 +11,7 @@ import {
 import { DraftRecovery } from '../ui/DraftRecovery';
 import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Switch, Text, View } from 'react-native';
 import { useWorkspace } from '../data/WorkspaceProvider';
 import { useDraft } from '../data/use-draft';
 import {
@@ -190,6 +190,7 @@ export function BoqEditor({ id }: { id: string }) {
   const draft = useDraft('boq', id, initial);
   const { data, update, ready, status } = draft;
   const [error, setError] = useState('');
+  const readyMix = data.readyMixConcrete !== 0;
   const rows = (Array.isArray(data.rows) ? data.rows : []) as WorkspaceData[];
   const result = readableBoq(data.result);
   function changeFloors(
@@ -234,17 +235,43 @@ export function BoqEditor({ id }: { id: string }) {
       headingTestID="workspace-heading:/boq"
       subtitle="Generate quantities locally using the existing construction engine."
       actions={
-        <Button
-          title="Generate quantities"
-          onPress={generate}
-          disabled={!ready || !rows.length}
-        />
+        <>
+          <Button
+            title="Add floor"
+            testID="boq-add-floor"
+            secondary
+            disabled={!ready || rows.length >= maxFloors}
+            onPress={() => changeFloors(appendFloor(rows))}
+          />
+          <Button
+            title="Generate quantities"
+            testID="boq-generate-quantities"
+            onPress={generate}
+            disabled={!ready || !rows.length}
+          />
+        </>
       }
     >
       <Badge tone="warning">
         {status === 'saved' ? 'Local draft' : status}
       </Badge>
       <DraftRecovery draft={draft} />
+      <Card title="RCC concrete supply">
+        <View style={ui.row}>
+          <Text style={ui.body}>
+            {readyMix ? 'Ready-mix concrete' : 'Site-mixed concrete'}
+          </Text>
+          <Switch
+            accessibilityLabel="Use ready-mix concrete"
+            disabled={!ready}
+            value={readyMix}
+            onValueChange={(enabled) => {
+              setError('');
+              update({ readyMixConcrete: enabled ? 1 : 0, result: null });
+            }}
+          />
+        </View>
+      </Card>
       {ready && status === 'saved' && !draft.hasUnsavedInput && (
         <QuotationImport quotationId={quotationId} apply={changeFloors} />
       )}
@@ -307,12 +334,6 @@ export function BoqEditor({ id }: { id: string }) {
             )}
           </View>
         ))}
-        <Button
-          title="Add floor"
-          secondary
-          disabled={!ready || rows.length >= maxFloors}
-          onPress={() => changeFloors(appendFloor(rows))}
-        />
       </Card>
       {error && <Notice error>{error}</Notice>}
       <Notice>
@@ -355,7 +376,7 @@ export function BoqEditor({ id }: { id: string }) {
               disabled={!ready || status !== 'saved'}
               document={{
                 title: String(data.title || 'Construction BOQ draft'),
-                subtitle: `${result.floors.length} floor(s) · Slab ${String(data.slabThicknessIn ?? '5')} in · Preliminary quantities`,
+                subtitle: `${result.floors.length} floor(s) · Slab ${String(data.slabThicknessIn ?? '5')} in · ${readyMix ? 'Ready-mix' : 'Site mix'} · Preliminary quantities`,
                 sections: boqSections(result),
                 footer:
                   'Local draft. Structural quantities require the approved design and bar-bending schedule before execution.',
