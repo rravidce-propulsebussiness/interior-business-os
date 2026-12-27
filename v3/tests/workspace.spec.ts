@@ -1031,15 +1031,28 @@ test('a local project pins its customer and quotation amount offline', async ({
     buffer: Buffer.from('Synthetic daily report evidence'),
   });
   const reportFile = page.getByText('curing-log.txt', { exact: true });
+  const reportEvidence = page.getByText('Synthetic daily report evidence', {
+    exact: true,
+  });
   await expect(reportFile).toBeVisible();
+  await click('Read curing-log.txt');
+  await expect(reportEvidence).toBeVisible();
   await page.getByRole('textbox', { name: 'Report date' }).fill('2028-03-01');
   await expect(reportFile).toHaveCount(0);
+  await expect(reportEvidence).toHaveCount(0);
   await page.reload();
   await click('Open daily report');
   await click('Browse saved entries');
   await click('Open diary 2028-02-29');
   await expect(curing).toHaveValue('Slab at 8 am');
   await expect(reportFile).toBeVisible();
+  const reportDownload = page.waitForEvent('download');
+  await click('Share curing-log.txt');
+  const evidenceFile = await reportDownload;
+  expect(evidenceFile.suggestedFilename()).toBe('curing-log.txt');
+  expect(await readFile((await evidenceFile.path())!, 'utf8')).toBe(
+    'Synthetic daily report evidence',
+  );
   await click('Open source quotation');
   await page.getByRole('textbox', { name: 'Floor 1 length (ft)' }).fill('18');
   await click('Open project draft');
