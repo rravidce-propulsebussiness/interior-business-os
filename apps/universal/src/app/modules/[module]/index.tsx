@@ -87,6 +87,9 @@ export default function Register() {
     <Screen
       scroll={false}
       title={definition.title}
+      headingTestID={
+        id === 'leads' ? 'workspace-heading:/modules/leads' : undefined
+      }
       subtitle={
         store?.can('draft:write', id)
           ? 'Read and prepare work from the database on this device.'

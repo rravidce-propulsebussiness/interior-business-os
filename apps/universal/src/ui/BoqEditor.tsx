@@ -231,6 +231,7 @@ export function BoqEditor({ id }: { id: string }) {
   return (
     <Screen
       title="Construction BOQ"
+      headingTestID="workspace-heading:/boq"
       subtitle="Generate quantities locally using the existing construction engine."
       actions={
         <Button

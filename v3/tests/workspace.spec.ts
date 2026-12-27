@@ -45,6 +45,8 @@ test('shared desktop and mobile workspace renders without runtime errors or page
     page.getByRole('heading', { name: 'Your business, in focus' }),
   ).toBeVisible();
   await page.getByRole('link', { name: 'L Leads', exact: true }).click();
+  const leadsHeading = page.getByTestId('workspace-heading:/modules/leads');
+  await expect(leadsHeading).toHaveText('Leads');
   await expect(
     page.getByRole('button', { name: 'Open Sample villa enquiry' }),
   ).toBeVisible();

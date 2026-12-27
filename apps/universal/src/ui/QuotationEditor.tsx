@@ -70,6 +70,7 @@ export function QuotationEditor({ id }: { id: string }) {
   return (
     <Screen
       title="Prepare quotation"
+      headingTestID="workspace-heading:/quotations"
       subtitle="Use the existing quotation engine locally. Your draft is saved as you work."
       actions={
         <View style={ui.row}>

@@ -37,6 +37,7 @@ export default function Settings() {
   return (
     <Screen
       title="Sync & settings"
+      headingTestID="workspace-heading:/settings"
       subtitle="Control local storage, disconnected work and workspace isolation."
     >
       <Card title="Synchronization">

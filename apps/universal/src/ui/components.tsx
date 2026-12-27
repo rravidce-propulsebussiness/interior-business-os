@@ -15,12 +15,14 @@ import { colors } from './tokens';
 
 export function Screen({
   title,
+  headingTestID,
   subtitle,
   actions,
   children,
   scroll = true,
 }: {
   title: string;
+  headingTestID?: string;
   subtitle?: string;
   actions?: ReactNode;
   children: ReactNode;
@@ -30,7 +32,12 @@ export function Screen({
     <>
       <View style={s.heading}>
         <View style={s.headingCopy}>
-          <Text accessibilityRole="header" style={s.title}>
+          <Text
+            accessibilityRole="header"
+            accessibilityLabel={headingTestID ? title : undefined}
+            testID={headingTestID}
+            style={s.title}
+          >
             {title}
           </Text>
           {subtitle && <Text style={s.subtitle}>{subtitle}</Text>}

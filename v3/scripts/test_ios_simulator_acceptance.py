@@ -748,7 +748,7 @@ class WireAndInventory(unittest.TestCase):
         diagnostic = swift.split('private func destinationFailure(', 1)[1].split('private func route(', 1)[0]
         route = swift.split('private func route(', 1)[1].split('private func waitForLeadRegister()', 1)[0]
         frozen = 'let arrived = heading.waitForExistence(timeout: 30)'
-        observation = 'if !arrived { destinationFailure(path, title: title, navigation: navigation, link: link, heading: heading) }'
+        observation = 'if !arrived { destinationFailure(path, title: title, navigation: navigation, link: link) }'
         verdict = 'try require(arrived, "Preview destination did not open")'
         self.assertIn(frozen, route)
         self.assertIn(observation, route)
@@ -763,7 +763,8 @@ class WireAndInventory(unittest.TestCase):
             self.assertIn(label, diagnostic)
             self.assertIn(label, ios.STAGES)
         self.assertIn('link.exists && link.isSelected', diagnostic)
-        self.assertIn('heading.exists', diagnostic)
+        self.assertIn('let scopedHeading = content.descendants(', diagnostic)
+        self.assertIn('("diag-heading-scoped", scopedHeading.exists)', diagnostic)
         self.assertIn('globalExists && globalHeading.isHittable', diagnostic)
         self.assertIn('"Active synthetic workspace: A", "Active synthetic workspace: B"', diagnostic)
         self.assertIn('navigationFailure(path, navigation: navigation, link: link)', diagnostic)
@@ -821,8 +822,24 @@ class WireAndInventory(unittest.TestCase):
         self.assertIn('navigation.swipeLeft()', route)
         self.assertIn('navigation.swipeRight()', route)
         self.assertIn('link.tap()', route)
+        self.assertIn('matching(identifier: "workspace-heading:" + path)', route)
+        self.assertIn('NSPredicate(format: "label == %@", title)', route)
         self.assertIn('heading.waitForExistence(', route)
         self.assertNotIn('app.open(', route)
+
+    def test_native_route_identifiers_are_on_the_shared_headings(self):
+        root = Path(__file__).resolve().parents[2] / 'apps/universal/src'
+        screen = (root / 'ui/components.tsx').read_text()
+        self.assertIn('accessibilityRole="header"', screen)
+        self.assertIn('accessibilityLabel={headingTestID ? title : undefined}', screen)
+        self.assertIn('testID={headingTestID}', screen)
+        for path, identifier in (
+            ('app/settings.tsx', '/settings'),
+            ('app/modules/[module]/index.tsx', '/modules/leads'),
+            ('ui/QuotationEditor.tsx', '/quotations'),
+            ('ui/BoqEditor.tsx', '/boq'),
+        ):
+            self.assertIn('workspace-heading:' + identifier, (root / path).read_text())
 
     def test_lead_register_checks_the_active_fixture_after_workspace_switch(self):
         root = Path(__file__).resolve().parents[2]
