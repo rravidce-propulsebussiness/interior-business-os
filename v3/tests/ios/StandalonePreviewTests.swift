@@ -260,8 +260,19 @@ final class StandalonePreviewTests: XCTestCase {
     private func switchWorkspace(to name: String) throws {
         try require(name == "A" || name == "B", "Only synthetic A/B workspaces are permitted")
         try route("/settings", title: "Sync & settings")
-        try tap(["Switch to test workspace " + name])
-        try wait(["Active synthetic workspace: " + name])
+        try tap(["workspace-switch:" + name])
+        let marker = app.descendants(matching: .any)
+            .matching(identifier: "workspace-active:" + name)
+            .matching(NSPredicate(format: "label == %@", "Active synthetic workspace: " + name)).firstMatch
+        let activated = marker.waitForExistence(timeout: 30)
+        if !activated {
+            try require(!element([
+                "Some changes could not be saved. This workspace is still open; retry saving before switching."
+            ]).exists, "Workspace switching stopped because local changes did not save")
+            try require(!element(["The workspace could not be switched safely."]).exists,
+                        "The workspace switch returned a storage failure")
+        }
+        try require(activated, "The expected workspace did not become active")
         workspace = name
     }
 
@@ -312,7 +323,10 @@ final class StandalonePreviewTests: XCTestCase {
             ).firstMatch
             countFound = countFound || count.exists
             floorsFound = floorsFound || floors.exists
-            if countFound && floorsFound { return }
+            if countFound && floorsFound {
+                try wait(["Local draft"])
+                return
+            }
             let scroll = try contentScroll()
             scroll.swipeUp()
         }

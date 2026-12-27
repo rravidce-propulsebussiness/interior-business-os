@@ -11,6 +11,8 @@ export default function Settings() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const updates = useUpdates();
+  const currentWorkspace = account === 0 ? 'A' : 'B';
+  const nextWorkspace = account === 0 ? 'B' : 'A';
   async function switchWorkspace() {
     setBusy(true);
     setMessage('');
@@ -78,8 +80,14 @@ export default function Settings() {
         )}
       </Card>
       <Card title="Workspace isolation">
-        <Text style={ui.body}>
-          Active synthetic workspace: {account === 0 ? 'A' : 'B'}
+        <Text
+          accessibilityLabel={`Active synthetic workspace: ${currentWorkspace}`}
+          testID={
+            store && !busy ? `workspace-active:${currentWorkspace}` : undefined
+          }
+          style={ui.body}
+        >
+          Active synthetic workspace: {currentWorkspace}
         </Text>
         <Text style={ui.muted}>
           Switching closes the previous database before opening the other
@@ -87,7 +95,8 @@ export default function Settings() {
           organization.
         </Text>
         <Button
-          title={`Switch to test workspace ${account === 0 ? 'B' : 'A'}`}
+          title={`Switch to test workspace ${nextWorkspace}`}
+          testID={`workspace-switch:${nextWorkspace}`}
           secondary
           busy={busy}
           disabled={!store}

@@ -418,10 +418,10 @@ test('switching workspaces hides previous drafts and switching back recovers the
   await leads.click();
   await expect(search).toHaveValue('Workspace A private');
   await settings.click();
-  await page
-    .getByRole('button', { name: 'Switch to test workspace B' })
-    .click();
-  await expect(page.getByText('Active synthetic workspace: B')).toBeVisible();
+  await page.getByTestId('workspace-switch:B').click();
+  await expect(page.getByTestId('workspace-active:B')).toHaveText(
+    'Active synthetic workspace: B',
+  );
   await leads.click();
   await expect(search).toHaveValue('');
   await expect(
