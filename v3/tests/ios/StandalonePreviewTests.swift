@@ -173,10 +173,10 @@ final class StandalonePreviewTests: XCTestCase {
     }
 
     private func draftEntryFailure(
-        _ field: XCUIElement, previous: String?, expected: String, firstChunk: Bool
+        _ field: XCUIElement, previous: String?, expected: String, firstKey: Bool
     ) {
         stage("diag-draft-entry-failure")
-        stage(firstChunk ? "diag-draft-first-chunk" : "diag-draft-later-chunk")
+        stage(firstKey ? "diag-draft-first-key" : "diag-draft-later-key")
         let found = field.exists
         let observed = found ? field.value as? String : nil
         stage(found ? "diag-draft-field-yes" : "diag-draft-field-no")
@@ -207,17 +207,18 @@ final class StandalonePreviewTests: XCTestCase {
         try require(field.waitForExistence(timeout: 30) && field.isHittable, "Synthetic draft name field is missing")
         field.tap()
         let letters = Array(value)
-        for start in stride(from: 0, to: letters.count, by: 4) {
-            let end = min(start + 4, letters.count)
+        // Observe the controlled input after each keyboard event before sending
+        // another. The exact value must still survive route changes and restart.
+        for index in letters.indices {
             let previous = field.value as? String
-            field.typeText(String(letters[start..<end]))
-            let expected = String(letters[..<end])
+            field.typeText(String(letters[index]))
+            let expected = String(letters[...index])
             let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 field.value as? String == expected
             }, object: nil)
             let entered = XCTWaiter.wait(for: [changed], timeout: 30) == .completed
             if !entered {
-                draftEntryFailure(field, previous: previous, expected: expected, firstChunk: start == 0)
+                draftEntryFailure(field, previous: previous, expected: expected, firstKey: index == 0)
             }
             try require(entered, "Exact synthetic draft value was not entered")
         }

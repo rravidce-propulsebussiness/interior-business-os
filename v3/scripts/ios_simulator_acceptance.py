@@ -89,7 +89,7 @@ STAGES = frozenset({
     'diag-draft-value-yes', 'diag-draft-value-no',
     'diag-draft-changed-yes', 'diag-draft-changed-no',
     'diag-draft-keyboard-yes', 'diag-draft-keyboard-no',
-    'diag-draft-first-chunk', 'diag-draft-later-chunk',
+    'diag-draft-first-key', 'diag-draft-later-key',
     'diag-draft-exact-after-timeout', 'diag-draft-case-only',
     'diag-draft-shorter', 'diag-draft-longer', 'diag-draft-different-same-length',
 }) | NAV_DIAGNOSTIC_STAGES
