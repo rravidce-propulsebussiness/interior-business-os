@@ -85,6 +85,22 @@ test('current schedule remains separate from recorded daily work', () => {
   assert.match(document.footer, /Incomplete schedule/);
 });
 
+test('diary PDF retains earlier work separately from the recorded day', () => {
+  const task = {
+    id: 'prior',
+    name: 'Site setup',
+    planned_start: '2028-02-27',
+    planned_end: '2028-02-28',
+  };
+  const { document } = diaryReview({ work: 'Survey' }, day, 'Villa', [task]);
+  assert.equal(
+    document.sections[0].heading,
+    'Earlier milestones without completion drafts',
+  );
+  assert.deepEqual(document.sections[0].rows, [['Site setup', '2028-02-28']]);
+  assert.equal(document.sections[1].heading, 'Site diary');
+});
+
 test('the daily report keeps recorded work when a stored date is malformed', () => {
   const schedule = [
     { id: 'a', name: 'Survey', planned_start: [day], planned_end: day },
@@ -95,7 +111,7 @@ test('the daily report keeps recorded work when a stored date is malformed', () 
     'Villa',
     schedule,
   );
-  assert.deepEqual(plan, { work: [], incomplete: 1 });
+  assert.deepEqual(plan, { work: [], earlierWork: [], incomplete: 1 });
   assert.deepEqual(
     document.sections.map((section) => section.heading),
     ['Site diary'],

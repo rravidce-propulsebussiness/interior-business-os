@@ -48,6 +48,7 @@ test('stored non-text dates stay out of project plans and daily work', () => {
     assert.equal(timelineSummary([malformed]), null);
     assert.deepEqual(dailyPlan([malformed], first.planned_start), {
       work: [],
+      earlierWork: [],
       incomplete: 1,
     });
   }
@@ -65,11 +66,26 @@ test('daily plan includes both boundaries and reports incomplete rows', () => {
   const rows = [overlap, first, { id: 'unfinished' }];
   assert.deepEqual(dailyPlan(rows, first.planned_start), {
     work: [overlap, first],
+    earlierWork: [],
     incomplete: 1,
   });
   assert.deepEqual(dailyPlan(rows, first.planned_end).work, [first]);
   assert.deepEqual(dailyPlan(rows, '2028-03-09').work, []);
   assert.equal(dailyPlan(rows, '2028-02-30'), null);
+});
+
+test('earlier work remains visible until its completion date', () => {
+  const completion = {
+    date: '2028-03-01',
+    evidenceId: 'fixture-photo',
+    evidenceRevision: 1,
+  };
+  const prior = { ...second, completion };
+  const open = { ...second, id: 'c', name: 'Excavation' };
+  const rows = [first, prior, open];
+  assert.deepEqual(dailyPlan(rows, '2028-02-20').earlierWork, []);
+  assert.deepEqual(dailyPlan(rows, '2028-02-29').earlierWork, [prior, open]);
+  assert.deepEqual(dailyPlan(rows, '2028-03-01').earlierWork, [open]);
 });
 
 test('today follows the local calendar through midnight', () => {

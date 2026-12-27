@@ -121,6 +121,16 @@ function Entry({
               Planned · {String(item.name)}
             </Text>
           ))}
+          {!!plan?.earlierWork.length && (
+            <Text style={ui.section}>
+              Earlier milestones without completion drafts
+            </Text>
+          )}
+          {plan?.earlierWork.map((item) => (
+            <Text key={String(item.id)} style={ui.body}>
+              {String(item.name)} · Planned end {String(item.planned_end)}
+            </Text>
+          ))}
           {(!plan || plan.incomplete > 0) && (
             <Notice>Some milestones could not be included.</Notice>
           )}

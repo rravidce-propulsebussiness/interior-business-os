@@ -83,6 +83,10 @@ export function diaryReview(
     String(item.planned_start),
     String(item.planned_end),
   ]);
+  const earlier = plan?.earlierWork.map((item) => [
+    String(item.name),
+    String(item.planned_end),
+  ]);
   const document: DocumentSpec | null =
     calendarDate(day) && rows.length && !Object.keys(issues).length
       ? {
@@ -95,6 +99,15 @@ export function diaryReview(
                     heading: 'Current plan for this day',
                     columns: ['Milestone', 'Start', 'End'],
                     rows: planned,
+                  },
+                ]
+              : []),
+            ...(earlier?.length
+              ? [
+                  {
+                    heading: 'Earlier milestones without completion drafts',
+                    columns: ['Milestone', 'Planned end'],
+                    rows: earlier,
                   },
                 ]
               : []),

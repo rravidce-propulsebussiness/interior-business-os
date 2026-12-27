@@ -1,4 +1,5 @@
 import { calendarDate } from './calendar-date.ts';
+import { readCompletion } from './milestone-evidence.ts';
 import type { WorkspaceData } from './workspace-types.ts';
 
 export function milestoneRows(value: unknown): WorkspaceData[] | null {
@@ -78,6 +79,7 @@ export function localDay(now = new Date()) {
 export function dailyPlan(rows: WorkspaceData[], day: string) {
   if (!calendarDate(day)) return null;
   const work: WorkspaceData[] = [];
+  const earlierWork: WorkspaceData[] = [];
   let incomplete = 0;
   for (const row of rows) {
     if (Object.keys(milestoneIssues(row)).length) {
@@ -87,7 +89,10 @@ export function dailyPlan(rows: WorkspaceData[], day: string) {
       day <= String(row.planned_end)
     ) {
       work.push(row);
+    } else if (String(row.planned_end) < day) {
+      const completion = readCompletion(row.completion);
+      if (!completion || completion.date > day) earlierWork.push(row);
     }
   }
-  return { work, incomplete };
+  return { work, earlierWork, incomplete };
 }

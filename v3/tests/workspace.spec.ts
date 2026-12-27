@@ -1369,6 +1369,12 @@ test('a local project pins its customer and quotation amount offline', async ({
   ).toBeVisible();
   await click('Clear completion draft');
   await expect(page.getByText(/Completion draft · Pending QC/)).toHaveCount(0);
+  await click('Show today’s work');
+  await day.fill('2028-03-02');
+  await expect(
+    page.getByText('Site · Planned end 2028-03-01', { exact: true }),
+  ).toBeVisible();
+  await click('Close daily plan');
   await click('Open daily report');
   await page.getByRole('textbox', { name: 'Report date' }).fill('2028-02-29');
   await expect(page.getByText('Planned · Site')).toBeVisible();

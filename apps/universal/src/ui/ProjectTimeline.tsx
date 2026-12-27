@@ -80,6 +80,16 @@ export function ProjectTimeline({
               {item.description ? ' · ' + String(item.description) : ''}
             </Text>
           ))}
+          {!!daily?.earlierWork.length && (
+            <Text style={ui.section}>
+              Earlier milestones without completion drafts
+            </Text>
+          )}
+          {daily?.earlierWork.map((item) => (
+            <Text key={String(item.id)} style={ui.body}>
+              {String(item.name)} · Planned end {String(item.planned_end)}
+            </Text>
+          ))}
         </View>
       )}
       {rows.map((row, index) => {
