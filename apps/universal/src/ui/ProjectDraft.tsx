@@ -3,7 +3,9 @@ import { SiteDiary } from './SiteDiary';
 import { ProjectLink } from './ProjectLink';
 import { ProjectAgreement } from './ProjectAgreement';
 import { Text } from 'react-native';
+import { Fragment } from 'react';
 import { reviewPaymentPlan } from '../data/draft-payment-plan';
+import { openProjectPaymentDraft } from '../data/project-payment-draft';
 import { projectSource, readProjectSource } from '../data/project-source';
 import { useDraft } from '../data/use-draft';
 import { useWorkspace } from '../data/WorkspaceProvider';
@@ -23,6 +25,42 @@ export function ProjectDraft({ quoteId }: { quoteId: string }) {
     String(data.estimateBeforeTax),
   );
   const task = useScopedTask('project:' + quoteId + ':' + generation);
+  const paymentTask = useScopedTask(`project-payment:${quoteId}:${generation}`);
+  const canPreparePayment =
+    !!store &&
+    store.can('draft:read', 'payments') &&
+    store.can('draft:write', 'payments');
+  async function preparePayment(index: number, name: string) {
+    if (
+      status !== 'saved' ||
+      !linked ||
+      !canPreparePayment ||
+      typeof data.customerId !== 'string' ||
+      typeof data.quotationRevision !== 'number'
+    )
+      return;
+    const attempt = paymentTask.begin();
+    if (!attempt) return;
+    const target = {
+      projectId: 'project-' + quoteId,
+      customerId: data.customerId,
+      quotationRevision: data.quotationRevision,
+      index,
+      name,
+    };
+    let error = '';
+    try {
+      const { store: owner, isCurrent } = attempt;
+      const id = await openProjectPaymentDraft(owner, isCurrent, target);
+      attempt.assertCurrent();
+      router.push(`/modules/payments/${id}` as Href);
+    } catch {
+      error =
+        'Could not open the payment draft. Check the saved project and access.';
+    } finally {
+      attempt.finish(error);
+    }
+  }
   async function start() {
     if (!ready || linked || status !== 'saved') return;
     const attempt = task.begin();
@@ -73,10 +111,25 @@ export function ProjectDraft({ quoteId }: { quoteId: string }) {
       )}
       {ready && linked && paymentPlan.stages.length > 0 && (
         <Card title="Planned payments before tax">
-          {paymentPlan.stages.map((stage) => (
-            <Text key={stage.name} style={ui.body}>
-              {stage.name} · {stage.percent}% · {inr(stage.amount)}
-            </Text>
+          {paymentTask.message && <Notice error>{paymentTask.message}</Notice>}
+          {paymentPlan.stages.map((stage, index) => (
+            <Fragment key={stage.name}>
+              <Text style={ui.body}>
+                {stage.name} · {stage.percent}% · {inr(stage.amount)}
+              </Text>
+              {canPreparePayment && (
+                <Button
+                  title={`Open payment draft for ${stage.name}`}
+                  secondary
+                  disabled={
+                    !paymentTask.available ||
+                    paymentTask.busy ||
+                    status !== 'saved'
+                  }
+                  onPress={() => void preparePayment(index, stage.name)}
+                />
+              )}
+            </Fragment>
           ))}
         </Card>
       )}

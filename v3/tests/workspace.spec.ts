@@ -1200,9 +1200,7 @@ test('offline bathroom measurements can be reduced or omitted', async ({
   await button('Edit measurements for floor 1').click();
   await expect(sizes).toHaveValue('7 × 4');
   await sizes.fill('');
-  await page
-    .getByRole('textbox', { name: 'Bathrooms', exact: true })
-    .fill('0');
+  await page.getByRole('textbox', { name: 'Bathrooms', exact: true }).fill('0');
   await button('Generate quantities').click();
   await expect(tiles).toHaveCount(0);
   await context.setOffline(false);
@@ -1320,6 +1318,28 @@ test('an offline construction schedule stays pinned to the project revision', as
   await expect(button('2. Final inspection')).toBeVisible();
   await expect(importStages).toHaveCount(0);
   await expect(page.getByText('Handover · 80% · ₹17,28,000.00')).toBeVisible();
+  const projectPath = new URL(page.url()).pathname;
+  const openPayment = button('Open payment draft for Planning');
+  await openPayment.click();
+  await saved(page);
+  const paymentPath = new URL(page.url()).pathname;
+  const amount = page.getByRole('textbox', { name: /^Amount/ });
+  await expect(page.getByRole('textbox', { name: /^Party name/ })).toHaveValue(
+    'Sample customer A',
+  );
+  await expect(amount).toHaveValue('');
+  await page.getByRole('textbox', { name: /^Date/ }).fill('2028-02-29');
+  await page.getByRole('radio', { name: 'Cash', exact: true }).click();
+  await amount.fill('100.05');
+  await saved(page);
+  await expect(page.getByText('Total · INR 100.05')).toBeVisible();
+  await page.goto(projectPath);
+  await openPayment.click();
+  await expect(page).toHaveURL(new RegExp(`${paymentPath}$`));
+  await expect(amount).toHaveValue('100.05');
+  await expect(
+    page.getByRole('radio', { name: 'Cash', exact: true }),
+  ).toBeChecked();
   await context.setOffline(false);
 });
 
