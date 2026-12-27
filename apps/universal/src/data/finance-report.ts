@@ -27,9 +27,12 @@ export async function financeReport(
   current: () => boolean,
   from = '',
   to = '',
+  party = '',
 ) {
   const range = reportRange(from, to);
   if (!range) throw Error('Invalid report dates');
+  const partyFilter = party.trim();
+  const matchParty = partyFilter.toLowerCase();
   const check = () => {
     if (!current() || !canReviewFinance(store))
       throw Error('Report access changed');
@@ -59,6 +62,12 @@ export async function financeReport(
         after = id;
         const date = typeof data.date === 'string' ? data.date.trim() : '';
         if (calendarDate(date) && ((from && date < from) || (to && date > to)))
+          continue;
+        if (
+          matchParty &&
+          (typeof data.partyName !== 'string' ||
+            !data.partyName.toLowerCase().includes(matchParty))
+        )
           continue;
         const amount = reviewFinance(moduleKey, data)?.paise;
         if (!id.startsWith('financial-') || amount == null) {
@@ -90,6 +99,7 @@ export async function financeReport(
   }
   return {
     range,
+    partyFilter,
     excluded,
     netPayments: money(totals.Incoming.amount - totals.Outgoing.amount),
     methods: Array.from(methods, ([method, { incoming, outgoing }]) => {

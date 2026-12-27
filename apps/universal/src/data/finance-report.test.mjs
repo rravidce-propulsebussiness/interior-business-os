@@ -121,3 +121,33 @@ test('net payments use only valid in-range drafts', async () => {
     ['UPI', 'INR 0.00', 'INR 1,250.01', 'INR -1,250.01'],
   ]);
 });
+
+test('party filters apply across pages without including other parties', async () => {
+  const store = source({
+    expenses: [
+      ...Array.from({ length: 50 }, (_, i) => entry(i)),
+      entry(50, { partyName: 'Sahyadri Timber', amount: '10' }),
+      entry(51, { partyName: 'Sahyadri Timber', date: '2028-03-01' }),
+      entry(52, { partyName: 'Others', amount: '' }),
+    ],
+    payments: [
+      entry(1, {
+        partyName: 'Sahyadri Timber',
+        direction: 'Outgoing',
+        payment_method: 'UPI',
+        amount: '3.25',
+      }),
+    ],
+  });
+  const report = await financeReport(
+    store,
+    () => true,
+    '',
+    '2028-02-29',
+    ' Timber ',
+  );
+  assert.equal(report.partyFilter, 'Timber');
+  assert.equal(report.excluded, 0);
+  assert.deepEqual(report.rows[1], ['Expenses', '1', 'INR 10.01']);
+  assert.equal(report.netPayments, 'INR -3.25');
+});

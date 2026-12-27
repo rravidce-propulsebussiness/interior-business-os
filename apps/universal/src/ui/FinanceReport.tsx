@@ -14,6 +14,7 @@ export function FinanceReport({ close }: { close(): void }) {
   const [attempt, retry] = useState(0);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [party, setParty] = useState('');
   const range = reportRange(from, to);
   const permitted = !!store && canReviewFinance(store);
   const [snapshot, setSnapshot] = useState<{
@@ -21,6 +22,7 @@ export function FinanceReport({ close }: { close(): void }) {
     generation: number;
     attempt: number;
     range: string;
+    party: string;
     report: Awaited<ReturnType<typeof financeReport>> | null;
   } | null>(null);
   useEffect(() => {
@@ -28,14 +30,21 @@ export function FinanceReport({ close }: { close(): void }) {
     let active = true;
     const current = () =>
       active && isCurrentScope(store, undefined, generation);
-    void financeReport(store, current, from, to).then(
+    void financeReport(store, current, from, to, party).then(
       (report) => {
         if (current())
-          setSnapshot({ store, generation, attempt, range, report });
+          setSnapshot({ store, generation, attempt, range, party, report });
       },
       () => {
         if (current())
-          setSnapshot({ store, generation, attempt, range, report: null });
+          setSnapshot({
+            store,
+            generation,
+            attempt,
+            range,
+            party,
+            report: null,
+          });
       },
     );
     return () => {
@@ -51,6 +60,7 @@ export function FinanceReport({ close }: { close(): void }) {
     range,
     from,
     to,
+    party,
   ]);
   const report =
     store &&
@@ -59,6 +69,7 @@ export function FinanceReport({ close }: { close(): void }) {
     snapshot.generation === generation &&
     snapshot.attempt === attempt &&
     snapshot.range === range &&
+    snapshot.party === party &&
     isCurrentScope(store, undefined, generation) &&
     canReviewFinance(store)
       ? snapshot.report
@@ -70,7 +81,7 @@ export function FinanceReport({ close }: { close(): void }) {
       actions={<Button title="Back to reports" secondary onPress={close} />}
     >
       {permitted && !switching && (
-        <Card title="Draft dates">
+        <Card title="Report filters">
           <Field
             label="From date"
             placeholder="YYYY-MM-DD"
@@ -93,6 +104,11 @@ export function FinanceReport({ close }: { close(): void }) {
               }}
             />
           )}
+          <Field
+            label="Party name filter"
+            value={party}
+            onChange={(value) => setParty(value.slice(0, 500))}
+          />
         </Card>
       )}
       {store && !switching && !permitted ? (
@@ -122,7 +138,13 @@ export function FinanceReport({ close }: { close(): void }) {
           <DocumentActions
             document={{
               title: 'Finance draft summary',
-              subtitle: report.range + ' · Local drafts only',
+              subtitle: [
+                report.range,
+                report.partyFilter && 'Party filter: ' + report.partyFilter,
+                'Local drafts only',
+              ]
+                .filter(Boolean)
+                .join(' · '),
               sections: [
                 {
                   heading: 'Unposted drafts',

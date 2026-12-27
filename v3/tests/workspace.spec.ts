@@ -1141,11 +1141,18 @@ test('expense and payment drafts produce a dated report offline', async ({
   await fill(/^From date/, '2028-02-29');
   await fill(/^Through date/, '2028-02-29');
   await expect(page.getByText('Expenses · 1 · INR 1,270.55')).toBeVisible();
+  await fill(/^Party name filter/, 'Unmatched organization');
+  await expect(page.getByText('Expenses · 0 · INR 0.00')).toBeVisible();
+  await expect(page.getByText('Net payments · INR 0.00')).toBeVisible();
+  await fill(/^Party name filter/, 'FIXTURE SUPPLIER');
+  await expect(page.getByText('Expenses · 1 · INR 1,270.55')).toBeVisible();
   const opened = page.waitForEvent('popup');
   await page.getByRole('button', { name: 'Print draft / save PDF' }).click();
   const printPage = await opened;
   await expect(
-    printPage.getByText('2028-02-29 through 2028-02-29 · Local drafts only'),
+    printPage.getByText(
+      '2028-02-29 through 2028-02-29 · Party filter: FIXTURE SUPPLIER · Local drafts only',
+    ),
   ).toBeVisible();
   await expect(
     printPage.getByRole('row', {
