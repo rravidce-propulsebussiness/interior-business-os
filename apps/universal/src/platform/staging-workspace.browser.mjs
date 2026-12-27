@@ -472,6 +472,12 @@ test('WhatsApp clears a reviewed line on workspace switch', async (t) => {
         line: url.searchParams.get('connectionId'),
         authorized:
           options.headers.Authorization === 'Bearer fixture.access.token',
+        ...(action === 'thread'
+          ? {
+              contactId: url.searchParams.get('contactId'),
+              waId: url.searchParams.get('waId'),
+            }
+          : {}),
       });
       const base = { version: 1, scope, requestId: fixture.whatsappRequestId };
       if (action === 'lines')
@@ -487,21 +493,42 @@ test('WhatsApp clears a reviewed line on workspace switch', async (t) => {
         await new Promise((resolve) => {
           fixture.releaseWhatsApp = resolve;
         });
-      return Response.json({
+      const contact = {
+        id: '55555555-5555-4555-8555-555555555555',
+        wa_id: '12025550107',
+        name: 'Synthetic conversation',
+        opted_out: false,
+        last_message_at: '2026-12-27T00:00:00Z',
+      };
+      const preview = {
         ...base,
         action,
         connectionId: line,
         complete: false,
         deletionsAuthoritative: false,
+      };
+      if (action === 'thread')
+        return Response.json({
+          ...preview,
+          contact,
+          rows: [
+            {
+              id: '66666666-6666-4666-8666-666666666666',
+              direction: 'inbound',
+              type: 'text',
+              body: 'Synthetic conversation message',
+              status: '',
+              occurred_at: '2026-12-27T00:00:00Z',
+            },
+          ],
+        });
+      return Response.json({
+        ...preview,
         page: 1,
         hasMore: false,
         rows: [
           {
-            id: '55555555-5555-4555-8555-555555555555',
-            wa_id: '12025550107',
-            name: 'Synthetic conversation',
-            opted_out: false,
-            last_message_at: '2026-12-27T00:00:00Z',
+            ...contact,
             unread: true,
             last_message: 'Synthetic conversation preview',
             last_direction: 'inbound',
@@ -560,6 +587,34 @@ test('WhatsApp clears a reviewed line on workspace switch', async (t) => {
     },
   ]);
   assert.deepEqual(await page.evaluate(() => window.fixture.calls), []);
+
+  const search = page.getByRole('textbox', {
+    name: 'Search this conversation page',
+  });
+  await search.fill('Synthetic');
+  await page.getByRole('button', { name: 'Unread only', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Synthetic conversation', exact: true })
+    .click();
+  await page
+    .getByText('Synthetic conversation message', { exact: true })
+    .waitFor();
+  const threadRead = await page.evaluate(() =>
+    window.fixture.networkCalls.at(-1),
+  );
+  assert.deepEqual(threadRead, {
+    action: 'thread',
+    path: '/api/universal/whatsapp/read',
+    line: '33333333-3333-4333-8333-333333333333',
+    authorized: true,
+    contactId: '55555555-5555-4555-8555-555555555555',
+    waId: '12025550107',
+  });
+  await page.getByRole('button', { name: 'Back to conversations' }).click();
+  await search.waitFor();
+  assert.equal(await search.inputValue(), 'Synthetic');
+  const showAll = page.getByRole('button', { name: 'Show all conversations' });
+  assert.equal(await showAll.count(), 1);
 
   await page.evaluate(() => {
     window.fixture.holdWhatsApp = true;

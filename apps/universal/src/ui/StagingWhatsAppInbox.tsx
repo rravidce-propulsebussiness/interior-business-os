@@ -22,10 +22,14 @@ type Request =
   | { kind: 'inbox'; line: string; page: number }
   | { kind: 'thread'; line: string; contact: WhatsAppInboxRow };
 
+type InboxFilters = Readonly<{ query: string; unread: boolean }>;
+const emptyFilters: InboxFilters = { query: '', unread: false };
+
 type Feedback = Readonly<{
   lines: readonly string[] | null;
   result: WhatsAppReadResponse | null;
   page: number;
+  filters: InboxFilters;
   busy: boolean;
   message: string;
 }>;
@@ -33,12 +37,15 @@ type Feedback = Readonly<{
 function Conversations({
   rows,
   open,
+  filters,
+  changeFilters,
 }: {
   rows: readonly WhatsAppInboxRow[];
   open(contact: WhatsAppInboxRow): void;
+  filters: InboxFilters;
+  changeFilters(filters: InboxFilters): void;
 }) {
-  const [query, setQuery] = useState('');
-  const [unread, setUnread] = useState(false);
+  const { query, unread } = filters;
   const matches = rows.filter((row) => conversationMatches(row, query, unread));
   return (
     <>
@@ -46,16 +53,22 @@ function Conversations({
         label="Search this conversation page"
         placeholder="Name, phone or latest message"
         value={query}
-        onChange={(value) => setQuery(value.slice(0, 200))}
+        onChange={(value) =>
+          changeFilters({ query: value.slice(0, 200), unread })
+        }
       />
       <View style={ui.row}>
         <Button
           title={unread ? 'Show all conversations' : 'Unread only'}
           secondary={!unread}
-          onPress={() => setUnread(!unread)}
+          onPress={() => changeFilters({ query, unread: !unread })}
         />
         {!!query && (
-          <Button title="Clear search" secondary onPress={() => setQuery('')} />
+          <Button
+            title="Clear search"
+            secondary
+            onPress={() => changeFilters({ query: '', unread })}
+          />
         )}
       </View>
       {!matches.length && (
@@ -212,12 +225,17 @@ export function StagingWhatsAppInbox({
     const page =
       request.kind === 'inbox' ? request.page : (feedback?.page ?? 1);
     const lines = request.kind === 'lines' ? null : (feedback?.lines ?? null);
+    const filters =
+      request.kind !== 'lines' && result?.connectionId === request.line
+        ? (feedback?.filters ?? emptyFilters)
+        : emptyFilters;
     const update = (value: Partial<Feedback>) => {
       if (current())
         setSnapshot({
           view,
           lines,
           page,
+          filters,
           result: null,
           busy: false,
           message: '',
@@ -263,6 +281,7 @@ export function StagingWhatsAppInbox({
             ? { result: observed.response }
             : {
                 lines: null,
+                filters: emptyFilters,
                 message:
                   'The conversation read was not confirmed. Refresh the lines.',
               },
@@ -271,6 +290,7 @@ export function StagingWhatsAppInbox({
     } catch {
       update({
         lines: null,
+        filters: emptyFilters,
         message: 'WhatsApp is unavailable for this check.',
       });
     } finally {
@@ -316,6 +336,14 @@ export function StagingWhatsAppInbox({
             <Conversations
               key={result.requestId}
               rows={result.rows}
+              filters={feedback?.filters ?? emptyFilters}
+              changeFilters={(filters) =>
+                setSnapshot((previous) =>
+                  previous?.view === view && previous.result === result
+                    ? { ...previous, filters }
+                    : previous,
+                )
+              }
               open={(contact) =>
                 void read({
                   kind: 'thread',
