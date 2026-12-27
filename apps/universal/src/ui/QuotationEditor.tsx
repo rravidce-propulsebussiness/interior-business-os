@@ -67,6 +67,15 @@ export function QuotationEditor({ id }: { id: string }) {
     update({
       [key]: rows.map((row, i) => (i === index ? { ...row, ...patch } : row)),
     });
+  const addRow = () =>
+    update({
+      [key]: construction
+        ? appendFloor(rows)
+        : [
+            ...rows,
+            { name: 'New work item', quantity: '1', unit: 'sqft', rate: '0' },
+          ],
+    });
   return (
     <Screen
       title="Prepare quotation"
@@ -103,6 +112,13 @@ export function QuotationEditor({ id }: { id: string }) {
           secondary={construction}
           onPress={() => update({ mode: 'interior' })}
           disabled={!ready}
+        />
+        <Button
+          title={construction ? 'Add floor' : 'Add item'}
+          testID="quotation-add-row"
+          secondary
+          disabled={!ready || rows.length >= (construction ? maxFloors : 200)}
+          onPress={addRow}
         />
         <Badge tone={status === 'error' ? 'danger' : 'warning'}>
           {status === 'saved' ? 'Draft saved on this device' : status}
@@ -245,26 +261,6 @@ export function QuotationEditor({ id }: { id: string }) {
                 <View style={ui.divider} />
               </View>
             ))}
-            <Button
-              title={construction ? 'Add floor' : 'Add item'}
-              secondary
-              disabled={rows.length >= (construction ? maxFloors : 200)}
-              onPress={() =>
-                update({
-                  [key]: construction
-                    ? appendFloor(rows)
-                    : [
-                        ...rows,
-                        {
-                          name: 'New work item',
-                          quantity: '1',
-                          unit: 'sqft',
-                          rate: '0',
-                        },
-                      ],
-                })
-              }
-            />
           </Card>
           {!construction && (
             <Card>

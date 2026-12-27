@@ -433,8 +433,16 @@ test('switching workspaces hides previous drafts and switching back recovers the
 test('quotation uses shared decimal calculations and retains its inputs', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/quotations');
+  const addRow = page.getByTestId('quotation-add-row');
+  const total = page.getByTestId('quotation-total');
+  await expect(addRow).toHaveAccessibleName('Add floor');
+  await expect(addRow).toBeInViewport();
+  await addRow.click();
+  await expect(total).toHaveText('₹43,20,000.00');
   await page.getByRole('button', { name: 'Interior', exact: true }).click();
+  await expect(addRow).toHaveAccessibleName('Add item');
   await page
     .getByRole('textbox', { name: 'Item 1 quantity', exact: true })
     .fill('1.25');
@@ -445,13 +453,13 @@ test('quotation uses shared decimal calculations and retains its inputs', async 
     .getByRole('textbox', { name: 'Quotation discount (%)', exact: true })
     .fill('10');
   await expect(page.getByText('Discount (10%) · ₹12.56')).toBeVisible();
-  await expect(page.getByTestId('quotation-total')).toHaveText('₹113.06');
+  await expect(total).toHaveText('₹113.06');
   await expect(page.getByText('Draft saved on this device')).toBeVisible();
   await page.reload();
   await expect(
     page.getByRole('textbox', { name: 'Item 1 quantity', exact: true }),
   ).toHaveValue('1.25');
-  await expect(page.getByTestId('quotation-total')).toHaveText('₹113.06');
+  await expect(total).toHaveText('₹113.06');
 });
 
 test('cutlist accepts typed decimal dimensions and saves incomplete input without corrupting layout', async ({

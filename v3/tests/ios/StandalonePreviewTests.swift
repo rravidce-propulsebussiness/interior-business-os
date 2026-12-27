@@ -274,7 +274,7 @@ final class StandalonePreviewTests: XCTestCase {
     private func quotation(create: Bool) throws {
         try route("/quotations", title: "Prepare quotation")
         try wait(["Draft saved on this device"])
-        if create { try tap(["Add floor"]) }
+        if create { try tap(["quotation-add-row"]) }
         for _ in 0..<12 {
             let total = app.descendants(matching: .any).matching(
                 NSPredicate(format: "label MATCHES %@", "₹\\s*43,20,000\\.00")
