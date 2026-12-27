@@ -31,6 +31,8 @@ import {
   type WorkspaceCommandEnvelope,
   type WorkspaceCommandGuard,
   type WorkspaceProjectGateCommandEnvelope,
+  type WorkspaceProjectSiteReportCommandEnvelope,
+  type WorkspaceProjectSiteReportCommandOrigin,
   type WorkspaceLeadCreateCommandEnvelope,
   type WorkspaceLeadCreateCommandOrigin,
   type WorkspaceProjectGateCommandOrigin,
@@ -51,6 +53,12 @@ import {
   projectGateDraftHasOrigin,
 } from './project-gate-draft-data.ts';
 import {
+  PROJECT_SITE_REPORT_DRAFT_MODULE,
+  PROJECT_SITE_REPORT_SUBMISSION_MODULE,
+  projectSiteReportDraftMatchesOrigin,
+  projectSiteReportDraftHasOrigin,
+} from './project-site-report-draft-data.ts';
+import {
   LEAD_CREATE_DRAFT_MODULE,
   LEAD_CREATE_SUBMISSION_MODULE,
   assertLeadCreateDraftData,
@@ -65,24 +73,35 @@ import type {
 const moduleKey = 'workspace-commands';
 const pageSize = 64;
 type CaptureEnvelope =
-  WorkspaceProjectGateCommandEnvelope | WorkspaceLeadCreateCommandEnvelope;
+  | WorkspaceProjectGateCommandEnvelope
+  | WorkspaceProjectSiteReportCommandEnvelope
+  | WorkspaceLeadCreateCommandEnvelope;
 type CaptureOrigin =
-  WorkspaceProjectGateCommandOrigin | WorkspaceLeadCreateCommandOrigin;
+  | WorkspaceProjectGateCommandOrigin
+  | WorkspaceProjectSiteReportCommandOrigin
+  | WorkspaceLeadCreateCommandOrigin;
 function captureModules(value: CaptureOrigin) {
   return value.kind === 'project-gate-v1'
     ? {
         draft: PROJECT_GATE_DRAFT_MODULE,
         binding: PROJECT_GATE_SUBMISSION_MODULE,
       }
-    : {
-        draft: LEAD_CREATE_DRAFT_MODULE,
-        binding: LEAD_CREATE_SUBMISSION_MODULE,
-      };
+    : value.kind === 'project-site-report-v1'
+      ? {
+          draft: PROJECT_SITE_REPORT_DRAFT_MODULE,
+          binding: PROJECT_SITE_REPORT_SUBMISSION_MODULE,
+        }
+      : {
+          draft: LEAD_CREATE_DRAFT_MODULE,
+          binding: LEAD_CREATE_SUBMISSION_MODULE,
+        };
 }
 function captureHasOrigin(row: WorkspaceRow | null, value: CaptureOrigin) {
   return value.kind === 'project-gate-v1'
     ? projectGateDraftHasOrigin(row, value)
-    : leadCreateDraftHasOrigin(row, value);
+    : value.kind === 'project-site-report-v1'
+      ? projectSiteReportDraftHasOrigin(row, value)
+      : leadCreateDraftHasOrigin(row, value);
 }
 // Storage bounds, not permission grants or a second business validator. The
 // trusted authority applies the canonical lead-edit schema and receipt rules.
@@ -130,7 +149,7 @@ export function createWorkspaceCommandStore(
   identifier(scope.organizationId);
   const now = options.now ?? Date.now;
   let nextAfter: string | undefined;
-  let inspectAfter: string | undefined;
+  const inspectAfter = new Map<string, string>();
   let nextTail: Promise<unknown> = Promise.resolve();
   let inspectTail: Promise<unknown> = Promise.resolve();
 
@@ -248,7 +267,12 @@ export function createWorkspaceCommandStore(
     retained: WorkspaceCommandEnvelope,
     guard: WorkspaceCommandGuard,
   ): Promise<WorkspaceRow | undefined> {
-    if (retained.version !== 3 && retained.version !== 4) return undefined;
+    if (
+      retained.version !== 3 &&
+      retained.version !== 4 &&
+      retained.version !== 5
+    )
+      return undefined;
     const modules = captureModules(retained.origin);
     const row = await port.persistence.get(
       'draft',
@@ -446,7 +470,7 @@ export function createWorkspaceCommandStore(
 
   function submissionForCapture(
     draftId: string,
-    family: 'project-gate-v1' | 'lead-create-v1',
+    family: 'project-gate-v1' | 'project-site-report-v1' | 'lead-create-v1',
     callerGuard?: WorkspaceCommandGuard,
   ) {
     let guard = combine(callerGuard);
@@ -457,12 +481,15 @@ export function createWorkspaceCommandStore(
         const lookup =
           family === 'project-gate-v1'
             ? authority.captureDraftLookup?.(draftId)
-            : authority.captureLeadCreateDraftLookup?.(draftId);
+            : family === 'project-site-report-v1'
+              ? authority.captureSiteReportDraftLookup?.(draftId)
+              : authority.captureLeadCreateDraftLookup?.(draftId);
         if (!lookup) throw new WorkspaceCommandAccessError();
         const expectedOrigin = origin(lookup.origin);
         if (
           expectedOrigin.kind !== family ||
           (expectedOrigin.kind !== 'project-gate-v1' &&
+            expectedOrigin.kind !== 'project-site-report-v1' &&
             expectedOrigin.kind !== 'lead-create-v1') ||
           expectedOrigin.draftId !== draftId ||
           expectedOrigin.readFingerprint !== currentFingerprint ||
@@ -516,7 +543,9 @@ export function createWorkspaceCommandStore(
         if (
           (family === 'project-gate-v1'
             ? retained.version !== 3
-            : retained.version !== 4) ||
+            : family === 'project-site-report-v1'
+              ? retained.version !== 5
+              : retained.version !== 4) ||
           !sameOrigin(retained.origin, expectedOrigin)
         )
           throw new WorkspaceCommandAccessError();
@@ -563,6 +592,13 @@ export function createWorkspaceCommandStore(
     },
     submissionForCreateDraft(draftId, callerGuard) {
       return submissionForCapture(draftId, 'lead-create-v1', callerGuard);
+    },
+    submissionForSiteReportDraft(draftId, callerGuard) {
+      return submissionForCapture(
+        draftId,
+        'project-site-report-v1',
+        callerGuard,
+      );
     },
     enqueueLeadCreate(input, callerGuard) {
       try {
@@ -854,40 +890,50 @@ export function createWorkspaceCommandStore(
                   'Command identity already retains another original or origin',
                 );
               await captureBinding(result, guard);
-            } else if (admittedOrigin.kind === 'project-gate-v1') {
+            } else if (
+              admittedOrigin.kind === 'project-gate-v1' ||
+              admittedOrigin.kind === 'project-site-report-v1'
+            ) {
+              const modules = captureModules(admittedOrigin);
               const previousBinding = await port.persistence.get(
                 'draft',
-                PROJECT_GATE_SUBMISSION_MODULE,
+                modules.binding,
                 admittedOrigin.draftId,
               );
               guard();
               if (previousBinding)
                 throw new Error(
-                  'This gate capture already owns a submission identity',
+                  'This project capture already owns a submission identity',
                 );
               const saved = await port.persistence.get(
                 'draft',
-                PROJECT_GATE_DRAFT_MODULE,
+                modules.draft,
                 admittedOrigin.draftId,
               );
               guard();
               if (
                 !saved ||
-                !projectGateDraftMatchesOrigin(
-                  saved,
-                  admittedOrigin,
-                  fieldsFor(copied),
-                )
+                !(admittedOrigin.kind === 'project-gate-v1'
+                  ? projectGateDraftMatchesOrigin(
+                      saved,
+                      admittedOrigin,
+                      fieldsFor(copied),
+                    )
+                  : projectSiteReportDraftMatchesOrigin(
+                      saved,
+                      admittedOrigin,
+                      fieldsFor(copied),
+                    ))
               )
                 throw new WorkspaceCommandAccessError();
               assertedDraft = immutableRow(saved);
               result = envelope({
-                version: 3,
+                version: admittedOrigin.kind === 'project-gate-v1' ? 3 : 5,
                 entry: newEntry(copied),
                 origin: admittedOrigin,
                 submittedDraft: { revision: saved.revision },
               });
-              if (result.version !== 3) invalid();
+              if (result.version !== 3 && result.version !== 5) invalid();
               capture = {
                 binding: makeCaptureBinding(result),
                 expectedRevision: saved.revision,
@@ -1174,11 +1220,19 @@ export function createWorkspaceCommandStore(
         return completed;
       });
     },
-    inspectNext(restart) {
+    inspectNext(restart, operation) {
       const scan = inspectTail.then(() => {
         if (restart !== undefined && typeof restart !== 'boolean')
           throw new Error('Invalid private command inspection restart');
-        if (restart) inspectAfter = undefined;
+        if (
+          operation !== undefined &&
+          operation !== 'gate_add' &&
+          operation !== 'site_report'
+        )
+          throw new Error('Invalid private command inspection family');
+        const inspection = operation ?? 'all';
+        if (restart) inspectAfter.delete(inspection);
+        const after = inspectAfter.get(inspection);
         const guards: WorkspaceCommandGuard[] = [];
         const guard = () => combine(...guards)();
         return port.read(async () => {
@@ -1186,12 +1240,17 @@ export function createWorkspaceCommandStore(
           const rows = await port.persistence.list('draft', moduleKey, {
             limit: pageSize,
             offset: 0,
-            ...(inspectAfter ? { after: inspectAfter } : {}),
+            ...(after ? { after } : {}),
           });
           guard();
           const entries: Entry[] = [];
           for (const row of rows) {
             const retained = decode(row);
+            if (
+              operation !== undefined &&
+              retained.entry.operation !== operation
+            )
+              continue;
             await captureBinding(retained, guard);
             current();
             try {
@@ -1205,7 +1264,8 @@ export function createWorkspaceCommandStore(
             entries.push(retained.entry);
           }
           const done = rows.length < pageSize;
-          inspectAfter = done ? undefined : rows.at(-1)!.id;
+          if (done) inspectAfter.delete(inspection);
+          else inspectAfter.set(inspection, rows.at(-1)!.id);
           guard();
           return Object.freeze({ entries: Object.freeze(entries), done });
         }, guard);

@@ -28,6 +28,8 @@ before(async () => {
     'fixture-client': `
       export const createProjectGateAdmissionTransport=()=>window.fixture.createAdmissions();
       export const createProjectGateV2Transport=authorize=>window.fixture.createTransport(authorize);
+      export const createProjectSiteReportAdmissionTransport=()=>{throw Error('Report admission is outside this fixture');};
+      export const createProjectSiteReportV2Transport=()=>{throw Error('Report delivery is outside this fixture');};
       export const createLeadEditAdmissionTransport=()=>{throw Error('Lead admission is outside this gate fixture');};
       export const createLeadEditTransport=()=>{throw Error('Lead delivery is outside this gate fixture');};
     `,

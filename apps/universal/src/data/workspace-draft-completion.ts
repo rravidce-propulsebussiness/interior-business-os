@@ -37,6 +37,23 @@ function authorizationImage(value: WorkspaceAuthorization | undefined) {
               value.submission?.revision,
             ]
           : []),
+        ...(value.edit?.kind === 'lead-create-v1'
+          ? [
+              value.edit.authorizationEpoch,
+              value.edit.catalogEpoch,
+              value.submission?.id,
+              value.submission?.revision,
+            ]
+          : []),
+        ...(value.edit?.kind === 'project-site-report-v1'
+          ? [
+              value.edit.authorizationEpoch,
+              value.edit.projectIncarnation,
+              value.edit.reportContext,
+              value.submission?.id,
+              value.submission?.revision,
+            ]
+          : []),
       ])
     : null;
 }

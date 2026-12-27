@@ -1,7 +1,59 @@
 // Build-time only. Never import this Node module from a React component or native runtime bundle.
 import { X509Certificate } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { closeSync, openSync, readSync } from 'node:fs';
+import { isAbsolute, join, win32 } from 'node:path';
+
+const maximumCertificateBytes = 65_536;
+
+function readCertificate(path) {
+  const descriptor = openSync(path, 'r');
+  try {
+    // Read at most one byte beyond the admitted size, even if the file grows.
+    const bytes = Buffer.alloc(maximumCertificateBytes + 1);
+    let length = 0;
+    while (length < bytes.length) {
+      const read = readSync(
+        descriptor,
+        bytes,
+        length,
+        bytes.length - length,
+        null,
+      );
+      if (read === 0) break;
+      length += read;
+    }
+    return bytes.subarray(0, length);
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+function publicCertificate(bytes) {
+  const invalid = () =>
+    new Error(
+      'The native update file must contain a single public PEM certificate',
+    );
+  if (bytes.length > maximumCertificateBytes) throw invalid();
+  // CNG embeds the complete file verbatim. Parsing its first certificate alone
+  // would also admit appended keys, extra certificates or other private text.
+  const match = bytes
+    .toString('utf8')
+    .match(
+      /^[ \t\r\n]*-----BEGIN CERTIFICATE-----\r?\n([A-Za-z0-9+/=\r\n]+)\r?\n-----END CERTIFICATE-----[ \t\r\n]*$/,
+    );
+  if (!match) throw invalid();
+  const base64 = match[1].replace(/[\r\n]/g, '');
+  const decoded = Buffer.from(base64, 'base64');
+  if (decoded.toString('base64') !== base64) throw invalid();
+  let certificate;
+  try {
+    certificate = new X509Certificate(bytes);
+  } catch {
+    throw invalid();
+  }
+  if (!certificate.raw.equals(decoded)) throw invalid();
+  return certificate;
+}
 
 export default function withSafeNativeUpdates(
   config,
@@ -11,8 +63,13 @@ export default function withSafeNativeUpdates(
   // Never trust a manually carried-over marker. Recompute it from the certificate used by CNG.
   delete extra.nativeUpdateSigning;
   const updates = { ...config.updates };
-  if (updates.enabled !== true)
+  if (updates.enabled !== true) {
+    // CNG embeds these fields even when the update client is disabled.
+    // Discard unused signing inputs without reading a file or requiring keys.
+    delete updates.codeSigningCertificate;
+    delete updates.codeSigningMetadata;
     return { ...config, updates: { ...updates, enabled: false }, extra };
+  }
   if (!projectRoot || !Number.isSafeInteger(now))
     throw new Error('Valid build root and clock are required');
   let url;
@@ -35,6 +92,16 @@ export default function withSafeNativeUpdates(
   ) {
     throw new Error('A native update verification certificate is required');
   }
+  const certificatePath = updates.codeSigningCertificate;
+  if (
+    isAbsolute(certificatePath) ||
+    win32.isAbsolute(certificatePath) ||
+    /^[A-Za-z]:/.test(certificatePath) ||
+    certificatePath.includes('\\') ||
+    certificatePath.includes('\0')
+  ) {
+    throw new Error('A portable project-relative certificate path is required');
+  }
   const metadata = updates.codeSigningMetadata;
   if (
     !metadata ||
@@ -45,16 +112,17 @@ export default function withSafeNativeUpdates(
       'The native update signing key ID and supported algorithm must be configured',
     );
   }
-  let certificate;
+  let certificateBytes;
   try {
-    certificate = new X509Certificate(
-      readFileSync(resolve(projectRoot, updates.codeSigningCertificate)),
-    );
+    // Match Expo CNG's path.join semantics; path.resolve can read a different
+    // file for an absolute configured path, which is deliberately rejected above.
+    certificateBytes = readCertificate(join(projectRoot, certificatePath));
   } catch {
     throw new Error(
       'The configured native update certificate could not be read or parsed',
     );
   }
+  const certificate = publicCertificate(certificateBytes);
   if (
     Date.parse(certificate.validFrom) > now ||
     Date.parse(certificate.validTo) <= now

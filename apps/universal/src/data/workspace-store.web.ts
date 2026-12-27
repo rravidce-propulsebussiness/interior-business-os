@@ -24,6 +24,7 @@ import {
   WorkspaceDraftCompletionSuppressed,
 } from './workspace-draft-completion.ts';
 import { PROJECT_GATE_DRAFT_MODULE } from './project-gate-draft-data.ts';
+import { PROJECT_SITE_REPORT_DRAFT_MODULE } from './project-site-report-draft-data.ts';
 import { LEAD_CREATE_DRAFT_MODULE } from './lead-create-draft-data.ts';
 import {
   createWorkspaceAuthorityBoundary,
@@ -47,7 +48,7 @@ export type {
 } from './workspace-types.ts';
 
 type EncryptedRow = Omit<WorkspaceRow, 'json'> & {
-  envelopeVersion?: 2 | 3 | 4 | 5 | 6;
+  envelopeVersion?: 2 | 3 | 4 | 5 | 6 | 7;
   iv: Uint8Array<ArrayBuffer>;
   ciphertext: ArrayBuffer;
 };
@@ -299,7 +300,9 @@ export async function openWorkspaceStore(
       openingGuard();
     }
     function associatedData(
-      row: Omit<WorkspaceRow, 'json'> & { envelopeVersion?: 2 | 3 | 4 | 5 | 6 },
+      row: Omit<WorkspaceRow, 'json'> & {
+        envelopeVersion?: 2 | 3 | 4 | 5 | 6 | 7;
+      },
     ): Uint8Array<ArrayBuffer> {
       const legacy = [
         scopeIdentity,
@@ -321,7 +324,8 @@ export async function openWorkspaceStore(
         row.envelopeVersion !== 3 &&
         row.envelopeVersion !== 4 &&
         row.envelopeVersion !== 5 &&
-        row.envelopeVersion !== 6
+        row.envelopeVersion !== 6 &&
+        row.envelopeVersion !== 7
       )
         throw new Error('Unsupported workspace encryption envelope');
       if (row.envelopeVersion === 2 && row.authorization !== undefined)
@@ -342,7 +346,8 @@ export async function openWorkspaceStore(
         (row.envelopeVersion === 3 ||
           row.envelopeVersion === 4 ||
           row.envelopeVersion === 5 ||
-          row.envelopeVersion === 6) &&
+          row.envelopeVersion === 6 ||
+          row.envelopeVersion === 7) &&
         !authorization
       )
         throw new Error('Missing workspace authority metadata');
@@ -382,6 +387,18 @@ export async function openWorkspaceStore(
         authorization?.edit?.kind !== 'lead-create-v1'
       )
         throw new Error('Missing lead capture admission metadata');
+      if (
+        authorization?.edit?.kind === 'project-site-report-v1' &&
+        (row.envelopeVersion !== 7 ||
+          row.kind !== 'draft' ||
+          row.module !== PROJECT_SITE_REPORT_DRAFT_MODULE)
+      )
+        throw new Error('Unauthenticated report draft admission metadata');
+      if (
+        row.envelopeVersion === 7 &&
+        authorization?.edit?.kind !== 'project-site-report-v1'
+      )
+        throw new Error('Missing report draft admission metadata');
       return new TextEncoder().encode(
         JSON.stringify([
           ...legacy,
@@ -391,7 +408,8 @@ export async function openWorkspaceStore(
           ...(row.envelopeVersion === 3 ||
           row.envelopeVersion === 4 ||
           row.envelopeVersion === 5 ||
-          row.envelopeVersion === 6
+          row.envelopeVersion === 6 ||
+          row.envelopeVersion === 7
             ? [
                 authorization!.fingerprint,
                 authorization!.projection ?? null,
@@ -432,6 +450,19 @@ export async function openWorkspaceStore(
                 authorization.submission?.revision ?? null,
               ]
             : []),
+          ...(row.envelopeVersion === 7 &&
+          authorization?.edit?.kind === 'project-site-report-v1'
+            ? [
+                authorization.edit.kind,
+                authorization.edit.fingerprint,
+                authorization.edit.enrollmentGeneration,
+                authorization.edit.authorizationEpoch,
+                authorization.edit.projectIncarnation,
+                authorization.edit.reportContext,
+                authorization.submission?.id ?? null,
+                authorization.submission?.revision ?? null,
+              ]
+            : []),
         ]),
       );
     }
@@ -439,15 +470,18 @@ export async function openWorkspaceStore(
       const { json, ...fields } = row;
       const metadata = {
         ...fields,
-        envelopeVersion: (row.authorization?.edit?.kind === 'lead-create-v1'
-          ? 6
-          : row.authorization?.edit?.kind === 'project-gate-v1'
-            ? 5
-            : row.authorization?.edit
-              ? 4
-              : row.authorization
-                ? 3
-                : 2) as 2 | 3 | 4 | 5 | 6,
+        envelopeVersion: (row.authorization?.edit?.kind ===
+        'project-site-report-v1'
+          ? 7
+          : row.authorization?.edit?.kind === 'lead-create-v1'
+            ? 6
+            : row.authorization?.edit?.kind === 'project-gate-v1'
+              ? 5
+              : row.authorization?.edit
+                ? 4
+                : row.authorization
+                  ? 3
+                  : 2) as 2 | 3 | 4 | 5 | 6 | 7,
       };
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const ciphertext = await crypto.subtle.encrypt(

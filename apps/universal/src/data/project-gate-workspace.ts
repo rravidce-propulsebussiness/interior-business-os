@@ -15,13 +15,16 @@ import {
   type ProjectGateDraftDirectory,
 } from './project-gate-draft-admission';
 import {
-  ProjectGateCommandAuthority,
+  type ProjectGateCommandAuthority,
   type ProjectGateCommandGrant,
 } from './project-gate-command-authority';
 import { PROJECT_GATE_DRAFT_MODULE } from './project-gate-draft-data';
 import { sameOriginal, type Command, type Entry } from './outbox';
-import { createSyncWorker, type CanonicalTransport } from './sync-worker';
-import { openWorkspaceCommandStore } from './workspace-command-registry';
+import type { CanonicalTransport } from './sync-worker';
+import {
+  openProjectCommandRuntime,
+  type ProjectCommandRuntime,
+} from './project-command-runtime';
 import type { WorkspaceCommandStore } from './workspace-command-types';
 import type {
   ScopedWorkspaceStore,
@@ -141,7 +144,8 @@ export function openProjectGateWorkspace(
 export class ProjectGateWorkspace {
   private readonly authority: ProjectGateCommandAuthority;
   private readonly commands: WorkspaceCommandStore;
-  private readonly worker: ReturnType<typeof createSyncWorker>;
+  private readonly runtime: ProjectCommandRuntime;
+  private stopTransport = () => {};
   private readonly editors = new Map<string, EditorSlot>();
   private readonly listeners = new Set<() => void>();
   private readonly stops = new Set<() => void>();
@@ -158,37 +162,12 @@ export class ProjectGateWorkspace {
   constructor(private readonly dependencies: Dependencies) {
     const { store, parent } = dependencies;
     parent.assertInstalled(store);
-    this.authority = new ProjectGateCommandAuthority(store, parent);
-    this.commands = openWorkspaceCommandStore(
-      store,
-      parent.options,
-      this.authority,
-    );
-    this.worker = createSyncWorker(
-      {
-        ...this.commands,
-        next: async (now) => {
-          const operation = this.operation;
-          if (!operation || operation.action !== 'commit') return null;
-          const entry = await this.commands.get(operation.original.id);
-          this.assertOperation(operation);
-          return entry &&
-            sameOriginal(entry, operation.original) &&
-            entry.state === 'queued' &&
-            entry.nextAttemptAt <= now
-            ? entry
-            : null;
-        },
-      },
+    this.runtime = openProjectCommandRuntime(dependencies);
+    this.authority = this.runtime.gate;
+    this.commands = this.runtime.commands;
+    this.stopTransport = this.runtime.register(
+      'gate_add',
       dependencies.createTransport(this.authorizeRequest),
-      {
-        active: () => this.isActive(),
-        enabled: () => this.operation !== null,
-        online: () => this.operation?.environment.online() === true,
-        now: dependencies.now,
-        maySend: (entry) => this.mayOperate(entry, 'commit'),
-        mayReadReceipt: (entry) => this.mayOperate(entry, 'receipt'),
-      },
     );
     try {
       const stopParent = parent.subscribeRetirement(() => this.close());
@@ -271,21 +250,6 @@ export class ProjectGateWorkspace {
     this.assertGrant(operation.admission, operation.registration);
     if (this.operation !== operation || !operation.environment.online())
       throw new ProjectGateWorkflowError('access-ended');
-  }
-  private mayOperate(entry: Entry, action: Operation['action']) {
-    try {
-      const operation = this.operation;
-      if (
-        !operation ||
-        operation.action !== action ||
-        !sameOriginal(entry, operation.original)
-      )
-        return false;
-      this.assertOperation(operation);
-      return true;
-    } catch {
-      return false;
-    }
   }
   private authorizeRequest: ProjectGateRequestAuthorityResolver = (
     entry,
@@ -524,7 +488,8 @@ export class ProjectGateWorkspace {
         slot.editor.assertCurrent();
         return slot.original === original && slot.view?.state === 'queued';
       },
-      busy: () => !!slot.submitting || this.isBusy(),
+      busy: () =>
+        !!slot.submitting || this.isBusy() || this.runtime.isOperating(),
       now: () => this.dependencies.now(),
       getEntry: (id) => this.commands.get(id),
       deliver: async (online) => {
@@ -596,7 +561,11 @@ export class ProjectGateWorkspace {
         // that revision. Submitted fields are displayed read-only by the view.
         await this.dependencies.store.flush();
         slot.editor.assertCurrent();
-        if (retained.state === 'queued' && environment.online()) {
+        if (
+          retained.state === 'queued' &&
+          environment.online() &&
+          !this.runtime.isOperating()
+        ) {
           this.operation = {
             action: 'commit',
             original,
@@ -604,7 +573,10 @@ export class ProjectGateWorkspace {
             registration: slot.registration,
             environment,
           };
-          await this.worker.drainOne();
+          const operation = this.operation;
+          await this.runtime.operate('commit', original, environment, () =>
+            this.assertOperation(operation),
+          );
           slot.editor.assertCurrent();
           const latest = await this.commands.get(original.id);
           slot.editor.assertCurrent();
@@ -722,7 +694,10 @@ export class ProjectGateWorkspace {
                   if (!restart && this.inspectionOwner !== inspection)
                     throw new ProjectGateWorkflowError('inspection-changed');
                   if (restart) this.inspectionOwner = inspection;
-                  const page = await this.commands.inspectNext(restart);
+                  const page = await this.commands.inspectNext(
+                    restart,
+                    'gate_add',
+                  );
                   assertCurrent();
                   restart = page.done;
                   const entries = page.entries
@@ -768,7 +743,10 @@ export class ProjectGateWorkspace {
                       registration: captured,
                       environment: current,
                     };
-                    await this.worker.recover(id);
+                    const operation = this.operation;
+                    await this.runtime.operate('receipt', entry, current, () =>
+                      this.assertOperation(operation),
+                    );
                   }
                   assertCurrent();
                   const latest = await this.commands.get(id);
@@ -814,16 +792,18 @@ export class ProjectGateWorkspace {
     this.directoryAdmission = null;
     for (const slot of this.editors.values()) {
       slot.editor.draft.close();
+      slot.registration.close();
       slot.admission.close();
       slot.original = null;
       slot.view = null;
     }
     this.editors.clear();
     this.currentDraftId = null;
+    this.recoverySlot?.registration.close();
     this.recoverySlot?.admission.close();
     this.recoverySlot = null;
     this.operation = null;
-    this.authority.close();
+    this.stopTransport();
     this.emit();
     this.listeners.clear();
   }

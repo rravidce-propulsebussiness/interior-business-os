@@ -14926,6 +14926,34 @@ export interface Database {
         };
         Returns: Json;
       };
+      universal_project_site_report_admission: {
+        Args: { p_org: string; p_project: string; p_purpose: string };
+        Returns: Json;
+      };
+      universal_project_site_report_commit_v2: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+          p_origin: string;
+          p_expected: Json;
+        };
+        Returns: Json;
+      };
+      universal_project_site_report_receipt_v2: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+          p_origin: string;
+          p_expected: Json;
+        };
+        Returns: Json;
+      };
       website_asset_manage: {
         Args: {
           p_organization_id: string;

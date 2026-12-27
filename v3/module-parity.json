@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sourceDigest": "fbe99c819603cf2be52437fd9821958c6789d921a59cabf6cd265174a3fb1be7",
+  "sourceDigest": "01df762b3bc27912530091e6b2c4f3cdedb23b30a6557581f613527ed6a54d12",
   "scope": "Every current Business app Next route file and explicit export in files with a use-server directive, plus registered mobile module/editor contracts. Dynamic UI event reachability, permissions and behavior require separate verification; no route or action is declared migrated by this inventory.",
   "sources": [
     {
@@ -25,7 +25,7 @@
     "editorKinds": 67,
     "simpleEditors": 13,
     "screens": 139,
-    "routeHandlers": 121,
+    "routeHandlers": 124,
     "exportedServerActions": 273
   },
   "moduleRoutes": {
@@ -944,6 +944,30 @@
       "source": "apps/business-app/src/app/api/universal/project-gate/v2/receipt/route.ts",
       "kind": "handler",
       "sha256": "4cb17bbaf5bd2cf4e0340f02b9da23d36feedb10f06f18e6e3e849ead151ed9d",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
+      "route": "/api/universal/project-site-report/admission",
+      "source": "apps/business-app/src/app/api/universal/project-site-report/admission/route.ts",
+      "kind": "handler",
+      "sha256": "03884febe4283d1c02295dec4cde87f7c87e30679ddae2f4c4f479f7b7f90814",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
+      "route": "/api/universal/project-site-report/v2/commit",
+      "source": "apps/business-app/src/app/api/universal/project-site-report/v2/commit/route.ts",
+      "kind": "handler",
+      "sha256": "a96b65c7ff08e335abca75cb0e90fe6897c6c66faef72a1aab77d64aeb4a60b8",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
+      "route": "/api/universal/project-site-report/v2/receipt",
+      "source": "apps/business-app/src/app/api/universal/project-site-report/v2/receipt/route.ts",
+      "kind": "handler",
+      "sha256": "9e1d07ca74420cce3e8eaacbd9d6932e31ebc77fea09c6f83300aecc6061b98b",
       "migration": "unverified",
       "actionParity": "pending"
     },
@@ -4115,18 +4139,18 @@
     {
       "name": "submitProjectDailyReport",
       "asynchronous": true,
-      "line": 83,
+      "line": 44,
       "source": "apps/business-app/src/app/dashboard/projects/[id]/site/daily-report-actions.ts",
-      "sha256": "cfd6def2cb1ac6b02b13d5b1eac12b30dadada1e9edc3058de28d61a43bfa00d",
+      "sha256": "f6125a8e9a7ec80a186c48cae1a1767d2b115c60bda27fe683bd5843103e067d",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },
     {
       "name": "lookupProjectDailyReport",
       "asynchronous": true,
-      "line": 89,
+      "line": 50,
       "source": "apps/business-app/src/app/dashboard/projects/[id]/site/daily-report-actions.ts",
-      "sha256": "cfd6def2cb1ac6b02b13d5b1eac12b30dadada1e9edc3058de28d61a43bfa00d",
+      "sha256": "f6125a8e9a7ec80a186c48cae1a1767d2b115c60bda27fe683bd5843103e067d",
       "reachability": "requires-review",
       "universalImplementation": "pending"
     },

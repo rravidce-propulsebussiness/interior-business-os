@@ -38,6 +38,7 @@ import { StagingAutomaticDelivery } from './StagingAutomaticDelivery';
 import { LocalRecordDetails } from './LocalRecordDetails';
 import { NativeFields } from './NativeFields';
 import { useUpdates } from './UpdateProvider';
+import { VerifiedProjectNavigation } from './VerifiedProjectNavigation';
 
 const fields: readonly OperationField[] = [
   {
@@ -247,6 +248,7 @@ export function VerifiedProjectGate({ id }: { id: string }) {
         />
       }
     >
+      <VerifiedProjectNavigation id={id} section="gate" />
       <LocalRecordDetails moduleId="projects" id={id} />
       {!visible || !runtime ? (
         <Empty

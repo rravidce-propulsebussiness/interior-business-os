@@ -130,6 +130,8 @@ before(async () => {
       export const createLeadEditTransport=()=>{throw Error('Read-only fixture requested command transport');};
       export const createProjectGateAdmissionTransport=()=>{throw Error('Read-only fixture requested project gate admission');};
       export const createProjectGateV2Transport=()=>{throw Error('Read-only fixture requested project gate delivery');};
+      export const createProjectSiteReportAdmissionTransport=()=>{throw Error('Report admission is outside this fixture');};
+      export const createProjectSiteReportV2Transport=()=>{throw Error('Report delivery is outside this fixture');};
       export const createProjectGateProjectsTransport=()=>{throw Error('Read-only fixture requested project gate selection');};
       fixture.auth=authController;
       fixture.respond=(index,organizations=[],activeContext=null)=>fixture.apiCalls[index].resolve({version:1,user:{id:authController.scope.capture().userId},organizations,pagination:{nextCursor:null,hasMore:false},activeContext});

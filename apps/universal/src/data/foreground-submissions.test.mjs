@@ -3,7 +3,9 @@ import test from 'node:test';
 import {
   ForegroundSubmissionScheduler,
   foregroundSubmissions,
+  registerQueuedSubmission,
 } from './foreground-submissions.ts';
+import { claim, holdUnknown, newEntry } from './outbox.ts';
 
 test('does not send until explicitly enabled and connected', async () => {
   const scheduler = new ForegroundSubmissionScheduler();
@@ -254,4 +256,104 @@ test('a retired callback cannot delete a replacement registration', async () => 
   await scheduler.settle();
   assert.deepEqual(calls, ['original', 'replacement']);
   scheduler.close();
+});
+
+function queuedRegistration(overrides = {}) {
+  const original = {
+    scope: {
+      userId: '00000000-0000-0000-0000-000000000001',
+      organizationId: '00000000-0000-0000-0000-000000000002',
+    },
+    id: '00000000-0000-0000-0000-000000000003',
+    operation: 'site_report',
+    body: '{"fixture":true}',
+  };
+  const store = {};
+  const scheduler = foregroundSubmissions(store);
+  let registered;
+  const register = scheduler.register;
+  scheduler.register = (id, deliver) => {
+    assert.equal(id, original.id);
+    registered = deliver;
+  };
+  registerQueuedSubmission(store, original, {
+    current: () => true,
+    busy: () => false,
+    now: Date.now,
+    getEntry: async () => newEntry(original),
+    deliver: async () => ({ id: original.id, state: 'confirmed' }),
+    ...overrides,
+  });
+  scheduler.register = register;
+  return { original, run: () => registered(() => true) };
+}
+
+test('a worker acquired during the exact row read defers without dispatch and remains eligible', async () => {
+  let busy = false;
+  let sends = 0;
+  let firstRead = true;
+  const f = queuedRegistration({
+    busy: () => busy,
+    async getEntry() {
+      await Promise.resolve();
+      if (firstRead) {
+        firstRead = false;
+        busy = true;
+      }
+      return newEntry(f.original);
+    },
+    async deliver() {
+      sends++;
+      return { id: f.original.id, state: 'confirmed' };
+    },
+  });
+  const before = Date.now();
+  const deferred = await f.run();
+  assert.equal(sends, 0);
+  assert.ok(deferred.retryAt >= before + 1000);
+  assert.ok(deferred.retryAt <= Date.now() + 1000);
+  busy = false;
+  assert.equal(await f.run(), 'done');
+  assert.equal(sends, 1);
+});
+
+test('a shared worker acquired during delivery keeps the exact queued original eligible', async () => {
+  let busy = false;
+  let sends = 0;
+  const f = queuedRegistration({
+    busy: () => busy,
+    async deliver() {
+      sends++;
+      busy = true;
+      return { id: f.original.id, state: 'queued' };
+    },
+  });
+  const before = Date.now();
+  const deferred = await f.run();
+  assert.equal(sends, 1);
+  assert.ok(deferred.retryAt >= before + 1000);
+  assert.ok(deferred.retryAt <= Date.now() + 1000);
+});
+
+test('busy after delivery never schedules an uncertain original for automatic replay', async () => {
+  let busy = false;
+  let sends = 0;
+  const f = queuedRegistration({
+    busy: () => busy,
+    async getEntry() {
+      const queued = newEntry(f.original);
+      return sends
+        ? holdUnknown(claim(queued, f.original.scope, Date.now()))
+        : queued;
+    },
+    async deliver() {
+      sends++;
+      busy = true;
+      return { id: f.original.id, state: 'queued' };
+    },
+  });
+  assert.equal(await f.run(), 'queued');
+  busy = false;
+  assert.equal(await f.run(), 'done');
+  assert.equal(sends, 1);
 });

@@ -1,12 +1,9 @@
 'use server';
-import { revalidatePath } from 'next/cache';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
 import { z } from 'zod';
-import {
-  projectDailyReportCommandSchema,
-  projectDailyReportDatabaseReceiptSchema,
-} from '../../project-daily-report-schema';
+import { projectDailyReportCommandSchema } from '../../project-daily-report-schema';
 import type { ProjectDailyReportReceipt } from '../../project-daily-report-types';
+import { executeProjectSiteReport } from '../../../../../lib/project-site-report-executor';
 type Result = ProjectDailyReportReceipt | { ok: false; message: string };
 async function reportReceipt(
   input: unknown,
@@ -20,54 +17,18 @@ async function reportReceipt(
     await services.authorization.requireAuthenticatedUser();
     const active = await activeOrganization();
     if (!active) throw Error('Select an active company.');
-    const { data, error } = await services.client.rpc(
-      lookup
-        ? 'project_site_report_receipt_read'
-        : 'project_site_report_commit',
-      {
-        p_org: active.organizationId,
-        p_project: command.projectId,
-        p_target: command.target,
-        p_values: command.values,
-        p_submission: submission,
-      },
-    );
-    if (error) throw Error(error.message);
-    if (lookup && data === null)
-      return {
+    return (
+      (await executeProjectSiteReport(
+        command,
+        submission,
+        { client: services.client, organizationId: active.organizationId },
+        lookup ? 'receipt' : 'commit',
+      )) ?? {
         ok: false,
         message:
           'No receipt has been confirmed for this original daily report. Its saved observations remain held.',
-      };
-    const receipt = projectDailyReportDatabaseReceiptSchema.safeParse(data);
-    if (
-      !receipt.success ||
-      receipt.data.organization_id !== active.organizationId ||
-      receipt.data.project_id !== command.projectId ||
-      receipt.data.submission_id !== submission ||
-      JSON.stringify(receipt.data.target) !== JSON.stringify(command.target) ||
-      JSON.stringify(receipt.data.values) !== JSON.stringify(command.values)
-    )
-      return {
-        ok: false,
-        message:
-          'This exact original daily report could not be confirmed. Its saved copy remains held.',
-      };
-    try {
-      for (const suffix of ['', '/site', '/timeline', '/execution'])
-        revalidatePath('/dashboard/projects/' + command.projectId + suffix);
-    } catch {
-      /* An acknowledged original report survives view-refresh failure. */
-    }
-    return {
-      ok: true,
-      operation: 'site_report',
-      projectId: command.projectId,
-      submissionId: submission,
-      reportId: receipt.data.report_id,
-      target: command.target,
-      values: command.values,
-    };
+      }
+    );
   } catch (error) {
     return {
       ok: false,

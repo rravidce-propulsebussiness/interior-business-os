@@ -6,6 +6,7 @@ import type {
   WorkspaceTarget,
   WorkspaceLeadDraftMetadata,
   WorkspaceProjectGateDraftMetadata,
+  WorkspaceProjectSiteReportDraftMetadata,
   WorkspaceLeadCreateDraftMetadata,
 } from './workspace-authority.ts';
 export type {
@@ -16,6 +17,7 @@ export type {
   WorkspaceTarget,
   WorkspaceLeadDraftMetadata,
   WorkspaceProjectGateDraftMetadata,
+  WorkspaceProjectSiteReportDraftMetadata,
   WorkspaceLeadCreateDraftMetadata,
   WorkspaceDraftMetadata,
 } from './workspace-authority.ts';
@@ -138,6 +140,23 @@ export type WorkspaceProjectGateDraftHandle = Readonly<{
   assertCurrent(): void;
   close(): void;
 }>;
+export type WorkspaceProjectSiteReportDraftScopeAdmission = Readonly<{
+  readOptions: WorkspaceOptions;
+  projectId: string;
+  branchId: string | null;
+  metadata: WorkspaceProjectSiteReportDraftMetadata;
+  assertCurrent(): void;
+  subscribeRetirement(listener: () => void): () => void;
+}>;
+export type WorkspaceProjectSiteReportDraftAdmission =
+  WorkspaceProjectSiteReportDraftScopeAdmission & Readonly<{ draftId: string }>;
+export type WorkspaceProjectSiteReportDraftHandle = Readonly<{
+  draftId: string;
+  projectId: string;
+  metadata: WorkspaceProjectSiteReportDraftMetadata;
+  assertCurrent(): void;
+  close(): void;
+}>;
 export type WorkspaceLeadCreateDraftAdmission = Readonly<{
   readOptions: WorkspaceOptions;
   draftId: string;
@@ -165,6 +184,7 @@ export type WorkspaceLeadCreateDraftDirectory =
 export type WorkspaceScopedDraftHandle =
   | WorkspaceDraftAdmissionHandle
   | WorkspaceProjectGateDraftHandle
+  | WorkspaceProjectSiteReportDraftHandle
   | WorkspaceLeadCreateDraftHandle;
 // Local navigation metadata never changes business records or authority.
 export type WorkspaceStoreChange = 'navigation-preference';
@@ -183,6 +203,12 @@ export interface ScopedWorkspaceStore extends ProjectionStore {
   ): WorkspaceProjectGateDraftHandle;
   discoverProjectGateDrafts(
     admission: WorkspaceProjectGateDraftScopeAdmission,
+  ): WorkspaceProjectGateDraftDirectory;
+  admitProjectSiteReportDraft(
+    admission: WorkspaceProjectSiteReportDraftAdmission,
+  ): WorkspaceProjectSiteReportDraftHandle;
+  discoverProjectSiteReportDrafts(
+    admission: WorkspaceProjectSiteReportDraftScopeAdmission,
   ): WorkspaceProjectGateDraftDirectory;
   admitLeadCreateDraft(
     admission: WorkspaceLeadCreateDraftAdmission,

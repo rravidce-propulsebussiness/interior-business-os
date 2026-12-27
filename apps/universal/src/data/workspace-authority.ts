@@ -64,6 +64,14 @@ export type WorkspaceProjectGateDraftMetadata = Readonly<{
   authorizationEpoch: string;
   projectIncarnation: string;
 }>;
+export type WorkspaceProjectSiteReportDraftMetadata = Readonly<{
+  kind: 'project-site-report-v1';
+  fingerprint: string;
+  enrollmentGeneration: string;
+  authorizationEpoch: string;
+  projectIncarnation: string;
+  reportContext: string;
+}>;
 export type WorkspaceLeadCreateDraftMetadata = Readonly<{
   kind: 'lead-create-v1';
   fingerprint: string;
@@ -74,6 +82,7 @@ export type WorkspaceLeadCreateDraftMetadata = Readonly<{
 export type WorkspaceDraftMetadata =
   | WorkspaceLeadDraftMetadata
   | WorkspaceProjectGateDraftMetadata
+  | WorkspaceProjectSiteReportDraftMetadata
   | WorkspaceLeadCreateDraftMetadata;
 export type WorkspaceProjectGateSubmission = Readonly<{
   id: string;
@@ -214,6 +223,26 @@ export function storedWorkspaceAuthorization(
         metadata.projectId === undefined
       )
         invalid();
+    } else if (edit.kind === 'project-site-report-v1') {
+      if (
+        Object.keys(edit).length !== 6 ||
+        Object.keys(edit).some(
+          (key) =>
+            ![
+              'kind',
+              'fingerprint',
+              'enrollmentGeneration',
+              'authorizationEpoch',
+              'projectIncarnation',
+              'reportContext',
+            ].includes(key),
+        ) ||
+        !fingerprint.test(edit.authorizationEpoch) ||
+        !uuid.test(edit.projectIncarnation) ||
+        !uuid.test(edit.reportContext) ||
+        metadata.projectId === undefined
+      )
+        invalid();
     } else if (edit.kind === 'lead-create-v1') {
       if (
         Object.keys(edit).length !== 5 ||
@@ -238,7 +267,9 @@ export function storedWorkspaceAuthorization(
   const submission = metadata.submission;
   if (
     submission !== undefined &&
-    ((edit?.kind !== 'project-gate-v1' && edit?.kind !== 'lead-create-v1') ||
+    ((edit?.kind !== 'project-gate-v1' &&
+      edit?.kind !== 'project-site-report-v1' &&
+      edit?.kind !== 'lead-create-v1') ||
       !submission ||
       typeof submission !== 'object' ||
       Array.isArray(submission) ||

@@ -55,6 +55,8 @@ function isPrivateCapture(
     admission.draftId === id &&
     ((admission.metadata.kind === 'project-gate-v1' &&
       module === 'project-gate-drafts') ||
+      (admission.metadata.kind === 'project-site-report-v1' &&
+        module === 'project-site-report-drafts') ||
       (admission.metadata.kind === 'lead-create-v1' &&
         module === 'lead-create-drafts'))
   );

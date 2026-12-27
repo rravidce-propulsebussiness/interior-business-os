@@ -30,7 +30,6 @@
     "exactRefsVerified": 770,
     "scope": "Captured Git refs and reachable history only; later commits, uncommitted work and external database/provider state are excluded.",
     "libraryMetadataVerifiedAt": "2026-12-26T20:05:08Z",
-    "libraryFileId": "libfile_88af94f8a5a481919cb1781c393844c9",
     "libraryExactFilenameAndSizeMatched": true,
     "bytesRedownloadedAndReverifiedThisCheck": false,
     "latestRefsCovered": false,
@@ -320,6 +319,340 @@
     }
   },
   "checks": [
+    {
+      "id": "v3-final-pruned-inventory-local-20261227",
+      "status": "passed",
+      "sourceDigest": "01df762b3bc27912530091e6b2c4f3cdedb23b30a6557581f613527ed6a54d12",
+      "inventoryBlob": "45ffdeddbd42b83a58cf40ca5e0a996607b6c767",
+      "totals": {
+        "feeds": 73,
+        "editorKinds": 67,
+        "simpleEditors": 13,
+        "screens": 139,
+        "handlers": 124,
+        "routes": 263,
+        "serverActions": 273,
+        "checklistRows": 689
+      },
+      "catalogTests": 9,
+      "skipped": 0,
+      "generatedMetadataUnchanged": true,
+      "allRouteStatuses": "unverified",
+      "allActionStatuses": "pending",
+      "allAcceptanceStatuses": "pending",
+      "scope": "Generated from the actual combined pruned source; equality check passed. The superseded f8ca inventory was not applied."
+    },
+    {
+      "id": "v3-report-rendered-local-environment-20261227",
+      "status": "blocked_environment",
+      "browserCasesNotExecuted": 7,
+      "officialPlaywrightDownload": {
+        "attempts": 5,
+        "httpStatus": 403,
+        "reason": "SiteUnavailable"
+      },
+      "verifiedDebianChromium": {
+        "version": "156.0.8078.159",
+        "versionCommand": "passed",
+        "launch": "blocked_required_socket_operation_EPERM"
+      },
+      "ciRequired": true,
+      "workaroundsBypassingSecurityUsed": false,
+      "scope": "Download/launch environment limitations prevented local rendered execution. No test result or native/hosted acceptance is inferred. This download403 is separate from the unresolved production hosted-acceptance403."
+    },
+    {
+      "id": "v3-report-ui-domain-bounded-rerun-20261227",
+      "status": "passed",
+      "reviewCommit": "6b05bb69f06d51a370728c1bb3f55e51a5de0881",
+      "testsPassed": 672,
+      "testFiles": 36,
+      "maxWorkers": 2,
+      "timeoutMs": 5000,
+      "assertionsOrCasesRemoved": false,
+      "scope": "Whole suite rerun with bounded worker concurrency and unchanged assertions/timeouts. Later exact combined744-case run has separate evidence; the initial failed attempt remains recorded."
+    },
+    {
+      "id": "v3-report-ui-domain-initial-attempt-20261227",
+      "status": "failed",
+      "reviewCommit": "6b05bb69f06d51a370728c1bb3f55e51a5de0881",
+      "testsPassed": 665,
+      "testsTotal": 672,
+      "timedOut": 7,
+      "timeoutMs": 5000,
+      "timeoutDistribution": {
+        "retainedLead": 5,
+        "retainedGate": 1,
+        "newReport": 1
+      },
+      "scope": "Initial whole universal domain run occurred alongside other heavy validation work. Seven tests reached their unchanged five-second timeout; resource pressure was observed concurrently but is not a proven application root cause."
+    },
+    {
+      "id": "v3-report-backend-pruned-local-20261227",
+      "status": "passed",
+      "reviewCommit": "6a886589b077d4f07827acd72ef02464796b16f7",
+      "parentReviewCommit": "e9ce7ade1725f80184093fd5a93b6af4cf5634cb",
+      "coreAndApiCases": 206,
+      "gateAndReportTransportCases": 142,
+      "checks": [
+        "core strict TypeScript",
+        "universal source and test strict TypeScript",
+        "business-app Next type generation and strict TypeScript",
+        "scoped ESLint",
+        "Prettier",
+        "diff whitespace"
+      ],
+      "remainingHttpRoutes": 3,
+      "orphanFilesRemovedBeforePublication": 8,
+      "scope": "Unused unpublished report v1/context endpoints and adapters removed. Relevant missing configuration/authentication/retirement cases moved to admission/v2, including actual SQLite unknown-outcome/reopen recovery. No released client or retained canonical server action was retired."
+    },
+    {
+      "id": "v3-report-role-combined-postgresql-20261227",
+      "status": "passed",
+      "runtime": "PostgreSQL 17.12",
+      "client": "psql 17.12 Debian",
+      "baseCommit": "c591d9ee2a08a986f1a1e42a504cfe4ef6a85e53",
+      "sourceTreeBeforeDocumentation": "bb79afe072cf4691b87d8f52cc334f6f35b911e5",
+      "migrationsApplied": 399,
+      "passMarkers": 92,
+      "counts": {
+        "retainedSqlAssertions": 65,
+        "retainedTypeAndConcurrencyGroups": 13,
+        "reportAdmissionAndV2Groups": 10,
+        "fixtureSetupNotices": 4
+      },
+      "exitCode": 0,
+      "wrapperSeconds": 77.953,
+      "outerSeconds": 78.098,
+      "guardedInputsUnchanged": true,
+      "log": {
+        "file": "report-combined-sql-20261227.log",
+        "bytes": 11433,
+        "sha256": "facd062d37ead3fab0b086ea79e861ff33f7b19d5ce2f0db8cfd228638951133"
+      },
+      "sourceManifest": {
+        "file": "report-combined-source-20261227.json",
+        "sha256": "b6ec44dc6c4b35af66183e6b0e6799a810e0dc9359b6dc25cc935e4bb183795a"
+      },
+      "resultFile": "report-combined-result-20261227.json",
+      "scope": "Fresh disposable loopback database; actual canonical atomicity, concurrency, raw/idempotent originals, independent report enrollment, historical receipt recovery, revocation and project-role precedence. Manager baseline succeeds; explicit construction watchman assignment blocks fresh admission/stale commit with42501 while exact read-only receipt recovery remains unchanged.",
+      "productionAccess": false,
+      "productionMigrationApplied": false,
+      "serverStopped": true,
+      "limitation": "This is the focused report harness with all migrations applied, not a terminal pass of the separately running full retained database verifier."
+    },
+    {
+      "id": "v3-report-combined-local-20261227",
+      "status": "passed",
+      "baseCommit": "c591d9ee2a08a986f1a1e42a504cfe4ef6a85e53",
+      "sourceTreeBeforeDocumentation": "bb79afe072cf4691b87d8f52cc334f6f35b911e5",
+      "reviewCommits": [
+        "e9ce7ade1725f80184093fd5a93b6af4cf5634cb",
+        "6b05bb69f06d51a370728c1bb3f55e51a5de0881",
+        "0d7a383ebfd660b19c260ade674df18bf3b7dd5e",
+        "b31174d7db822c5cbcb3af5bd24bc7c71da1bd3d",
+        "6a886589b077d4f07827acd72ef02464796b16f7"
+      ],
+      "counts": {
+        "node": 602,
+        "nodeFiles": 81,
+        "universal": 744,
+        "universalFiles": 39,
+        "canonical": 1960,
+        "canonicalFiles": 73
+      },
+      "compilerPrograms": [
+        "universal runtime",
+        "universal tests",
+        "core",
+        "database"
+      ],
+      "vitestWorkers": 2,
+      "assertionsOrDeadlinesRelaxed": false,
+      "logs": [
+        {
+          "file": "report-combined-node-20261227.log",
+          "sha256": "d06d43df91cf48217b91e07bc069e1ff36ad60dc371d2ab3d573a5e17e93abad"
+        },
+        {
+          "file": "report-combined-universal-20261227.log",
+          "sha256": "98d23f3e0e27af5cf37615e25b104cfc8c7a66c14e9b0f06bee9a992c81cb93b"
+        },
+        {
+          "file": "report-combined-canonical-20261227.log",
+          "sha256": "94889830f685eb37a92b973accbfd3ca8e3113e9779ba1af4117a3af54ab6879"
+        },
+        {
+          "file": "report-combined-strict-types-20261227.log",
+          "sha256": "8b1e659de1f7c55c8972772b78ba7f54d9c701419d7e0fed5d88e2e7d6f92a63"
+        }
+      ],
+      "scope": "Actual combined shared UI/controller, queue, certificate configuration, core and canonical/API regression gates. Counts overlap focused candidate suites. Browser/native/hosted acceptance remains separate."
+    },
+    {
+      "id": "v3-project-shared-worker-queue-local-20261227",
+      "status": "passed",
+      "reviewCommit": "0d7a383ebfd660b19c260ade674df18bf3b7dd5e",
+      "controllerTestsPassed": 45,
+      "gateControllerCases": 23,
+      "reportControllerCases": 22,
+      "schedulerHelperCases": 12,
+      "failed": 0,
+      "skipped": 0,
+      "checks": [
+        "real SQLite and HTTP controlled in-flight requests in both directions",
+        "strict universal runtime and test TypeScript",
+        "scoped ESLint",
+        "Prettier",
+        "diff whitespace"
+      ],
+      "scope": "A gate/report sibling retains the identical queued original with zero attempts while the single worker is busy, then sends once through existing bounded scheduling. Awaited row-read races and no-unknown-replay guards covered. Counts overlap other controller suites."
+    },
+    {
+      "id": "v3-update-certificate-admission-local-20261227",
+      "status": "passed",
+      "reviewCommit": "b31174d7db822c5cbcb3af5bd24bc7c71da1bd3d",
+      "baseCommit": "c591d9ee2a08a986f1a1e42a504cfe4ef6a85e53",
+      "focusedTests": 51,
+      "newCertificateAndCngTests": 16,
+      "retainedReleaseTests": 35,
+      "nodeSourceTests": 598,
+      "nodeSourceFiles": 81,
+      "failed": 0,
+      "skipped": 0,
+      "checks": [
+        "actual pinned Expo Android CNG configuration",
+        "actual pinned Expo iOS CNG configuration",
+        "scoped ESLint zero warnings",
+        "Prettier",
+        "diff whitespace"
+      ],
+      "scope": "One public PEM certificate and exact bounded file/path admission; disabled config removes carried certificate/metadata without reading credentials. Fixtures use ephemeral keys, with no key material logged or committed.",
+      "limitations": [
+        "CNG config tests are not native signature enforcement or device upgrade acceptance",
+        "No production channel, signer or EAS project enabled",
+        "Artifact secret scan was not executed because business-app was not built in this source-only worktree",
+        "Retained RSA-type check does not define a production credential-size policy"
+      ]
+    },
+    {
+      "id": "v3-62d-android-compile-ci",
+      "status": "passed",
+      "sourceCommit": "62d83ffc8fa769d88c1cb21a390329a720db80d2",
+      "mergeCommit": "83f58cb08e50844f207449eaa1087c8df10ee2ea",
+      "runId": 52033066853,
+      "jobId": 160885131241,
+      "buildSeconds": 716,
+      "gradleTasks": 959,
+      "apk": {
+        "package": "in.sghomes.businessos.v3development",
+        "versionCode": 1,
+        "versionName": "0.0.1",
+        "sha256": "92f138e2eefc37a31348ec4ca5574ea252538f6c9128087106665b779c92f669",
+        "sizeBytes": 70170611,
+        "signerSha256": "fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c",
+        "architectures": ["arm64-v8a", "x86_64"],
+        "embeddedJavaScript": true
+      },
+      "artifactId": 17944859092,
+      "artifactZipSha256": "90a548d21aacba74bae9a57ae02f2e51cf87e368c46ee3ac034c0fdf65f6de2e",
+      "productionRelease": false,
+      "scope": "Terminal CI compilation and artifact-verification log reviewed. Development test signer only; emulator job160889757231 was still running at this observation. Archive not independently downloaded in this review."
+    },
+    {
+      "id": "v3-62d-source-browser-ci",
+      "status": "passed",
+      "sourceCommit": "62d83ffc8fa769d88c1cb21a390329a720db80d2",
+      "mergeCommit": "83f58cb08e50844f207449eaa1087c8df10ee2ea",
+      "runId": 52033066853,
+      "sourceJobId": 160883907484,
+      "browserJobId": 160885131271,
+      "counts": {
+        "node": 582,
+        "migrationGuards": 6,
+        "androidPortable": 108,
+        "iosPortable": 65,
+        "universal": 652,
+        "canonical": 1754,
+        "webhook": 13,
+        "dependency": 3,
+        "chromium": 123,
+        "playwright": 35
+      },
+      "scope": "Both terminal logs reviewed; all three JavaScript exports and existing static gates passed. Focused counts overlap other recorded source suites."
+    },
+    {
+      "id": "v3-c591-browser-exports-ci",
+      "status": "passed",
+      "sourceCommit": "c591d9ee2a08a986f1a1e42a504cfe4ef6a85e53",
+      "mergeCommit": "c52a6e253ebc473f2fc1aaa9d25e800559d4db84",
+      "runId": 52033281563,
+      "jobId": 160885733765,
+      "chromiumTestsPassed": 123,
+      "chromiumFailed": 0,
+      "chromiumSkipped": 0,
+      "playwrightPassed": 35,
+      "platformExports": ["web", "android", "ios"],
+      "browserArtifactId": 17946010367,
+      "exportArtifactId": 17944998992,
+      "scope": "Actual Chromium storage and exported-app workflows with development fixtures and synthetic HTTP. The terminal log was reviewed; the new report browser tests are not in this commit.",
+      "playwrightReportedDuration": "2.5m"
+    },
+    {
+      "id": "v3-c591-source-ci",
+      "status": "passed",
+      "sourceCommit": "c591d9ee2a08a986f1a1e42a504cfe4ef6a85e53",
+      "mergeCommit": "c52a6e253ebc473f2fc1aaa9d25e800559d4db84",
+      "runId": 52033281563,
+      "jobId": 160884612349,
+      "counts": {
+        "node": 582,
+        "migrationGuards": 6,
+        "androidPortable": 108,
+        "iosPortable": 66,
+        "universal": 652,
+        "universalFiles": 35,
+        "canonical": 1754,
+        "canonicalFiles": 69,
+        "webhook": 13,
+        "webhookFiles": 2,
+        "dependency": 3
+      },
+      "staticChecks": [
+        "formatting",
+        "lint",
+        "strict TypeScript",
+        "generated inventory equality"
+      ],
+      "scope": "Exact PR merge source job, terminal log reviewed. Counts overlap retained suites; no daily-report integration or native/provider acceptance follows."
+    },
+    {
+      "id": "repository-reference-protection-live-20261227",
+      "status": "saved_and_independently_verified",
+      "observedAt": "2026-12-27T00:49:30Z",
+      "branchRuleset": {
+        "id": 30593817,
+        "target": "refs/heads/main",
+        "enforcement": "active",
+        "rules": ["deletion", "non_fast_forward"],
+        "bypassActors": 0
+      },
+      "tagRuleset": {
+        "id": 30593854,
+        "target": "~ALL",
+        "enforcement": "active",
+        "rules": ["update", "deletion", "non_fast_forward"],
+        "bypassActors": 0,
+        "creationRestricted": false
+      },
+      "verifiedBy": [
+        "GitHub normal settings UI saved confirmations",
+        "independent GitHub ruleset API read"
+      ],
+      "evidenceFile": "Business_OS_Repository_Protection_Verification_2026-12-27.json",
+      "scopesPreserved": true,
+      "branchesDeleted": 0,
+      "limitation": "These preserve refs; they do not establish deployment, device, full parity or release acceptance."
+    },
     {
       "id": "project-site-role-precedence-reviewed",
       "status": "source_reviewed_sql_runtime_pending",
@@ -2381,8 +2714,6 @@
       "githubRepositorySizeKiB": 298128,
       "branchesDeleted": 0,
       "pullRequestsClosedThisWork": 4,
-      "olderRecoveryLibraryFileId": "libfile_88af94f8a5a481919cb1781c393844c9",
-      "olderAuditLibraryFileId": "libfile_22a480a2bf948191995512e7d3b9c257",
       "latestRecoveryBundleRetainedInLibrary": false,
       "limitation": "Complete ref pagination is a metadata refresh, not a fresh full unique-change review. GitHub size is an estimate. No branch deletion, production merge or new protected recovery tags occurred."
     },
@@ -4428,23 +4759,21 @@
     "Process-independent native attachment export cleanup after owner A process death and owner B startup"
   ],
   "publishedCiCheckpoint": {
-    "commit": "01a8d9c333c7d25a347bc4c8458cdf8b42c4b92f",
-    "tree": "154d4476ef9d00e4547236b30ec3db47dd6cbac9",
+    "commit": "c591d9ee2a08a986f1a1e42a504cfe4ef6a85e53",
     "migrationPullRequest": 760,
     "productionDeployment": false,
-    "validationPendingAtPublication": false,
-    "scope": "Most recently executed 01a8 source passed all 579 Node and other functional gates; only two formatter hunks in the query test failed. Full/native/browser downstream acceptance remains separate.",
+    "scope": "Latest independently reviewed published source before this report batch. Source and browser/export CI passed; native and full Foundation runs were still in progress at candidate preparation.",
+    "overallSourceGatePassed": true,
+    "browserExportGatePassed": true,
     "executionWorkspace": {
-      "status": "offline",
-      "errorCode": "environment_offline",
-      "httpStatus": 409,
-      "localDailyReportSourcePublished": false,
-      "refreshedDetailedInventorySourcePublished": false,
-      "publishedInventoryReferenceOverlay": true,
-      "recoveryArchiveLibraryRetentionVerified": false
+      "status": "online",
+      "pinnedPnpm": "10.34.5",
+      "originalDirtyCheckoutPreserved": true,
+      "repositoryRecoveryLibraryRetentionVerified": true,
+      "localReportCandidate": "tested_pending_publication"
     },
-    "latestSuccessfulSourceCheckpoint": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
-    "overallSourceGatePassed": false
+    "pendingNativeJobs": [160885733712, 160885733762],
+    "foundationRunId": 52033281583
   },
   "databaseEvidenceArtifacts": [
     {
@@ -4645,20 +4974,22 @@
     "scope": "Branch inventory, later exact tree and later complete PR list are separately dated; repository/history size is the GitHub provider metric, not tracked-file or artifact bytes."
   },
   "currentSourceBatch": {
-    "baseCommit": "cbf0ef99fab961659af618b919b8fb2f3d50be79",
+    "baseCommit": "c591d9ee2a08a986f1a1e42a504cfe4ef6a85e53",
     "reviewCommits": [
-      "6132c1e56502700ad36e967f648988211490523a",
-      "f277ae34fb93e24997971b1a386430e193337b10"
+      "e9ce7ade1725f80184093fd5a93b6af4cf5634cb",
+      "6b05bb69f06d51a370728c1bb3f55e51a5de0881",
+      "0d7a383ebfd660b19c260ade674df18bf3b7dd5e",
+      "b31174d7db822c5cbcb3af5bd24bc7c71da1bd3d",
+      "6a886589b077d4f07827acd72ef02464796b16f7"
     ],
-    "sourceChange": "Additive project/site role precedence correction and fixed, failure-only iOS destination observations. Canonical writers/receipts and all fatal native assertions remain authoritative.",
-    "documentationChanges": "Record completed cbf0 and 6497 CI outcomes, the actual signed iOS navigation failure, restored local execution and independently restored repository recovery.",
-    "status": "reviewed_local_portable_passed_sql_and_new_ci_pending",
-    "productionLogicChanged": true,
-    "assertionsChanged": false,
+    "sourceChange": "Shared daily-report editor/durable raw drafts/admitted canonical transaction and receipt recovery; one shared gate/report worker with busy handoff; removal of unpublished orphan report routes/adapters; public-only Expo certificate configuration guard.",
+    "status": "combined_local_source_types_and_focused_postgresql_passed_new_ci_pending",
+    "sourceTreeBeforeDocumentation": "bb79afe072cf4691b87d8f52cc334f6f35b911e5",
     "localExecutionAvailable": true,
+    "productionLogicChanged": true,
     "productionReleaseAccepted": false,
-    "currentHead": "cbf0ef99fab961659af618b919b8fb2f3d50be79",
-    "sourceScope": "Development branch only; no production migration, signing or release."
+    "sourceScope": "Existing V3 development branch only; no production migration, signing, update activation or deployment.",
+    "remainingOfflineAuthority": "Finite live staging grants retire after background/restart/expiry. Persistent local bytes are not durable authorization."
   },
   "repositoryRefreshAfter706": {
     "verifiedAt": "2026-12-26T22:40:33Z",
@@ -4845,5 +5176,64 @@
     "originalRefsAndIndexUnchanged": true,
     "excludes": "Pending review commits 6132c1e/f277ae34 and separately preserved 35 unpublished files.",
     "branchesDeleted": 0
-  }
+  },
+  "repositoryProtection20261227": {
+    "id": "repository-reference-protection-live-20261227",
+    "status": "saved_and_independently_verified",
+    "observedAt": "2026-12-27T00:49:30Z",
+    "branchRuleset": {
+      "id": 30593817,
+      "target": "refs/heads/main",
+      "enforcement": "active",
+      "rules": ["deletion", "non_fast_forward"],
+      "bypassActors": 0
+    },
+    "tagRuleset": {
+      "id": 30593854,
+      "target": "~ALL",
+      "enforcement": "active",
+      "rules": ["update", "deletion", "non_fast_forward"],
+      "bypassActors": 0,
+      "creationRestricted": false
+    },
+    "verifiedBy": [
+      "GitHub normal settings UI saved confirmations",
+      "independent GitHub ruleset API read"
+    ],
+    "evidenceFile": "Business_OS_Repository_Protection_Verification_2026-12-27.json",
+    "scopesPreserved": true,
+    "branchesDeleted": 0,
+    "limitation": "These preserve refs; they do not establish deployment, device, full parity or release acceptance."
+  },
+  "repositoryCleanupReview20261227": {
+    "capturedBranchCount": 765,
+    "repositoryConditionEligible": 81,
+    "actualMainAncestryRequired": true,
+    "allHeadsMatchSavedBackup": true,
+    "externalProviderBindingVerified": false,
+    "currentGitHubEnvironmentsObserved": 0,
+    "hostingerState": "Sign-in required; login-method clarification requested while independent work continues.",
+    "branchesDeleted": 0,
+    "evidenceFile": "Business_OS_Main_Contained_Branch_Deletion_Review_2026-12-27.json"
+  },
+  "historicalPublishedCiCheckpoint01a8": {
+    "commit": "01a8d9c333c7d25a347bc4c8458cdf8b42c4b92f",
+    "tree": "154d4476ef9d00e4547236b30ec3db47dd6cbac9",
+    "migrationPullRequest": 760,
+    "productionDeployment": false,
+    "validationPendingAtPublication": false,
+    "scope": "Most recently executed 01a8 source passed all 579 Node and other functional gates; only two formatter hunks in the query test failed. Full/native/browser downstream acceptance remains separate.",
+    "executionWorkspace": {
+      "status": "offline",
+      "errorCode": "environment_offline",
+      "httpStatus": 409,
+      "localDailyReportSourcePublished": false,
+      "refreshedDetailedInventorySourcePublished": false,
+      "publishedInventoryReferenceOverlay": true,
+      "recoveryArchiveLibraryRetentionVerified": false
+    },
+    "latestSuccessfulSourceCheckpoint": "2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af",
+    "overallSourceGatePassed": false
+  },
+  "checkpointTimeZone": "UTC"
 }

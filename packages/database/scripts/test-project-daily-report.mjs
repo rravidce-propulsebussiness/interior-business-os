@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { assertLocalTestDatabase } from '../../../scripts/local-test-target.ts';
 import { file } from './postgres.mjs';
+import { exerciseUniversalProjectSiteReport } from './exercise-universal-project-site-report.mjs';
 
 // This suite needs committed setup for real competing PostgreSQL sessions.
 // It always creates and removes only its own fresh local database; none of the
@@ -190,6 +191,7 @@ try {
         ...process.env,
         TEST_DATABASE_URL: connection,
         ALLOW_TEST_DATABASE_RESET: 'yes',
+        PROJECT_DAILY_REPORT_HARNESS_RUNNING: '1',
       },
     },
   );
@@ -617,6 +619,22 @@ try {
   passed(
     'canonical website and retained daily reports remain independent without source invalidation',
   );
+  await exerciseUniversalProjectSiteReport({
+    run,
+    auth,
+    session,
+    waiting,
+    org,
+    project,
+    owner,
+    engineer,
+    source,
+    snapshot,
+    success,
+    failure,
+    outputReceipt,
+    passed,
+  });
 } finally {
   for (const state of children) state.child.kill('SIGTERM');
   await Promise.allSettled([...children].map((state) => state.done));

@@ -61,6 +61,28 @@ type ParentState = {
 };
 // Runtime identity only. No cached JSON or saved fingerprint can enter this map.
 const parents = new WeakMap<ProjectGateReadAdmission, ParentState>();
+
+/** Read-only access to an authentic live parent. A copied object, saved proof,
+ * foreign epoch or different lifecycle can never enter the private parent map.
+ * This exposes no gate child or gate-submit authority. */
+export function currentProjectReadAuthority(
+  parent: ProjectGateReadAdmission,
+  tokens: ScopedTokenSource,
+  lifecycle: AdmissionLifecycle,
+): UniversalProjectGateReadAuthority {
+  const state = parents.get(parent);
+  if (
+    !state ||
+    state.epoch !== tokens.scope ||
+    state.lifecycle !== lifecycle ||
+    !tokens.scope.isCurrent(state.scope) ||
+    !lifecycle.isForeground()
+  )
+    throw new AuthClientError('SESSION_CHANGED');
+  state.owner.assertAdmission(parent);
+  parent.assertCurrent();
+  return state.read;
+}
 type RequestOwner = Readonly<{
   started: number;
   id: string;
@@ -98,7 +120,9 @@ function canonical(value: unknown): string {
   }
   return JSON.stringify(value);
 }
-function readIdentity(read: UniversalProjectGateReadAuthority): string {
+export function projectReadAuthorityIdentity(
+  read: UniversalProjectGateReadAuthority,
+): string {
   return canonical({
     ...read,
     observedAt: null,
@@ -112,7 +136,7 @@ function readIdentity(read: UniversalProjectGateReadAuthority): string {
     },
   });
 }
-function lifetime(
+export function projectAdmissionLifetime(
   observedAt: string,
   expiresAt: string,
   started: number,
@@ -445,7 +469,7 @@ export class ProjectGateAdmissionTransport {
           ? {}
           : { branchId: read.target.branchId }),
       });
-      const live = lifetime(
+      const live = projectAdmissionLifetime(
         read.observedAt,
         read.expiresAt,
         request.started,
@@ -606,14 +630,15 @@ export class ProjectGateAdmissionTransport {
       // or substitute an observation older than the installed header. A later
       // deadline remains bounded by the original parent's finite lifetime.
       if (
-        readIdentity(state.read) !== readIdentity(read) ||
+        projectReadAuthorityIdentity(state.read) !==
+          projectReadAuthorityIdentity(read) ||
         Date.parse(read.observedAt) < Date.parse(state.read.observedAt) ||
         Date.parse(read.expiresAt) < Date.parse(state.read.expiresAt)
       ) {
         parent.close();
         throw new AuthClientError('SESSION_CHANGED');
       }
-      const live = lifetime(
+      const live = projectAdmissionLifetime(
         proof.authority.observedAt,
         proof.authority.expiresAt,
         request.started,

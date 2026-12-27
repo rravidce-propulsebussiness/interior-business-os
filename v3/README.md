@@ -9,20 +9,57 @@ the acceptance work below.
 ## Current acceptance checkpoint
 
 Production release, complete module parity, hosted staging and physical-device
-acceptance remain **false**. The matrix has 260 screen/handler entries requiring
-behavioral acceptance and 273 server actions requiring implementation and
-reachability review. Partial workflows do not certify the remaining modules.
+acceptance remain **false**. The current inventory has 73 feeds, 67 editor kinds,
+13 simple editors, 139 screens, 124 route handlers and 273 exported server
+actions. Its 689 generated checklist entries remain pending acceptance. Static
+discovery and partial workflows do not certify complete module parity.
 
-Current source [cbf0ef99](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/cbf0ef99fab961659af618b919b8fb2f3d50be79)
-passed both its exact push gate and PR merge source gate: 582 Node cases,
-six migration guards, 108 Android and 63 iOS portable cases, 652 universal
-cases in 35 files, 1,754 canonical cases in 69 files, 13 webhook cases and
-three dependency checks. Formatting, lint, strict types and generated inventory
-equality passed. Browser/export acceptance passed 123 actual Chromium storage
-cases, 35 Playwright workflows and all three JavaScript exports. These include
-the local stock-draft approval regression and its offline reload case.
+This batch integrates the shared daily-report workflow onto
+[c591d9ee](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/c591d9ee2a08a986f1a1e42a504cfe4ef6a85e53).
+It reuses the retained report validation and canonical transaction, with one
+admission endpoint and one versioned commit/receipt pair. The unused unpublished
+v1/context routes and adapters were removed before integration; their meaningful
+boundary and SQLite-recovery regressions now exercise the actual admitted path.
 
-Its complete Foundation workflow passed 9,265 tests in 614 files, focused
+The shared project UI retains all eight raw report fields, saves unfinished
+input in the encrypted workspace, captures an immutable original and separates
+queued, uncertain and server-confirmed outcomes. Exact receipt recovery never
+resubmits an uncertain report. Gate and report commands share one registry,
+outbox and worker. Both directions of the busy-worker handoff preserve the
+queued original and resume through the existing bounded scheduler.
+
+The combined local source passed 602 Node storage/platform cases, 744 universal
+cases in 39 files and 1,960 canonical/API cases in 73 files. The combined
+universal runtime/test, core and database strict TypeScript programs passed.
+The backend candidate also passed Next type generation and business-app strict
+types before integration. The combined
+PostgreSQL 17.12 report harness applied 399 migrations and passed 92 markers:
+65 retained SQL assertions, 13 retained type/concurrency groups, ten admitted
+report groups and four fixture-setup notices. The direct role-precedence case
+denies fresh report admission and stale commits after a restricted construction
+assignment while retaining exact actor-bound, read-only receipt recovery.
+These are isolated fixtures; no production database connection or migration was
+used. Suite counts overlap. The seven new rendered report cases remain
+mandatory in CI and have not run locally: the Playwright download returned 403,
+and the separately verified Debian browser could not launch because its required
+socket operation was denied by the execution environment.
+
+The build-time Expo update guard now admits only one bounded public PEM
+certificate using the same relative-path resolution as pinned native generation.
+Disabled configurations discard carried certificate/metadata without reading
+credentials. All 51 focused update cases passed, including actual Android/iOS
+CNG configuration functions. These checks do not establish native signature
+enforcement, installed signer continuity, a production channel or device upgrades.
+
+Published c591 passed its PR merge source gate: 582 Node cases, six migration
+guards, 108 Android and 66 iOS portable cases, 652 universal cases in 35 files,
+1,754 canonical cases in 69 files, 13 webhook cases and three dependency checks.
+Formatting, lint, strict types and generated inventory equality passed. Its
+browser/export gate passed 123 actual Chromium storage cases, 35 Playwright
+workflows and all three JavaScript exports. Those results precede this report
+integration and cannot be substituted for its forthcoming CI results.
+
+The earlier cbf0 complete Foundation workflow passed 9,265 tests in 614 files, focused
 quotation cases (263 in 19 files), media/admin cases (59 in 10 files), all
 four application builds, 397 unique migrations, 89 preserved migration hashes,
 21 media SQL checks and five dedicated concurrent transaction groups. Fourteen
@@ -36,26 +73,28 @@ fixtures are not database disaster-recovery acceptance. Suite counts overlap.
 These fixture results do not establish hosted provider integration, production
 migration, full module parity or representative device performance.
 
-The next reviewed batch adds a project/site authorization correction and
+Published 62d added a project/site authorization correction and
 failure-only iOS destination observations. The authorization change prevents
 an active restricted construction assignment from receiving the organization
 manager fallback without a permitted project manager/director assignment.
 Owner/admin, explicit legacy roles, canonical writers and exact receipt retries
 remain authoritative. The complete predicates fail closed for nullable role
-checks. The additive SQL and 102 expected regression notices are independently
-reviewed; execution of that new migration and its tests is still pending.
-Expected results are not counted as passed tests. PR98 remains open because
+checks. Its isolated role fixture has emitted all 102 successful assertions, and
+the combined report harness separately exercised the corrected fallback around
+the report writer. The full local retained database verifier is still running;
+its terminal result is not inferred from these completed components. PR98 remains open because
 its other plan/procurement contracts are not fully ported.
 
 Local execution is restored. A clean, frozen pnpm 10.34.5 install completed in
-a separate integration worktree without changing the lockfile. All 65 portable
-iOS cases passed there, including two new failure-diagnostic guards. Daily-report
-backend, admission, persistence and shared UI work is being reconciled separately;
-that unfinished workflow is not represented as accepted functionality.
+a separate integration worktree without changing the lockfile. Daily-report
+authority is still a finite live staging admission. Persisted drafts survive,
+but a restart, background retirement or expired grant requires fresh admission.
+Durable offline authorization, complete domain tables, attachments, hosted
+provider integration and complete module parity remain implementation gates.
 
 ## Native runtime and simulator signing
 
-Current cbf0 compiled the Android development preview and passed artifact
+The earlier cbf0 compiled the Android development preview and passed artifact
 identity, test signer, ABI and embedded JavaScript checks. Its actual emulator
 run passed the required local workflow, restart, connection presentation and
 wrong-key/missing-key preservation and restoration checks. The final timing
@@ -78,15 +117,26 @@ hierarchy or destination observation was retained, so a specific navigation
 root cause is not yet established. The cbf0 iOS job was abandoned without
 step output; it supplied neither an application failure nor runtime acceptance.
 
-The new diagnostic freezes that destination verdict before collecting fixed,
+The 62d diagnostic freezes that destination verdict before collecting fixed,
 read-only observations, then reaches the unchanged fatal assertion. It reports
 bounded content-count categories, fixed title/hittability/selection observations
 and fixed synthetic Settings markers. Parser and both workflow allowlists have
 the same 55 labels; the 32-stage cap is unchanged. It emits no raw hierarchy,
 arbitrary labels, screenshots or private content. No selector, wait, retry,
 signing rule, encryption rule or runtime requirement is relaxed. All 65
-portable iOS cases passed locally; actual new simulator execution remains
-pending. This is observability, not a verified navigation fix.
+portable iOS cases passed locally. The later c591 change identifies the actual
+shared heading Text with an exact route-specific test ID and title instead of
+requiring wrapper-descendant membership. It retains the 30-second deadline,
+fatal assertion and failure observations; 66 portable cases and the exported-web
+heading check passed. Both actual simulator runs were still compiling at this
+checkpoint, so the native navigation result remains unverified.
+
+The 62d Android development build separately passed 959 Gradle tasks and artifact
+verification. Its APK has SHA-256
+`92f138e2eefc37a31348ec4ca5574ea252538f6c9128087106665b779c92f669`,
+70,170,611 bytes, isolated package `in.sghomes.businessos.v3development`, code 1
+and the retained development test signer. Its emulator run was still in progress;
+compilation is not runtime acceptance. No production APK or AAB is published.
 
 The simulator signing correction applies only to the generated application
 Release simulator target. Ordinary Xcode signing uses an isolated ad-hoc identity
@@ -181,6 +231,16 @@ Unique invoice, invitation, structured package, quotation-override, labour-gate
 and competing native proposals remain preserved. Old package writers must not
 replace the current 32-section and pricing-aware canonical transaction.
 
+Live GitHub rulesets now block deletion and force-push of `main`, and block
+replacement, deletion and force-push of every tag, with no bypass actors. Tag
+creation remains allowed. Both rulesets were saved through the repository UI
+and independently verified through the API. A separately reviewed set of 81
+branches is actually contained in current main and has no identified repository
+workflow, release or open-PR dependency. Deletion still awaits external deployment
+binding verification. GitHub currently has no configured environments; Hostinger
+requires sign-in before its deployment bindings can be inspected. No security
+protection or production deployment was disabled to complete this review.
+
 The exact cbf0 tree has 3,990 tracked blobs totaling 43,105,763 bytes. GitHub's
 repository/history metric is 300,039 KiB. These measure different scopes and
 precede the new authorization/diagnostic batch.
@@ -192,7 +252,8 @@ An independent restore from the bundle alone matched all 770 direct references
 (765 heads, four tags and a backup-only local recovery head); strict fsck passed,
 with 7,990 reachable commits and no prerequisites or shallow history. The exact
 saved Library version was materialized, hashed and verified again. This capture
-includes cbf0 and excludes the pending review commits and unpublished files.
+includes cbf0 and excludes later published 62d/c591 and the new report/update
+integration. It must not be described as a backup of those later sources.
 
 The original dirty c7f5 checkout is untouched. Its 35 modified or untracked
 files, exact patches and manifest are separately saved in

@@ -9,6 +9,11 @@ import {
   PROJECT_GATE_SUBMISSION_MODULE,
   assertProjectGateDraftData,
 } from './project-gate-draft-data.ts';
+import {
+  PROJECT_SITE_REPORT_DRAFT_MODULE,
+  PROJECT_SITE_REPORT_SUBMISSION_MODULE,
+  assertProjectSiteReportDraftData,
+} from './project-site-report-draft-data.ts';
 import { registerWorkspaceCommandPort } from './workspace-command-registry.ts';
 import type { WorkspaceCompletedDraftSeed } from './workspace-command-types.ts';
 import {
@@ -55,6 +60,9 @@ import type {
   WorkspaceProjectGateDraftHandle,
   WorkspaceProjectGateDraftScopeAdmission,
   WorkspaceProjectGateDraftDirectory,
+  WorkspaceProjectSiteReportDraftAdmission,
+  WorkspaceProjectSiteReportDraftHandle,
+  WorkspaceProjectSiteReportDraftScopeAdmission,
   WorkspaceLeadCreateDraftAdmission,
   WorkspaceLeadCreateDraftHandle,
   WorkspaceLeadCreateDraftDirectoryAdmission,
@@ -92,10 +100,15 @@ function sameDraftAuthorization(
           right.edit.kind === 'lead-create-v1'
         ? left.edit.authorizationEpoch === right.edit.authorizationEpoch &&
           left.edit.catalogEpoch === right.edit.catalogEpoch
-        : left.edit.kind === 'project-gate-v1' &&
-          right.edit.kind === 'project-gate-v1' &&
-          left.edit.authorizationEpoch === right.edit.authorizationEpoch &&
-          left.edit.projectIncarnation === right.edit.projectIncarnation)
+        : left.edit.kind === 'project-site-report-v1' &&
+            right.edit.kind === 'project-site-report-v1'
+          ? left.edit.authorizationEpoch === right.edit.authorizationEpoch &&
+            left.edit.projectIncarnation === right.edit.projectIncarnation &&
+            left.edit.reportContext === right.edit.reportContext
+          : left.edit.kind === 'project-gate-v1' &&
+            right.edit.kind === 'project-gate-v1' &&
+            left.edit.authorizationEpoch === right.edit.authorizationEpoch &&
+            left.edit.projectIncarnation === right.edit.projectIncarnation)
   );
 }
 
@@ -124,6 +137,7 @@ function assertIdentity(module: string, id?: string): void {
   if (
     module === 'workspace-commands' ||
     module === PROJECT_GATE_SUBMISSION_MODULE ||
+    module === PROJECT_SITE_REPORT_SUBMISSION_MODULE ||
     module === LEAD_CREATE_SUBMISSION_MODULE
   )
     throw new WorkspaceAccessDeniedError();
@@ -457,6 +471,7 @@ export function createWorkspaceStore(
     if (
       (module !== 'leads' &&
         module !== PROJECT_GATE_DRAFT_MODULE &&
+        module !== PROJECT_SITE_REPORT_DRAFT_MODULE &&
         module !== LEAD_CREATE_DRAFT_MODULE) ||
       access.kind !== 'verified'
     )
@@ -479,6 +494,7 @@ export function createWorkspaceStore(
       (action !== 'draft:read' && action !== 'draft:write') ||
       (module !== 'leads' &&
         module !== PROJECT_GATE_DRAFT_MODULE &&
+        module !== PROJECT_SITE_REPORT_DRAFT_MODULE &&
         module !== LEAD_CREATE_DRAFT_MODULE)
     )
       return false;
@@ -540,6 +556,7 @@ export function createWorkspaceStore(
     input:
       | WorkspaceLeadDraftAdmission
       | WorkspaceProjectGateDraftScopeAdmission
+      | WorkspaceProjectSiteReportDraftScopeAdmission
       | WorkspaceLeadCreateDraftAdmission,
     module: string,
     projectId?: string,
@@ -574,8 +591,10 @@ export function createWorkspaceStore(
         ? authorization.edit.kind !== 'lead-edit-v1'
         : module === LEAD_CREATE_DRAFT_MODULE
           ? authorization.edit.kind !== 'lead-create-v1'
-          : module !== PROJECT_GATE_DRAFT_MODULE ||
-            authorization.edit.kind !== 'project-gate-v1')
+          : module === PROJECT_SITE_REPORT_DRAFT_MODULE
+            ? authorization.edit.kind !== 'project-site-report-v1'
+            : module !== PROJECT_GATE_DRAFT_MODULE ||
+              authorization.edit.kind !== 'project-gate-v1')
     )
       throw new WorkspaceAccessDeniedError();
     return { authorization, assertAdmission, subscribeRetirement };
@@ -584,6 +603,7 @@ export function createWorkspaceStore(
     input:
       | WorkspaceLeadDraftAdmission
       | WorkspaceProjectGateDraftAdmission
+      | WorkspaceProjectSiteReportDraftAdmission
       | WorkspaceLeadCreateDraftAdmission,
     module: string,
     id: string,
@@ -688,11 +708,47 @@ export function createWorkspaceStore(
       close: () => grant.retire(),
     });
   }
-  function discoverProjectGateDrafts(
-    input: WorkspaceProjectGateDraftScopeAdmission,
+  function admitProjectSiteReportDraft(
+    input: WorkspaceProjectSiteReportDraftAdmission,
+  ): WorkspaceProjectSiteReportDraftHandle {
+    guard();
+    const project = {
+      id: input?.projectId,
+      projectId: input?.projectId,
+      projection: 'project-gate-header-v1',
+      ...(input?.branchId ? { branchId: input.branchId } : {}),
+    };
+    authority.assert('record:read', 'projects', project);
+    authority.assert('projection:replace', 'projects', project);
+    const grant = installDraftGrant(
+      input,
+      PROJECT_SITE_REPORT_DRAFT_MODULE,
+      input?.draftId,
+      input?.projectId,
+    );
+    if (
+      grant.authorization.edit?.kind !== 'project-site-report-v1' ||
+      !grant.authorization.projectId
+    )
+      throw new WorkspaceAccessDeniedError();
+    return Object.freeze({
+      draftId: grant.id,
+      projectId: grant.authorization.projectId,
+      metadata: grant.authorization.edit,
+      assertCurrent: grant.assertCurrent,
+      close: () => grant.retire(),
+    });
+  }
+  function discoverProjectCaptureDrafts(
+    input:
+      | WorkspaceProjectGateDraftScopeAdmission
+      | WorkspaceProjectSiteReportDraftScopeAdmission,
+    module:
+      | typeof PROJECT_GATE_DRAFT_MODULE
+      | typeof PROJECT_SITE_REPORT_DRAFT_MODULE,
   ): WorkspaceProjectGateDraftDirectory {
     const { authorization, assertAdmission, subscribeRetirement } =
-      prepareDraftAdmission(input, PROJECT_GATE_DRAFT_MODULE, input?.projectId);
+      prepareDraftAdmission(input, module, input?.projectId);
     const project = {
       id: input.projectId,
       projectId: input.projectId,
@@ -751,29 +807,25 @@ export function createWorkspaceStore(
                   ids: Object.freeze([] as string[]),
                   done: true,
                 });
-              const rows = await persistence.list(
-                'draft',
-                PROJECT_GATE_DRAFT_MODULE,
-                {
-                  limit: 64,
-                  offset: 0,
-                  ...(after === undefined ? {} : { after }),
-                },
-              );
+              const rows = await persistence.list('draft', module, {
+                limit: 64,
+                offset: 0,
+                ...(after === undefined ? {} : { after }),
+              });
               assertCurrent();
               if (rows.length > 64)
-                throw new Error('Invalid gate draft discovery page');
+                throw new Error('Invalid project draft discovery page');
               let previous = after ?? '';
               const ids: string[] = [];
               for (const row of rows) {
                 if (
                   row.kind !== 'draft' ||
-                  row.module !== PROJECT_GATE_DRAFT_MODULE ||
+                  row.module !== module ||
                   row.deleted !== 0 ||
                   row.id <= previous ||
                   !identity.test(row.id)
                 )
-                  throw new Error('Invalid gate draft discovery page');
+                  throw new Error('Invalid project draft discovery page');
                 previous = row.id;
                 if (sameDraftAuthorization(row.authorization, authorization))
                   ids.push(row.id);
@@ -792,6 +844,19 @@ export function createWorkspaceStore(
         return pending;
       },
     });
+  }
+  function discoverProjectGateDrafts(
+    input: WorkspaceProjectGateDraftScopeAdmission,
+  ): WorkspaceProjectGateDraftDirectory {
+    return discoverProjectCaptureDrafts(input, PROJECT_GATE_DRAFT_MODULE);
+  }
+  function discoverProjectSiteReportDrafts(
+    input: WorkspaceProjectSiteReportDraftScopeAdmission,
+  ): WorkspaceProjectGateDraftDirectory {
+    return discoverProjectCaptureDrafts(
+      input,
+      PROJECT_SITE_REPORT_DRAFT_MODULE,
+    );
   }
   function admitLeadCreateDraft(
     input: WorkspaceLeadCreateDraftAdmission,
@@ -1148,6 +1213,8 @@ export function createWorkspaceStore(
         validateLeadDraftData(data);
       else if (grant?.authorization.edit?.kind === 'project-gate-v1')
         assertProjectGateDraftData(data);
+      else if (grant?.authorization.edit?.kind === 'project-site-report-v1')
+        assertProjectSiteReportDraftData(data);
       else if (grant?.authorization.edit?.kind === 'lead-create-v1')
         assertLeadCreateDraftData(data);
       json = encodeData(data);
@@ -1467,12 +1534,15 @@ export function createWorkspaceStore(
     discoverLeadCreateDrafts,
     admitProjectGateDraft,
     discoverProjectGateDrafts,
+    admitProjectSiteReportDraft,
+    discoverProjectSiteReportDrafts,
     can(action, module, target) {
       try {
         guard();
         if (
           module === 'workspace-commands' ||
           module === PROJECT_GATE_SUBMISSION_MODULE ||
+          module === PROJECT_SITE_REPORT_SUBMISSION_MODULE ||
           module === LEAD_CREATE_SUBMISSION_MODULE
         )
           return false;

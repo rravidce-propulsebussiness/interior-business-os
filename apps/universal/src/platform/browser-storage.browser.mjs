@@ -8,6 +8,8 @@ import { once } from 'node:events';
 import test, { before, after } from 'node:test';
 import { chromium } from '@playwright/test';
 import ts from 'typescript';
+import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
 
 const files = new Map([
   [
@@ -48,6 +50,10 @@ const files = new Map([
     new URL('../data/project-gate-draft-data.ts', import.meta.url),
   ],
   [
+    'data/project-site-report-draft-data.ts',
+    new URL('../data/project-site-report-draft-data.ts', import.meta.url),
+  ],
+  [
     'data/workspace-command-types.ts',
     new URL('../data/workspace-command-types.ts', import.meta.url),
   ],
@@ -84,12 +90,26 @@ before(async () => {
   const modules = new Map();
   for (const [route, file] of files) {
     const source = await readFile(file, 'utf8');
-    const compiled = ts.transpileModule(source, {
-      compilerOptions: {
-        target: ts.ScriptTarget.ES2022,
-        module: ts.ModuleKind.ESNext,
-      },
-    }).outputText;
+    // Report field names come from the actual shared core package. Bundle
+    // that one package-bearing leaf; all local edges remain allowlisted below.
+    const compiled =
+      route === 'data/project-site-report-draft-data.ts'
+        ? (
+            await build({
+              entryPoints: [fileURLToPath(file)],
+              bundle: true,
+              format: 'esm',
+              platform: 'browser',
+              target: 'es2022',
+              write: false,
+            })
+          ).outputFiles[0].text
+        : ts.transpileModule(source, {
+            compilerOptions: {
+              target: ts.ScriptTarget.ES2022,
+              module: ts.ModuleKind.ESNext,
+            },
+          }).outputText;
     for (const entry of ts.preProcessFile(compiled).importedFiles) {
       const dependency = new URL(entry.fileName, file);
       const key = [...files].find(([, url]) => url.href === dependency.href);

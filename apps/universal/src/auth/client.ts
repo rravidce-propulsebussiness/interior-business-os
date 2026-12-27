@@ -8,7 +8,15 @@ import { readAuthConfiguration } from './config';
 import { AuthClientError } from './errors';
 import { googleCredentials } from './google-credentials';
 import { ProjectGateTransport } from './project-gate-transport';
-import { ProjectGateAdmissionTransport } from './project-gate-admission-transport';
+import {
+  ProjectGateAdmissionTransport,
+  type ProjectGateReadAdmission,
+} from './project-gate-admission-transport';
+import { ProjectSiteReportAdmissionTransport } from './project-site-report-admission-transport';
+import {
+  ProjectSiteReportV2Transport,
+  type ProjectSiteReportRequestAuthorityResolver,
+} from './project-site-report-v2-transport';
 import { ProjectGateProjectsTransport } from './project-gate-projects-transport';
 import {
   ProjectGateV2Transport,
@@ -185,6 +193,30 @@ export function createProjectGateV2Transport(
   authorize: ProjectGateRequestAuthorityResolver,
 ) {
   return new ProjectGateV2Transport(
+    configuration,
+    authController,
+    admissionLifecycle,
+    authorize,
+  );
+}
+
+/** A report child uses this exact installed read parent; gate-submit access
+ * never participates in report draft or delivery admission. */
+export function createProjectSiteReportAdmissionTransport(
+  parent: ProjectGateReadAdmission,
+) {
+  return new ProjectSiteReportAdmissionTransport(
+    configuration,
+    authController,
+    parent,
+    { requestId: randomUUID, lifecycle: admissionLifecycle },
+  );
+}
+
+export function createProjectSiteReportV2Transport(
+  authorize: ProjectSiteReportRequestAuthorityResolver,
+) {
+  return new ProjectSiteReportV2Transport(
     configuration,
     authController,
     admissionLifecycle,

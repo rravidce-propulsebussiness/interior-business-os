@@ -5,6 +5,7 @@ import type {
   WorkspaceCommandOrigin,
   WorkspaceLeadCommandOrigin,
   WorkspaceProjectGateCommandOrigin,
+  WorkspaceProjectSiteReportCommandOrigin,
   WorkspaceLeadCreateCommandOrigin,
 } from './workspace-command-types.ts';
 
@@ -73,6 +74,7 @@ export function original(value: unknown): Command {
   if (
     command.operation !== 'lead_edit' &&
     command.operation !== 'gate_add' &&
+    command.operation !== 'site_report' &&
     command.operation !== 'lead_create'
   )
     invalid();
@@ -106,6 +108,28 @@ export function original(value: unknown): Command {
     identifier(parsed.projectId);
     exactObject(parsed.target, []);
     fields = exactObject(parsed.values, ['kind', 'description', 'notes']);
+  } else if (command.operation === 'site_report') {
+    if (body.length > 65536) invalid();
+    const parsed = exactObject(JSON.parse(body), [
+      'operation',
+      'projectId',
+      'target',
+      'values',
+    ]);
+    if (parsed.operation !== 'site_report') invalid();
+    identifier(parsed.projectId);
+    const target = exactObject(parsed.target, ['context']);
+    identifier(target.context);
+    fields = exactObject(parsed.values, [
+      'report_date',
+      'worker_count',
+      'completed_work',
+      'tomorrow_plan',
+      'tomorrow_workers',
+      'blockers',
+      'checks_done',
+      'checks_required',
+    ]);
   } else {
     // Shape/bounds only. The live create policy uses the canonical intake
     // parser and current catalog before an original can leave this boundary.
@@ -179,6 +203,58 @@ export function origin(
   value: unknown,
   command?: Command,
 ): WorkspaceCommandOrigin {
+  if (
+    value &&
+    typeof value === 'object' &&
+    (value as { kind?: unknown }).kind === 'project-site-report-v1'
+  ) {
+    const metadata = exactObject(value, [
+      'kind',
+      'readFingerprint',
+      'authorityFingerprint',
+      'authorizationEpoch',
+      'enrollmentGeneration',
+      'projectId',
+      'branchId',
+      'projectIncarnation',
+      'draftId',
+      'reportContext',
+    ]);
+    const body = command
+      ? (JSON.parse(command.body) as {
+          projectId?: unknown;
+          target?: { context?: unknown };
+        })
+      : null;
+    if (
+      typeof metadata.readFingerprint !== 'string' ||
+      !fingerprint.test(metadata.readFingerprint) ||
+      typeof metadata.authorityFingerprint !== 'string' ||
+      !fingerprint.test(metadata.authorityFingerprint) ||
+      typeof metadata.authorizationEpoch !== 'string' ||
+      !fingerprint.test(metadata.authorizationEpoch) ||
+      (command &&
+        (command.operation !== 'site_report' ||
+          body?.projectId !== metadata.projectId ||
+          body?.target?.context !== metadata.reportContext ||
+          command.id === metadata.draftId))
+    )
+      invalid();
+    const result: WorkspaceProjectSiteReportCommandOrigin = {
+      kind: 'project-site-report-v1',
+      readFingerprint: metadata.readFingerprint,
+      authorityFingerprint: metadata.authorityFingerprint,
+      authorizationEpoch: metadata.authorizationEpoch,
+      enrollmentGeneration: identifier(metadata.enrollmentGeneration),
+      projectId: identifier(metadata.projectId),
+      branchId:
+        metadata.branchId === null ? null : identifier(metadata.branchId),
+      projectIncarnation: identifier(metadata.projectIncarnation),
+      draftId: identifier(metadata.draftId),
+      reportContext: identifier(metadata.reportContext),
+    };
+    return Object.freeze(result);
+  }
   if (
     value &&
     typeof value === 'object' &&
@@ -328,6 +404,18 @@ export function sameOrigin(
       a.catalogEpoch === b.catalogEpoch &&
       a.draftId === b.draftId
     );
+  if (
+    a.kind === 'project-site-report-v1' &&
+    b.kind === 'project-site-report-v1'
+  )
+    return (
+      a.authorityFingerprint === b.authorityFingerprint &&
+      a.authorizationEpoch === b.authorizationEpoch &&
+      a.projectId === b.projectId &&
+      a.projectIncarnation === b.projectIncarnation &&
+      a.reportContext === b.reportContext &&
+      a.draftId === b.draftId
+    );
   return (
     a.kind === 'project-gate-v1' &&
     b.kind === 'project-gate-v1' &&
@@ -345,7 +433,7 @@ export function envelope(value: unknown): WorkspaceCommandEnvelope {
       : undefined;
   const retained = exactObject(
     value,
-    version === 2 || version === 3 || version === 4
+    version === 2 || version === 3 || version === 4 || version === 5
       ? ['version', 'entry', 'origin', 'submittedDraft']
       : ['version', 'entry', 'origin'],
   );
@@ -353,7 +441,8 @@ export function envelope(value: unknown): WorkspaceCommandEnvelope {
     retained.version !== 1 &&
     retained.version !== 2 &&
     retained.version !== 3 &&
-    retained.version !== 4
+    retained.version !== 4 &&
+    retained.version !== 5
   )
     invalid();
   const retainedEntry = entry(retained.entry);
@@ -366,6 +455,11 @@ export function envelope(value: unknown): WorkspaceCommandEnvelope {
   if (retained.version === 3 && retainedOrigin.kind !== 'project-gate-v1')
     invalid();
   if (retained.version === 4 && retainedOrigin.kind !== 'lead-create-v1')
+    invalid();
+  if (
+    retained.version === 5 &&
+    retainedOrigin.kind !== 'project-site-report-v1'
+  )
     invalid();
   if (retained.version === 1 && retainedOrigin.kind === 'lead-edit-v1')
     return Object.freeze({
@@ -393,6 +487,16 @@ export function envelope(value: unknown): WorkspaceCommandEnvelope {
     if (!submittedDraft || retainedOrigin.kind !== 'lead-create-v1') invalid();
     return Object.freeze({
       version: 4,
+      entry: retainedEntry,
+      origin: retainedOrigin,
+      submittedDraft,
+    });
+  }
+  if (retained.version === 5) {
+    if (!submittedDraft || retainedOrigin.kind !== 'project-site-report-v1')
+      invalid();
+    return Object.freeze({
+      version: 5,
       entry: retainedEntry,
       origin: retainedOrigin,
       submittedDraft,

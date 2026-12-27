@@ -52,6 +52,8 @@ before(async () => {
       export const createLeadCreateTransport=authorize=>window.fixture.createTransport(authorize);
       export const createProjectGateAdmissionTransport=()=>{throw Error('Gate admission is outside this lead fixture');};
       export const createProjectGateV2Transport=()=>{throw Error('Gate delivery is outside this lead fixture');};
+      export const createProjectSiteReportAdmissionTransport=()=>{throw Error('Report admission is outside this fixture');};
+      export const createProjectSiteReportV2Transport=()=>{throw Error('Report delivery is outside this fixture');};
     `,
     'fixture-updates': `export const useUpdates=()=>window.fixture.updates;`,
     'fixture-components': components,

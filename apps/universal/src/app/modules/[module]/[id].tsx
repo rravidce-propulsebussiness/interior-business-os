@@ -26,9 +26,14 @@ import { NativeFields } from '../../../ui/NativeFields';
 import { LocalRecordDetails } from '../../../ui/LocalRecordDetails';
 import { VerifiedLeadRecord } from '../../../ui/VerifiedLeadRecord';
 import { VerifiedProjectGate } from '../../../ui/VerifiedProjectGate';
+import { VerifiedProjectSiteReport } from '../../../ui/VerifiedProjectSiteReport';
 
 export default function Record() {
-  const params = useLocalSearchParams<{ module: string; id: string }>();
+  const params = useLocalSearchParams<{
+    module: string;
+    id: string;
+    section?: string;
+  }>();
   const moduleId =
     typeof params.module === 'string' ? params.module : 'unknown';
   const id = typeof params.id === 'string' ? params.id : 'unknown';
@@ -36,7 +41,11 @@ export default function Record() {
   if (store?.mode === 'verified' && moduleId === 'leads')
     return <VerifiedLeadRecord id={id} />;
   if (store?.mode === 'verified' && moduleId === 'projects')
-    return <VerifiedProjectGate id={id} />;
+    return params.section === 'reports' ? (
+      <VerifiedProjectSiteReport id={id} />
+    ) : (
+      <VerifiedProjectGate id={id} />
+    );
   if (moduleId === 'employees')
     return <ReadOnlyRecord moduleId={moduleId} id={id} />;
   if (moduleId === 'salaries' && !salaryDraftId(id))

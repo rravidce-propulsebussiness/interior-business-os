@@ -23,15 +23,23 @@ test('disabled updates discard stale public signing markers and need no project 
   const original = {
     name: 'Fixture',
     slug: 'fixture',
-    updates: { enabled: false },
+    updates: {
+      enabled: false,
+      codeSigningCertificate: '/does-not-exist/private-combined.pem',
+      codeSigningMetadata: { keyid: 'stale', alg: 'rsa-v1_5-sha256' },
+    },
     extra: { other: true, nativeUpdateSigning: { keyId: 'stale' } },
   };
   const result = withSafeNativeUpdates(original, {
     projectRoot: '/does-not-exist',
   });
   assert.equal(result.updates.enabled, false);
+  assert.equal(result.updates.codeSigningCertificate, undefined);
+  assert.equal(result.updates.codeSigningMetadata, undefined);
   assert.deepEqual(result.extra, { other: true });
   assert.ok(original.extra.nativeUpdateSigning);
+  assert.ok(original.updates.codeSigningCertificate);
+  assert.ok(original.updates.codeSigningMetadata);
 });
 
 test('release configuration fails closed for missing certificate, runtime, insecure URL or recovery bypass', () => {

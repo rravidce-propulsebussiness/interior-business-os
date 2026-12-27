@@ -193,16 +193,17 @@ export function registerQueuedSubmission(
     if (entry.nextAttemptAt > options.now())
       return { retryAt: entry.nextAttemptAt };
     if (!online()) return 'queued';
+    if (options.busy()) return { retryAt: Date.now() + 1000 };
     const result = await options.deliver(online);
     if (!result || result.id !== original.id || result.state !== 'queued')
       return 'done';
     const latest = await options.getEntry(original.id);
     if (!options.current()) return 'done';
-    return latest &&
-      sameOriginal(latest, original) &&
-      latest.state === 'queued' &&
-      latest.nextAttemptAt > options.now()
-      ? { retryAt: latest.nextAttemptAt }
-      : 'queued';
+    if (latest && sameOriginal(latest, original) && latest.state === 'queued') {
+      if (latest.nextAttemptAt > options.now())
+        return { retryAt: latest.nextAttemptAt };
+      if (options.busy()) return { retryAt: Date.now() + 1000 };
+    }
+    return 'queued';
   });
 }

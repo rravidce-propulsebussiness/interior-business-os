@@ -111,6 +111,83 @@ async function fixture(t) {
   };
 }
 
+test('lead capture CAS rejects changed authority epochs and submission links', async (t) => {
+  const f = await fixture(t);
+  let saved = {
+    ...f.saved,
+    id: id(202),
+    module: 'lead-create-drafts',
+    revision: 1,
+    authorization: {
+      fingerprint: f.read.authority.fingerprint,
+      edit: {
+        kind: 'lead-create-v1',
+        fingerprint: 'c'.repeat(64),
+        enrollmentGeneration: id(91),
+        authorizationEpoch: 'a'.repeat(64),
+        catalogEpoch: 'b'.repeat(64),
+      },
+    },
+  };
+  for (let revision = 1; revision <= 3; revision++) {
+    saved = {
+      ...saved,
+      revision,
+      authorization: {
+        ...saved.authorization,
+        ...(revision === 3 ? { submission: { id: id(203), revision: 1 } } : {}),
+      },
+    };
+    await f.persistence.commit(
+      {
+        writes: [
+          {
+            type: 'draft',
+            row: saved,
+            expectedRevision: revision === 1 ? null : revision - 1,
+          },
+        ],
+      },
+      () => {},
+    );
+  }
+  const actual = await f.persistence.get('draft', saved.module, saved.id);
+  assert.equal(sameWorkspaceRowImage(actual, saved), true);
+  for (const authorization of [
+    {
+      ...saved.authorization,
+      edit: { ...saved.authorization.edit, authorizationEpoch: 'd'.repeat(64) },
+    },
+    {
+      ...saved.authorization,
+      edit: { ...saved.authorization.edit, catalogEpoch: 'd'.repeat(64) },
+    },
+    { ...saved.authorization, submission: { id: id(204), revision: 1 } },
+    { ...saved.authorization, submission: { id: id(203), revision: 2 } },
+  ]) {
+    const stale = { ...saved, authorization };
+    assert.equal(sameWorkspaceRowImage(actual, stale), false);
+    await assert.rejects(
+      f.persistence.commit(
+        { writes: [f.receiptWrite], assertRows: [stale] },
+        () => {},
+      ),
+      { name: 'WorkspaceDraftConflictError' },
+    );
+    assert.equal(
+      await f.persistence.get('draft', f.receipt.module, f.receipt.id),
+      null,
+    );
+    assert.equal(
+      sameWorkspaceRowImage(
+        await f.persistence.get('draft', saved.module, saved.id),
+        actual,
+      ),
+      true,
+    );
+  }
+});
+
 test('exact draft linkage compares the entire image and all raw fields', async (t) => {
   const f = await fixture(t);
   assert.equal(draftMatchesOrigin(f.saved, f.origin, f.fields), true);

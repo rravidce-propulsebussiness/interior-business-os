@@ -29,6 +29,18 @@ export type WorkspaceProjectGateCommandOrigin = Readonly<{
   projectIncarnation: string;
   draftId: string;
 }>;
+export type WorkspaceProjectSiteReportCommandOrigin = Readonly<{
+  kind: 'project-site-report-v1';
+  readFingerprint: string;
+  authorityFingerprint: string;
+  authorizationEpoch: string;
+  enrollmentGeneration: string;
+  projectId: string;
+  branchId: string | null;
+  projectIncarnation: string;
+  draftId: string;
+  reportContext: string;
+}>;
 export type WorkspaceLeadCreateCommandOrigin = Readonly<{
   kind: 'lead-create-v1';
   draftId: string;
@@ -42,6 +54,7 @@ export type WorkspaceLeadCreateCommandOrigin = Readonly<{
 export type WorkspaceCommandOrigin =
   | WorkspaceLeadCommandOrigin
   | WorkspaceProjectGateCommandOrigin
+  | WorkspaceProjectSiteReportCommandOrigin
   | WorkspaceLeadCreateCommandOrigin;
 type WorkspaceLeadCommandEnvelopeBody = Readonly<{
   entry: Entry;
@@ -70,9 +83,16 @@ export type WorkspaceLeadCreateCommandEnvelope = Readonly<{
   origin: WorkspaceLeadCreateCommandOrigin;
   submittedDraft: WorkspaceSubmittedDraft;
 }>;
+export type WorkspaceProjectSiteReportCommandEnvelope = Readonly<{
+  version: 5;
+  entry: Entry;
+  origin: WorkspaceProjectSiteReportCommandOrigin;
+  submittedDraft: WorkspaceSubmittedDraft;
+}>;
 export type WorkspaceCommandEnvelope =
   | WorkspaceLeadCommandEnvelope
   | WorkspaceProjectGateCommandEnvelope
+  | WorkspaceProjectSiteReportCommandEnvelope
   | WorkspaceLeadCreateCommandEnvelope;
 export type WorkspaceLeadCreateEnqueue = Readonly<{
   draftId: string;
@@ -132,6 +152,10 @@ export interface WorkspaceCommandAuthority {
    * dispatch; a separate explicit submission registration remains required. */
   captureDraftLookup?(draftId: string): Readonly<{
     origin: WorkspaceProjectGateCommandOrigin;
+    assertCurrent: WorkspaceCommandGuard;
+  }>;
+  captureSiteReportDraftLookup?(draftId: string): Readonly<{
+    origin: WorkspaceProjectSiteReportCommandOrigin;
     assertCurrent: WorkspaceCommandGuard;
   }>;
   /** Exact capture preparation only; immutable catalog/authority is captured
@@ -206,6 +230,10 @@ export interface WorkspaceCommandStore {
     draftId: string,
     guard?: WorkspaceCommandGuard,
   ): Promise<string | null>;
+  submissionForSiteReportDraft(
+    draftId: string,
+    guard?: WorkspaceCommandGuard,
+  ): Promise<string | null>;
   enqueueLeadCreate(
     input: WorkspaceLeadCreateEnqueue,
     guard?: WorkspaceCommandGuard,
@@ -240,6 +268,7 @@ export interface WorkspaceCommandStore {
    * private, is reset by close/reopen, and is never a feed cursor. */
   inspectNext(
     restart?: boolean,
+    operation?: 'gate_add' | 'site_report',
   ): Promise<Readonly<{ entries: readonly Entry[]; done: boolean }>>;
 }
 
