@@ -32,6 +32,7 @@ function fixture(drafts, records) {
   };
 }
 const row = (id, name = 'sample') => ({ id: String(id), name });
+const orderedRow = (id) => row(String(id).padStart(4, '0'));
 const ids = (page) => page.rows.map((entry) => entry.row.id);
 
 test('one logical page counts drafts first and confirmed records only once', async () => {
@@ -77,14 +78,14 @@ test('exact final page has no next page, and out-of-range pages are empty', asyn
 });
 
 test('bounded batches cover later records and shadowed identities across batch boundaries', async () => {
-  const drafts = Array.from({ length: 51 }, (_, i) => row(i + 50));
-  const records = Array.from({ length: 150 }, (_, i) => row(i + 1));
+  const drafts = Array.from({ length: 51 }, (_, i) => orderedRow(i + 50));
+  const records = Array.from({ length: 150 }, (_, i) => orderedRow(i + 1));
   const source = fixture(drafts, records);
   const page = await readRegisterPage(source, 'quotations', {
     limit: 3,
     offset: 99,
   });
-  assert.deepEqual(ids(page), ['49', '101', '102']);
+  assert.deepEqual(ids(page), ['0049', '0101', '0102']);
   assert.equal(page.hasMore, true);
   assert.ok(
     source.calls
@@ -140,7 +141,7 @@ test('read-only authority pages confirmed records without reading or shadowing i
 test('read-only pagination delegates one logical offset to the authorized store', async () => {
   const source = fixture(
     [],
-    Array.from({ length: 1000 }, (_, i) => row(i)),
+    Array.from({ length: 1000 }, (_, i) => orderedRow(i)),
   );
   const page = await readRegisterPage(source, 'projects', {
     offset: 500,
@@ -149,7 +150,7 @@ test('read-only pagination delegates one logical offset to the authorized store'
   });
   assert.deepEqual(
     ids(page),
-    Array.from({ length: 25 }, (_, i) => String(500 + i)),
+    Array.from({ length: 25 }, (_, i) => orderedRow(500 + i).id),
   );
   const reads = source.calls.filter((call) => call[0] === 'records');
   assert.equal(reads.length, 1);
@@ -161,11 +162,8 @@ test('read-only pagination delegates one logical offset to the authorized store'
 });
 
 test('a source that ignores continuation fails instead of repeatedly scanning forever', async () => {
-  const source = fixture(
-    [],
-    Array.from({ length: 50 }, (_, i) => row(i)),
-  );
-  source.list = async () => Array.from({ length: 50 }, (_, i) => row(i));
+  const source = fixture([], []);
+  source.list = async () => Array.from({ length: 50 }, (_, i) => orderedRow(i));
   await assert.rejects(
     readRegisterPage(source, 'leads', {
       offset: 500,
@@ -174,10 +172,34 @@ test('a source that ignores continuation fails instead of repeatedly scanning fo
   );
 });
 
-test('read-only pages reject duplicate or oversized responses', async () => {
+test('both cursor sources reject a page that starts behind its cursor', async () => {
+  for (const method of ['list', 'listDrafts']) {
+    const source = fixture([], []);
+    source[method] = async (_, { after }) =>
+      after
+        ? [orderedRow(0)]
+        : Array.from({ length: 50 }, (_, i) => orderedRow(i + 1));
+    await assert.rejects(
+      readRegisterPage(source, 'projects', { offset: 50 }),
+      /progression/,
+    );
+  }
+});
+
+test('a duplicate in the fetched draft batch cannot publish a partial page', async () => {
+  const source = fixture([row(1), row(2), row(2)], []);
+  await assert.rejects(
+    readRegisterPage(source, 'leads', { limit: 1 }),
+    /progression/,
+  );
+});
+
+test('read-only pages reject invalid IDs, ordering and size', async () => {
   const source = fixture([], []);
   for (const records of [
     [row(1), row(1)],
+    [row(2), row(1)],
+    [row('')],
     Array.from({ length: 27 }, (_, i) => row(i)),
   ]) {
     source.list = async () => records;

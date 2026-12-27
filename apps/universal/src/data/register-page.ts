@@ -14,6 +14,21 @@ type Source<D extends Identified, R extends Identified> = {
 export type RegisterEntry<D extends Identified, R extends Identified> =
   { kind: 'draft'; row: D } | { kind: 'record'; row: R };
 
+// SQLite and IndexedDB return rows in ascending order by the same ASCII ID.
+function isAscendingPage(rows: readonly Identified[], after?: string): boolean {
+  let previous = after;
+  for (const { id } of rows) {
+    if (
+      typeof id !== 'string' ||
+      !id ||
+      (previous !== undefined && id <= previous)
+    )
+      return false;
+    previous = id;
+  }
+  return true;
+}
+
 // Drafts take precedence across the entire register, not just the current page.
 // Use a single authorized page for read-only lists; merge editable drafts with
 // confirmed records in bounded ID-keyset batches, never two independent offsets.
@@ -53,10 +68,7 @@ export async function readRegisterPage<
       limit: limit + 1,
     });
     check();
-    if (
-      page.length > limit + 1 ||
-      new Set(page.map((row) => row.id)).size !== page.length
-    )
+    if (page.length > limit + 1 || !isAscendingPage(page))
       throw Error('Invalid confirmed page');
     return {
       rows: page.slice(0, limit).map((row) => ({ kind: 'record', row })),
@@ -67,7 +79,6 @@ export async function readRegisterPage<
   const seen = new Set<string>();
   let visible = 0;
   const take = (entry: RegisterEntry<D, R>) => {
-    if (seen.has(entry.row.id)) return false;
     seen.add(entry.row.id);
     if (visible++ >= offset) rows.push(entry);
     return rows.length > limit;
@@ -87,11 +98,11 @@ export async function readRegisterPage<
     });
     check();
     if (page.length > batch) throw Error('Invalid draft page size');
+    if (!isAscendingPage(page, after))
+      throw Error('Invalid draft page progression');
     for (const row of page) if (take({ kind: 'draft', row })) return result();
     if (page.length < batch) break;
-    const next = page.at(-1)!.id;
-    if (next === after) throw Error('Invalid draft page progression');
-    after = next;
+    after = page.at(-1)!.id;
   }
   after = undefined;
   for (;;) {
@@ -103,6 +114,8 @@ export async function readRegisterPage<
     });
     check();
     if (page.length > batch) throw Error('Invalid confirmed page size');
+    if (!isAscendingPage(page, after))
+      throw Error('Invalid confirmed page progression');
     for (const row of page) {
       if (seen.has(row.id)) continue;
       // A changed draft may not match the search, but must still shadow its old record.
@@ -113,9 +126,7 @@ export async function readRegisterPage<
       if (take({ kind: 'record', row })) return result();
     }
     if (page.length < batch) break;
-    const next = page.at(-1)!.id;
-    if (next === after) throw Error('Invalid confirmed page progression');
-    after = next;
+    after = page.at(-1)!.id;
   }
   return result();
 }
