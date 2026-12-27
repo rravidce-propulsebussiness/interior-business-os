@@ -3,7 +3,9 @@ import { contactIssues, contactNameField } from '../../../data/contact-review';
 import { prepareCustomerDraft } from '../../../data/lead-customer-draft';
 import { leadFollowUpDate } from '../../../data/lead-follow-up';
 import { financeKind, reviewFinance } from '../../../data/finance-draft';
+import { financeAttachmentTarget } from '../../../data/finance-attachment';
 import { DocumentActions } from '../../../ui/DocumentActions';
+import { FinanceAttachments } from '../../../ui/FinanceAttachments';
 import { projectQuotationId } from '../../../data/project-source';
 import { ProjectDraft } from '../../../ui/ProjectDraft';
 import { isEstimateDraft } from '../../../data/estimate-drafts';
@@ -119,6 +121,7 @@ function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
       ? data.local_follow_up_date
       : '';
   const totalLabel = moduleId === 'salaries' ? 'Net pay' : 'Total';
+  const attachmentTarget = financeAttachmentTarget(moduleId, id);
   const review = !ready
     ? null
     : moduleId === 'salaries'
@@ -237,6 +240,13 @@ function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
             ledger.
           </Notice>
         </Card>
+      )}
+      {ready && attachmentTarget && (
+        <FinanceAttachments
+          key={moduleId + ':' + id}
+          target={attachmentTarget}
+          saved={status === 'saved' && !!review?.document}
+        />
       )}
       <Notice>
         These changes are a local draft. They have not changed a server record.

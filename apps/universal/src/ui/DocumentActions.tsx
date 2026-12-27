@@ -9,12 +9,19 @@ import {
   diaryAttachmentFields,
   type DiaryAttachmentTarget,
 } from '../data/site-diary';
+import {
+  financeAttachmentFields,
+  type FinanceAttachmentTarget,
+} from '../data/finance-attachment';
 import { serializableData } from '../domain/calculators';
 import type { DocumentSpec, LocalAttachment } from '../platform/device-types';
 import { Button, Notice, ui } from './components';
 import { useScopedTask } from './useScopedTask';
 
-export type AttachmentTarget = EvidenceTarget | DiaryAttachmentTarget;
+export type AttachmentTarget =
+  | EvidenceTarget
+  | DiaryAttachmentTarget
+  | FinanceAttachmentTarget;
 
 export async function rememberAttachment(
   store: NonNullable<ReturnType<typeof useWorkspace>['store']>,
@@ -27,15 +34,19 @@ export async function rememberAttachment(
   ) {
     throw new Error('The attachment belongs to a different workspace');
   }
+  const association =
+    target && 'financeDraftId' in target
+      ? await financeAttachmentFields(store, target)
+      : target && 'diaryId' in target
+        ? diaryAttachmentFields(target)
+        : evidenceFields(target);
   await store.saveDraft(
     'attachments',
     attachment.id,
     serializableData({
       title: attachment.name,
       attachment,
-      ...(target && 'diaryId' in target
-        ? diaryAttachmentFields(target)
-        : evidenceFields(target)),
+      ...association,
     }),
     null,
   );

@@ -6,9 +6,11 @@ export function useAttachmentCapture(target?: AttachmentTarget) {
   const task = useScopedTask(
     !target
       ? ''
-      : 'diaryId' in target
-        ? JSON.stringify(['diary', target.diaryId])
-        : JSON.stringify([target.projectId, target.milestoneId]),
+      : 'financeDraftId' in target
+        ? JSON.stringify([target.financeModule, target.financeDraftId])
+        : 'diaryId' in target
+          ? JSON.stringify(['diary', target.diaryId])
+          : JSON.stringify([target.projectId, target.milestoneId]),
   );
 
   async function capture(photo: boolean) {

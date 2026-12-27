@@ -1242,6 +1242,18 @@ test('expense and payment drafts produce a dated report offline', async ({
   await fill(/^Tax amount/, '20.05');
   await saved(page);
   await expect(page.getByText('Total · INR 1,270.55')).toBeVisible();
+  const expensePath = new URL(page.url()).pathname;
+  const supportingFile = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Attach supporting files' }).click();
+  await (
+    await supportingFile
+  ).setFiles({
+    name: 'timber-bill-fixture.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Synthetic timber bill'),
+  });
+  const bill = page.getByText('timber-bill-fixture.txt', { exact: true });
+  await expect(bill).toBeVisible();
 
   await page.goto('/modules/payments');
   await page.getByRole('button', { name: 'New local draft' }).click();
@@ -1254,6 +1266,13 @@ test('expense and payment drafts produce a dated report offline', async ({
   await page.getByRole('radio', { name: 'UPI', exact: true }).click();
   await fill(/^Amount/, '100.05');
   await saved(page);
+  await expect(bill).toHaveCount(0);
+  await page.goto(expensePath);
+  await expect(bill).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Read timber-bill-fixture.txt' })
+    .click();
+  await expect(page.getByText('Synthetic timber bill')).toBeVisible();
 
   await page.goto('/modules/reports');
   await page.getByRole('button', { name: 'Finance draft summary' }).click();

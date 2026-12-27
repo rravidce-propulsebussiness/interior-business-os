@@ -2,6 +2,7 @@ import { supportsTextPreview } from '../platform/text-preview';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { documentFile } from '../data/document-file';
+import { financeKind } from '../data/finance-draft';
 import { useWorkspaceSearch } from '../data/use-workspace-search';
 import { useLocalRows, useWorkspace } from '../data/WorkspaceProvider';
 import type { LocalAttachment } from '../platform/device-types';
@@ -145,6 +146,7 @@ export default function Documents() {
               This file’s details could not be verified in this workspace.
             </Notice>
           );
+        const finance = financeKind(String(draft.data.financeModule ?? ''));
         return (
           <Card key={draft.id} title={attachment.name}>
             {typeof draft.data.evidenceMilestoneName === 'string' && (
@@ -158,6 +160,9 @@ export default function Documents() {
                 {String(draft.data.diaryProjectName ?? '')} · Site diary ·{' '}
                 {draft.data.diaryDate}
               </Text>
+            )}
+            {finance && typeof draft.data.financeDraftId === 'string' && (
+              <Text style={ui.body}>{finance} draft</Text>
             )}
             <Text style={ui.muted}>
               {attachment.mimeType} ·{' '}
@@ -191,7 +196,7 @@ export default function Documents() {
               removal.revision === draft.revision ? (
                 <>
                   <Notice>
-                    This removes the local file, including any milestone link.
+                    Remove this file from Documents and linked drafts.
                   </Notice>
                   <Button
                     title="Keep file"
