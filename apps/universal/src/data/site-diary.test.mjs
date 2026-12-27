@@ -32,10 +32,19 @@ test('report evidence stays bound to the exact project, day and workspace', () =
   const row = { id: attachment.id, data: { attachment, ...fields } };
   assert.equal(diaryAttachment(row, diaryId, owner), attachment);
   assert.equal(diaryAttachment(row, diaryKey(second, day), owner), null);
-  assert.equal(diaryAttachment(row, diaryKey(project, '2028-03-01'), owner), null);
-  assert.equal(diaryAttachment(row, diaryId, { ...owner, mode: 'verified' }), null);
+  assert.equal(
+    diaryAttachment(row, diaryKey(project, '2028-03-01'), owner),
+    null,
+  );
+  assert.equal(
+    diaryAttachment(row, diaryId, { ...owner, mode: 'verified' }),
+    null,
+  );
   assert.throws(() =>
-    diaryAttachmentFields({ diaryId: project + ':2027-02-29', projectName: '' }),
+    diaryAttachmentFields({
+      diaryId: project + ':2027-02-29',
+      projectName: '',
+    }),
   );
 });
 

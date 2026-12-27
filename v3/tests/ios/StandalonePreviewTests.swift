@@ -38,10 +38,16 @@ final class StandalonePreviewTests: XCTestCase {
     }
 
     private func contentScroll() throws -> XCUIElement {
-        let content = app.descendants(matching: .any).matching(identifier: "workspace-content").firstMatch
-        try require(content.exists, "The preview content container is missing")
-        let scroll = content.scrollViews.firstMatch
-        try require(scroll.exists, "The preview content scroll container is missing")
+        // Fabric can expose a scrollable surface by its wrapper identifier
+        // without nesting an XCUI scrollView under the content view.
+        let scrollIDs = ["workspace-screen-scroll", "workspace-register-scroll"]
+        let scroll = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier IN %@", argumentArray: [scrollIDs]))
+            .allElementsBoundByIndex.first(where: { $0.isHittable })
+        guard let scroll else {
+            XCTFail("The preview content scroll container is missing or unreachable")
+            throw AcceptanceFailure.prerequisite
+        }
         return scroll
     }
 

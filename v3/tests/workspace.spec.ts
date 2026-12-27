@@ -109,6 +109,41 @@ test('lead drafts survive reload and offline navigation', async ({
   await context.setOffline(false);
 });
 
+test('lead links to one editable customer draft after offline reload', async ({
+  page,
+  context,
+}) => {
+  const leadName = 'Ananya Synthetic Enquiry';
+  await newLead(page, leadName);
+  const leadPath = new URL(page.url()).pathname;
+  await page.getByRole('textbox', { name: /^Phone/ }).fill('+1 202 555 0107');
+  await saved(page);
+  await offlineReady(page);
+  await context.setOffline(true);
+
+  const linkedDraft = page.getByRole('button', {
+    name: 'Open linked customer draft',
+  });
+  await linkedDraft.click();
+  const customer = page.getByRole('textbox', { name: /^Customer name/ });
+  await expect(customer).toHaveValue(leadName);
+  await expect(page.getByRole('textbox', { name: /^Phone/ })).toHaveValue(
+    '+1 202 555 0107',
+  );
+  const customerPath = new URL(page.url()).pathname;
+  await customer.fill('Ananya Customer Draft');
+  await saved(page);
+
+  await page.goto(leadPath);
+  await expect(page.getByRole('textbox', { name: /^Name/ })).toHaveValue(
+    leadName,
+  );
+  await linkedDraft.click();
+  await expect(page).toHaveURL(customerPath);
+  await expect(customer).toHaveValue('Ananya Customer Draft');
+  await context.setOffline(false);
+});
+
 // Compare the actual exported application's semantic UI, not a second
 // offline renderer. Only the fixed-size header indicator is excluded.
 async function workspacePresentation(page: Page) {

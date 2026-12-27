@@ -50,6 +50,7 @@ export function Screen({
   if (!scroll) return <View style={[s.content, s.screen]}>{content}</View>;
   return (
     <ScrollView
+      testID="workspace-screen-scroll"
       style={s.screen}
       contentContainerStyle={s.content}
       keyboardShouldPersistTaps="handled"

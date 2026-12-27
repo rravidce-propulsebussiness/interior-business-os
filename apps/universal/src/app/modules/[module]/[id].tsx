@@ -1,5 +1,6 @@
 import { reviewSalary, salaryDraftId } from '../../../data/salary-draft';
 import { contactIssues, contactNameField } from '../../../data/contact-review';
+import { prepareCustomerDraft } from '../../../data/lead-customer-draft';
 import { financeKind, reviewFinance } from '../../../data/finance-draft';
 import { DocumentActions } from '../../../ui/DocumentActions';
 import { projectQuotationId } from '../../../data/project-source';
@@ -27,6 +28,7 @@ import { LocalRecordDetails } from '../../../ui/LocalRecordDetails';
 import { VerifiedLeadRecord } from '../../../ui/VerifiedLeadRecord';
 import { VerifiedProjectGate } from '../../../ui/VerifiedProjectGate';
 import { VerifiedProjectSiteReport } from '../../../ui/VerifiedProjectSiteReport';
+import { useScopedTask } from '../../../ui/useScopedTask';
 
 export default function Record() {
   const params = useLocalSearchParams<{
@@ -173,6 +175,15 @@ function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
           )}
         </Card>
       )}
+      {ready && moduleId === 'leads' && (
+        <LeadCustomerAction
+          id={id}
+          canPrepare={
+            status === 'saved' &&
+            Object.keys(contactIssues('leads', data)).length === 0
+          }
+        />
+      )}
       {review && (
         <Card title="Draft review">
           {review.document ? (
@@ -202,5 +213,54 @@ function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
         writer and receipt verification.
       </Notice>
     </Screen>
+  );
+}
+
+function LeadCustomerAction({
+  id,
+  canPrepare,
+}: {
+  id: string;
+  canPrepare: boolean;
+}) {
+  const { store } = useWorkspace();
+  const task = useScopedTask(`customer-draft:${id}`);
+  if (!store?.can('draft:write', 'customers', { id })) return null;
+
+  async function prepare() {
+    if (!canPrepare) return;
+    const attempt = task.begin();
+    if (!attempt) return;
+    let message = '';
+    try {
+      const customerId = await prepareCustomerDraft(
+        attempt.store,
+        id,
+        attempt.assertCurrent,
+      );
+      if (attempt.isCurrent())
+        router.push({
+          pathname: '/modules/[module]/[id]',
+          params: { module: 'customers', id: customerId },
+        });
+    } catch {
+      message =
+        'Could not open the linked customer draft. Check the saved lead and try again.';
+    } finally {
+      attempt.finish(message);
+    }
+  }
+
+  return (
+    <Card title="Customer draft">
+      <Notice>Start with the saved lead name and phone number.</Notice>
+      {task.message && <Notice error>{task.message}</Notice>}
+      <Button
+        title="Open linked customer draft"
+        disabled={!task.available || !canPrepare}
+        busy={task.busy}
+        onPress={() => void prepare()}
+      />
+    </Card>
   );
 }

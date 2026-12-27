@@ -902,15 +902,23 @@ class WireAndInventory(unittest.TestCase):
             self.assertIn(title, fixture)
         self.assertEqual(swift.count('try waitForLeadRegister()'), 2)
 
-    def test_vertical_scrolling_is_scoped_to_the_existing_content_container(self):
+    def test_vertical_scrolling_uses_identified_content_surfaces(self):
         root = Path(__file__).resolve().parents[2]
         swift = (root / 'v3/tests/ios/StandalonePreviewTests.swift').read_text()
         frame = (root / 'apps/universal/src/ui/WorkspaceFrame.tsx').read_text()
+        screen = (root / 'apps/universal/src/ui/components.tsx').read_text()
+        register = (root / 'apps/universal/src/app/modules/[module]/index.tsx').read_text()
         self.assertIn('testID="workspace-content"', frame)
         self.assertIn('testID="workspace-navigation"', frame)
         self.assertIn('horizontal={!wide}', frame)
-        self.assertIn('matching(identifier: "workspace-content")', swift)
-        self.assertIn('let scroll = content.scrollViews.firstMatch', swift)
+        self.assertIn('testID="workspace-screen-scroll"', screen)
+        self.assertIn('testID="workspace-register-scroll"', register)
+        scroll = swift.split('private func contentScroll()', 1)[1].split('private func seek(', 1)[0]
+        self.assertIn('["workspace-screen-scroll", "workspace-register-scroll"]', scroll)
+        self.assertIn('NSPredicate(format: "identifier IN %@", argumentArray: [scrollIDs])', scroll)
+        self.assertIn('first(where: { $0.isHittable })', scroll)
+        self.assertNotIn('workspace-navigation', scroll)
+        self.assertNotIn('content.scrollViews', scroll)
         self.assertNotIn('app.scrollViews', swift)
         self.assertEqual(swift.count('try contentScroll()'), 4)
 

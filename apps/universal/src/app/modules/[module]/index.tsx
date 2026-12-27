@@ -188,6 +188,7 @@ export default function Register() {
           />
         ) : (
           <FlatList
+            testID="workspace-register-scroll"
             data={rows}
             keyExtractor={(row) => row.id}
             initialNumToRender={10}
