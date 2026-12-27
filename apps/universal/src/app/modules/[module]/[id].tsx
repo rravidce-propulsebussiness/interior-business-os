@@ -1,5 +1,5 @@
 import { reviewSalary, salaryDraftId } from '../../../data/salary-draft';
-import { contactIssues } from '../../../data/contact-review';
+import { contactIssues, contactNameField } from '../../../data/contact-review';
 import { financeKind, reviewFinance } from '../../../data/finance-draft';
 import { DocumentActions } from '../../../ui/DocumentActions';
 import { projectQuotationId } from '../../../data/project-source';
@@ -101,6 +101,7 @@ function ReadOnlyRecord({ moduleId, id }: { moduleId: string; id: string }) {
 
 function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
   const definition = workspaceModule(moduleId);
+  const nameField = contactNameField(moduleId);
   const defaults = Object.fromEntries(
     (definition?.fields ?? []).map((field) => [
       field.key,
@@ -152,11 +153,7 @@ function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
               fields={definition.fields}
               values={data}
               issues={review?.issues ?? contactIssues(moduleId, data)}
-              verbatimKeys={
-                moduleId === 'leads' || moduleId === 'customers'
-                  ? ['name']
-                  : undefined
-              }
+              verbatimKeys={nameField ? [nameField] : undefined}
               onChange={update}
             />
           ) : Object.keys(data).length ? (

@@ -848,7 +848,8 @@ class WireAndInventory(unittest.TestCase):
         swift = (root / 'v3/tests/ios/StandalonePreviewTests.swift').read_text()
         draft = swift.split('private func createDraft(', 1)[1].split('private func openDraft(', 1)[0]
         reopened = swift.split('private func openDraft(', 1)[1].split('private func switchWorkspace(', 1)[0]
-        self.assertIn("moduleId === 'leads' || moduleId === 'customers'", editor)
+        self.assertIn('const nameField = contactNameField(moduleId);', editor)
+        self.assertIn('verbatimKeys={nameField ? [nameField] : undefined}', editor)
         self.assertIn('testID={verbatim ? `draft-field:${field.key}` : undefined}', fields)
         self.assertIn('testID={testID}', input_field)
         self.assertIn("autoCapitalize={verbatim ? 'none' : undefined}", fields)

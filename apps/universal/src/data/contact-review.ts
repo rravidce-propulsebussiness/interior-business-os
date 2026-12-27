@@ -14,13 +14,19 @@ export function normalizePhoneNumber(value: string): string {
   return number;
 }
 
+export function contactNameField(moduleId: string) {
+  if (moduleId === 'leads') return 'name';
+  if (moduleId === 'customers') return 'display_name';
+  return null;
+}
+
 export function contactIssues(
   moduleId: string,
   data: Readonly<Record<string, unknown>>,
 ) {
   const issues: Record<string, string> = {};
-  if (moduleId !== 'leads' && moduleId !== 'customers') return issues;
-  const key = moduleId === 'leads' ? 'name' : 'display_name';
+  const key = contactNameField(moduleId);
+  if (!key) return issues;
   const name = data[key];
   if (typeof name !== 'string' || !name.trim())
     issues[key] = 'Enter a name for this contact.';
