@@ -261,7 +261,7 @@ class FixedScopeAndProvenance(unittest.TestCase):
         def root(*args, check=True):
             attempts.append(args)
             if len(attempts) == 1:
-                return subprocess.CompletedProcess([], 1, '', 'adb: device offline\n')
+                return subprocess.CompletedProcess([], 1, '', 'adb: unable to connect for root: closed\n')
             return original(*args, check=check)
 
         with patch.object(device, 'adb_result', side_effect=root), patch.object(native.time, 'sleep'):
@@ -293,7 +293,7 @@ class FixedScopeAndProvenance(unittest.TestCase):
             ('error: device offline', 'device-offline', True),
             ("adb: device 'emulator-5554' not found", 'device-not-found', True),
             ('adb: no devices/emulators found', 'no-devices', True),
-            ('adb: unable to connect for root: closed', 'connection-closed', False),
+            ('adb: unable to connect for root: closed', 'connection-closed', True),
             ('adbd cannot run as root in production builds', 'production-build-refusal', False),
             ('', 'empty-output', False),
             ('PRIVATE /data/user/0/keys', 'unclassified', False),
@@ -319,7 +319,8 @@ class FixedScopeAndProvenance(unittest.TestCase):
         cases = (
             ('adb: device offline', False, 3, 'device-offline'),
             ('adb: device offline', True, 1, 'device-offline'),
-            ('adb: unable to connect for root: closed', False, 1, 'connection-closed'),
+            ('adb: unable to connect for root: closed', False, 3, 'connection-closed'),
+            ('adb: unable to connect for root: closed', True, 1, 'connection-closed'),
             ('adbd cannot run as root in production builds', False, 1, 'production-build-refusal'),
             ('PRIVATE', False, 1, 'unclassified'),
         )

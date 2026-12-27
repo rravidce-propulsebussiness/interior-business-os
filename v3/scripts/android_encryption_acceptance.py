@@ -335,14 +335,8 @@ def transient_root_transport(result, serial):
     # Only fixed public ADB transport failures permit another elevation
     # attempt. Production-build refusal, ambiguous output and ordinary
     # permission errors remain failures.
-    if result.returncode == 0:
-        return False
-    detail = '\n'.join((result.stdout or '', result.stderr or '')).strip()
-    return detail in (
-        'adb: device offline',
-        "adb: device '" + serial + "' not found",
-        'adb: no devices/emulators found',
-        'error: device offline',
+    return result.returncode != 0 and root_transport_classification(result, serial) in (
+        'device-offline', 'device-not-found', 'no-devices', 'connection-closed',
     )
 
 
