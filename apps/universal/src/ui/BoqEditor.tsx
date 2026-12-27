@@ -232,7 +232,9 @@ export function BoqEditor({ id }: { id: string }) {
       result: null,
       ...(title ? { title } : {}),
       ...(slab ? { slabThicknessIn: slab } : {}),
-      ...(revision ? { quotationRevision: revision } : {}),
+      ...(revision
+        ? { quotationRevision: revision, terraceWaterproofingSqft: '' }
+        : {}),
     });
   }
   function generate() {
@@ -328,6 +330,21 @@ export function BoqEditor({ id }: { id: string }) {
             />
           </View>
         ))}
+      </Card>
+      <Card title="Roof and terrace">
+        <Field
+          label="Terrace waterproofing area (sqft)"
+          numeric
+          value={String(data.terraceWaterproofingSqft ?? '')}
+          onChange={(terraceWaterproofingSqft) => {
+            setError('');
+            update({ terraceWaterproofingSqft, result: null });
+          }}
+        />
+        <Text style={ui.muted}>
+          Enter the total measured terrace and roof area. Leave blank for the
+          estimate or enter zero to omit waterproofing.
+        </Text>
       </Card>
       {ready && status === 'saved' && !draft.hasUnsavedInput && (
         <QuotationImport quotationId={quotationId} apply={changeFloors} />

@@ -20,6 +20,17 @@ export const measuredFinishFields = [
   ['ceilingPaintSqft', 'Ceiling paint area (sqft)', 100000],
 ] as const;
 
+export function boqTerraceWaterproofingArea(value: JsonValue | undefined) {
+  if (value == null || value === '') return undefined;
+  if (
+    typeof value !== 'string' ||
+    !/^\d+(?:\.\d{1,2})?$/.test(value) ||
+    Number(value) > 100000
+  )
+    throw new Error('Enter a terrace waterproofing area from 0 to 100000 sqft.');
+  return Number(value);
+}
+
 export function boqEstimateRows(
   rows: JsonValue | undefined,
   fields: readonly CountField[],

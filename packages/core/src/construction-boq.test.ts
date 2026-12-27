@@ -476,6 +476,50 @@ describe('quotation-driven construction BOQ', () => {
     ]);
   });
 
+  it('measures terrace waterproofing independently of the parapet', () => {
+    const details = quote();
+    const findWaterproofing = (
+      result: ReturnType<typeof generateQuotationBoq>,
+    ) =>
+      result.lines
+        .flatMap((line) => line.outputs)
+        .filter((output) => output.material === 'waterproofing');
+    expect(findWaterproofing(generateQuotationBoq({ details }))).toMatchObject([
+      { quantity: 1200, unit: 'sqft' },
+    ]);
+
+    const measured = generateQuotationBoq({
+      details,
+      settings: { parapetHeightFeet: 0 },
+      terraceWaterproofingSqft: 123.45,
+    });
+    expect(findWaterproofing(measured)).toMatchObject([
+      { quantity: 123.45, unit: 'sqft', source: 'Measured terrace and roof' },
+    ]);
+    expect(
+      measured.lines.find(
+        (line) => line.kind === 'quote-terrace-waterproofing',
+      ),
+    ).toMatchObject({ section: 'First Floor' });
+    expect(measured.lines.some((line) => line.kind === 'quote-parapet')).toBe(
+      false,
+    );
+
+    const omitted = generateQuotationBoq({
+      details,
+      terraceWaterproofingSqft: 0,
+    });
+    expect(findWaterproofing(omitted)).toEqual([]);
+    expect(
+      omitted.lines.find((line) => line.kind === 'quote-parapet')?.outputs[0],
+    ).toMatchObject({ quantity: 420, unit: 'sqft' });
+    expect(
+      findWaterproofing(
+        generateQuotationBoq({ details, settings: { parapetHeightFeet: 0 } }),
+      ),
+    ).toEqual([]);
+  });
+
   it('keeps additional quoted works as manual lines with their quoted price', () => {
     const details = quote(undefined, [
       {

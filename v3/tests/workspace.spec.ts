@@ -1350,6 +1350,40 @@ test('offline BOQs use measured parking tiles and ceiling paint areas', async ({
   await context.setOffline(false);
 });
 
+test('offline BOQs retain measured terrace waterproofing after reload', async ({
+  page,
+  context,
+}) => {
+  const generate = page.getByRole('button', {
+    name: 'Generate quantities',
+    exact: true,
+  });
+  const area = page.getByRole('textbox', {
+    name: 'Terrace waterproofing area (sqft)',
+    exact: true,
+  });
+  const waterproofing = page.getByText('Terrace waterproofing', {
+    exact: true,
+  });
+  await page.goto('/boq');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await generate.click();
+  await expect(waterproofing).toBeVisible();
+  await area.fill('123.45');
+  await generate.click();
+  await expect(waterproofing.locator('..')).toContainText('123.45 sqft');
+  await expect(page.getByText('Local draft', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(area).toHaveValue('123.45');
+  await expect(waterproofing.locator('..')).toContainText('123.45 sqft');
+  await area.fill('0');
+  await generate.click();
+  await expect(waterproofing).toHaveCount(0);
+  await expect(page.getByText(/parapet wall \(3 ft\)$/)).toBeVisible();
+  await context.setOffline(false);
+});
+
 test('offline BOQ allowances retain exact amounts and appear in the draft PDF', async ({
   page,
   context,

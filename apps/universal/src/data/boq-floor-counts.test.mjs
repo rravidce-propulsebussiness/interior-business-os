@@ -6,6 +6,7 @@ import {
   boqFloorCounts,
   boqMeasuredFinishes,
   boqOpeningSchedules,
+  boqTerraceWaterproofingArea,
 } from './boq-floor-counts.ts';
 
 const fields = [
@@ -13,6 +14,19 @@ const fields = [
   ['bathrooms', 'Bathrooms', 'Bathrooms & kitchens'],
 ];
 const floor = (floor, inputs = {}) => ({ floor, inputs });
+
+test('terrace waterproofing distinguishes the estimate, an omission, and a measurement', () => {
+  assert.equal(boqTerraceWaterproofingArea(undefined), undefined);
+  assert.equal(boqTerraceWaterproofingArea(''), undefined);
+  assert.equal(boqTerraceWaterproofingArea('0'), 0);
+  assert.equal(boqTerraceWaterproofingArea('123.45'), 123.45);
+  assert.equal(boqTerraceWaterproofingArea('100000'), 100000);
+  for (const value of ['-1', '1e2', '12.345', '100000.01', ' ', true])
+    assert.throws(
+      () => boqTerraceWaterproofingArea(value),
+      /Enter a terrace waterproofing area/,
+    );
+});
 
 test('the strict quotation parser receives only its own floor fields', () => {
   const geometry = { name: 'Ground', lengthFeet: '18', widthFeet: '55' };

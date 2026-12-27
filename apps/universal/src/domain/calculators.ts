@@ -7,6 +7,7 @@ import {
   boqEstimateRows,
   boqFloorCounts,
   boqMeasuredFinishes,
+  boqTerraceWaterproofingArea,
   boqOpeningSchedules,
 } from '../data/boq-floor-counts';
 import { cutlistUnitFinish } from '../data/cutlist-unit-finish';
@@ -128,6 +129,9 @@ export function constructionBoq(data: WorkspaceData) {
     settings: { readyMixConcrete: data.readyMixConcrete === 0 ? 0 : 1 },
     stageColumns: true,
     splitBeamSlab: true,
+    terraceWaterproofingSqft: boqTerraceWaterproofingArea(
+      data.terraceWaterproofingSqft,
+    ),
   });
 }
 function dimension(value: unknown, name: string, max = 6000): number {
