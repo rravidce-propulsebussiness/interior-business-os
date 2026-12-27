@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import { admissionLifecycle } from '../auth/admission-lifecycle';
 import { CallingReadTransport } from '../auth/calling-read-transport';
 import { authController } from '../auth/client';
+import type { ScopedWorkspaceStore } from '../data/workspace-types';
 import { Button, Card, Notice, ui } from './components';
 
 type Feedback = Readonly<{
@@ -17,12 +18,17 @@ type Feedback = Readonly<{
 export function StagingCallingRead({
   online,
   disabled,
+  workspace,
 }: {
   online: boolean;
   disabled: boolean;
+  workspace?: ScopedWorkspaceStore;
 }) {
   const [scope] = useState(() => authController.scope.capture());
-  const view = useMemo(() => ({ online, disabled }), [online, disabled]);
+  const view = useMemo(
+    () => ({ online, disabled, workspace }),
+    [online, disabled, workspace],
+  );
   const committed = useRef<typeof view | null>(null);
   const sequence = useRef(0);
   const pending = useRef(false);
@@ -56,12 +62,18 @@ export function StagingCallingRead({
     };
   }, [view]);
 
+  const currentAccount = () =>
+    authController.scope.isCurrent(scope) &&
+    (!workspace ||
+      (workspace.isActive() &&
+        workspace.scope.userId === scope.userId &&
+        workspace.scope.organizationId === scope.organizationId));
   const configuration = authController.configuration;
   if (
     !configuration.enabled ||
     configuration.config.environment !== 'staging' ||
     !scope.organizationId ||
-    !authController.scope.isCurrent(scope)
+    !currentAccount()
   )
     return null;
 
@@ -72,7 +84,7 @@ export function StagingCallingRead({
     if (
       !available ||
       committed.current !== view ||
-      !authController.scope.isCurrent(scope) ||
+      !currentAccount() ||
       !admissionLifecycle.isForeground() ||
       pending.current ||
       (line !== null && !feedback?.lines?.includes(line))
@@ -88,7 +100,7 @@ export function StagingCallingRead({
       committed.current === view &&
       sequence.current === attempt &&
       !controller.signal.aborted &&
-      authController.scope.isCurrent(scope) &&
+      currentAccount() &&
       admissionLifecycle.isForeground();
     const lines = line === null ? null : (feedback?.lines ?? null);
     setSnapshot({ view, lines, busy: true, message: '' });

@@ -31,6 +31,7 @@ import {
 } from '../../../ui/components';
 import { colors } from '../../../ui/tokens';
 import { StagingReadControls } from '../../../ui/StagingReadControls';
+import { StagingCallingRead } from '../../../ui/StagingCallingRead';
 import { StagingWhatsAppInbox } from '../../../ui/StagingWhatsAppInbox';
 
 export default function Register() {
@@ -38,16 +39,40 @@ export default function Register() {
   const id = typeof params.module === 'string' ? params.module : '';
   const { store, online, generation, switching, isCurrentScope } =
     useWorkspace();
+  const [calling, setCalling] = useState(false);
   if (id === 'whatsapp' && store?.mode === 'verified')
     return (
       <Screen title="WhatsApp">
         {isCurrentScope(store) && !switching && (
-          <StagingWhatsAppInbox
-            key={generation}
-            online={online}
-            disabled={false}
-            workspace={store}
-          />
+          <>
+            <View style={ui.row}>
+              <Button
+                title="Conversations"
+                secondary={calling}
+                onPress={() => setCalling(false)}
+              />
+              <Button
+                title="Incoming calls"
+                secondary={!calling}
+                onPress={() => setCalling(true)}
+              />
+            </View>
+            {calling ? (
+              <StagingCallingRead
+                key={generation}
+                online={online}
+                disabled={false}
+                workspace={store}
+              />
+            ) : (
+              <StagingWhatsAppInbox
+                key={generation}
+                online={online}
+                disabled={false}
+                workspace={store}
+              />
+            )}
+          </>
         )}
       </Screen>
     );

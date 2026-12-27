@@ -476,6 +476,13 @@ test('WhatsApp clears a reviewed line on workspace switch', async (t) => {
       const base = { version: 1, scope, requestId: fixture.whatsappRequestId };
       if (action === 'lines')
         return Response.json({ ...base, action, lines: [line] });
+      if (action === 'incoming')
+        return Response.json({
+          ...base,
+          action,
+          connectionId: line,
+          call: null,
+        });
       if (fixture.holdWhatsApp)
         await new Promise((resolve) => {
           fixture.releaseWhatsApp = resolve;
@@ -508,12 +515,37 @@ test('WhatsApp clears a reviewed line on workspace switch', async (t) => {
   });
   await refresh.waitFor();
   assert.deepEqual(await page.evaluate(() => window.fixture.networkCalls), []);
+  await page
+    .getByRole('button', { name: 'Incoming calls', exact: true })
+    .click();
+  await page
+    .getByRole('button', { name: 'Refresh reviewed calling lines' })
+    .click();
+  await page.getByRole('button', { name: 'Check line 1 · 33333333' }).click();
+  await page
+    .getByText('No eligible incoming call was observed at this check.')
+    .waitFor();
+  await page
+    .getByRole('button', { name: 'Conversations', exact: true })
+    .click();
   await refresh.click();
   await page.getByRole('button', { name: 'Open inbox 1 · 33333333' }).click();
   await page
     .getByText('Synthetic conversation preview', { exact: true })
     .waitFor();
   assert.deepEqual(await page.evaluate(() => window.fixture.networkCalls), [
+    {
+      action: 'lines',
+      path: '/api/universal/calling/read',
+      line: null,
+      authorized: true,
+    },
+    {
+      action: 'incoming',
+      path: '/api/universal/calling/read',
+      line: '33333333-3333-4333-8333-333333333333',
+      authorized: true,
+    },
     {
       action: 'lines',
       path: '/api/universal/calling/read',

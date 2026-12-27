@@ -782,15 +782,23 @@ test('offline cutlist retains separate finishes for carcass and shutters', async
   await page
     .getByRole('button', { name: 'Add unit and generate panels', exact: true })
     .click();
-  await page.getByRole('button', { name: 'Details WR-LV', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Details WR-LV', exact: true })
+    .click();
   await expect(field('Face B / outer laminate')).toHaveValue('Carcass walnut');
   await expect(field('L1 thickness')).toHaveValue('1.25');
-  await page.getByRole('button', { name: /^Details WR-SH-/ }).first().click();
+  await page
+    .getByRole('button', { name: /^Details WR-SH-/ })
+    .first()
+    .click();
   await expect(field('Face A / inner laminate')).toHaveValue('Pearl shutter');
   await expect(field('Face B / outer laminate')).toHaveValue('Indigo shutter');
   await expect(field('L1 thickness')).toHaveValue('2');
   await page.reload();
-  await page.getByRole('button', { name: /^Details WR-SH-/ }).first().click();
+  await page
+    .getByRole('button', { name: /^Details WR-SH-/ })
+    .first()
+    .click();
   await expect(field('Face B / outer laminate')).toHaveValue('Indigo shutter');
   await expect(field('L1 thickness')).toHaveValue('2');
   await context.setOffline(false);

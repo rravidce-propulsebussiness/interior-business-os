@@ -426,9 +426,10 @@ export default function SignIn() {
               disabled={busy}
             />
           )}
-          {auth.organizationId && (
-            <StagingCallingRead key={epoch} online={online} disabled={busy} />
-          )}
+          {auth.organizationId &&
+            !(kind === 'staging' && store?.mode === 'verified') && (
+              <StagingCallingRead key={epoch} online={online} disabled={busy} />
+            )}
           {auth.organizationId &&
             (kind === 'staging' && store?.mode === 'verified' ? (
               <Button
