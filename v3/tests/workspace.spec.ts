@@ -16,6 +16,37 @@ async function offlineReady(page: Page) {
   await page.reload();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 }
+async function removeSyntheticAttachmentPayload(page: Page) {
+  await page.evaluate(async () => {
+    const vaults = (await indexedDB.databases()).filter(({ name }) =>
+      name?.startsWith('business-os-v3-attachments-'),
+    );
+    const name = vaults[0]?.name;
+    if (vaults.length !== 1 || !name) throw new Error('Invalid test vault');
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open(name);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const transaction = db.transaction('files', 'readwrite');
+        const files = transaction.objectStore('files');
+        const keys = files.getAllKeys();
+        keys.onsuccess = () => {
+          if (keys.result.length === 1) files.delete(keys.result[0]!);
+          else transaction.abort();
+        };
+        transaction.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        transaction.onabort = () => {
+          db.close();
+          reject(transaction.error ?? new Error('Expected one synthetic file'));
+        };
+      };
+    });
+  });
+}
 async function newLead(page: Page, name: string) {
   await page.goto('/modules/leads');
   await page
@@ -1568,6 +1599,15 @@ test('a local project pins its customer and quotation amount offline', async ({
   await expect(page.getByText(/Completion draft · Pending QC/)).toBeVisible();
   await expect(
     page.getByText('Saved on this device', { exact: true }),
+  ).toBeVisible();
+  await removeSyntheticAttachmentPayload(page);
+  await page.reload();
+  await click('1. Site');
+  await expect(
+    page.getByText('inspection-note.txt · Selected evidence', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/The selected evidence is missing or has changed/),
   ).toBeVisible();
   await page.goto('/documents');
   await click('Remove inspection-note.txt');

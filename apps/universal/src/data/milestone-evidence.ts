@@ -100,3 +100,18 @@ export function completionMatches(
     return false;
   }
 }
+
+export async function verifyCompletionEvidence(
+  target: EvidenceIdentity,
+  recorded: NonNullable<ReturnType<typeof readCompletion>>,
+  row: Parameters<typeof completionDraft>[1] | null,
+  owner: Parameters<typeof completionDraft>[2],
+  today: string,
+  verify: (attachment: LocalAttachment) => Promise<void>,
+) {
+  if (!row || !completionMatches(target, recorded, row, owner, today))
+    throw new Error('The saved evidence no longer matches this completion.');
+  const file = documentFile(row.data.attachment, row.id, owner);
+  if (!file) throw new Error('The saved evidence file is unavailable.');
+  await verify(file);
+}

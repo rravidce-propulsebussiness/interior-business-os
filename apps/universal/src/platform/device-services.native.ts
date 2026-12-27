@@ -178,6 +178,10 @@ export function createDeviceServices(
       owner.check();
     },
     previewText: (file) => textPreview(file, vault.readBytes, owner.check),
+    async verifyAttachment(file) {
+      await vault.readBytes(file);
+      owner.check();
+    },
     deleteAttachment: vault.remove,
     async openPhoneDialer(phoneNumber) {
       owner.check();

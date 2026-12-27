@@ -68,6 +68,7 @@ export interface DeviceServices {
   previewText(
     attachment: LocalAttachment,
   ): Promise<{ text: string; truncated: boolean }>;
+  verifyAttachment(attachment: LocalAttachment): Promise<void>;
   printAttachment(attachment: LocalAttachment): Promise<void>;
   shareAttachment(attachment: LocalAttachment): Promise<void>;
   deleteAttachment(attachment: LocalAttachment): Promise<void>;

@@ -6,6 +6,7 @@ import {
   evidenceFields,
   matchesEvidence,
   readCompletion,
+  verifyCompletionEvidence,
 } from './milestone-evidence.ts';
 
 const target = {
@@ -105,4 +106,45 @@ test('completion requires exact local evidence, workspace and a real past date',
   );
   assert.equal(readCompletion({ ...result, evidenceRevision: 0 }), null);
   assert.equal(readCompletion({ ...result, date: 'invalid' }), null);
+});
+
+test('completion checks file readability only for its exact evidence revision', async () => {
+  const owner = {
+    mode: 'fixture',
+    scope: { userId: 'owner', organizationId: 'company' },
+  };
+  const attachment = {
+    ...owner,
+    version: 1,
+    id: row.id,
+    name: 'foundation.jpg',
+    mimeType: 'image/jpeg',
+    byteLength: 12,
+  };
+  const saved = { ...row, revision: 3, data: { ...row.data, attachment } };
+  const today = '2028-03-01';
+  const recorded = completionDraft(target, saved, owner, today, today);
+  const seen = [];
+  const verify = async (file) => {
+    seen.push(file.id);
+  };
+  await verifyCompletionEvidence(target, recorded, saved, owner, today, verify);
+  await assert.rejects(
+    verifyCompletionEvidence(
+      target,
+      recorded,
+      { ...saved, revision: 4 },
+      owner,
+      today,
+      verify,
+    ),
+    /no longer matches/,
+  );
+  assert.deepEqual(seen, [row.id]);
+  await assert.rejects(
+    verifyCompletionEvidence(target, recorded, saved, owner, today, async () => {
+      throw new Error('Encrypted file unavailable');
+    }),
+    /Encrypted file unavailable/,
+  );
 });

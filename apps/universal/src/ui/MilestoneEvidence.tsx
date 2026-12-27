@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import {
   completionDraft,
-  completionMatches,
   matchesEvidence,
   readCompletion,
+  verifyCompletionEvidence,
   type EvidenceTarget,
 } from '../data/milestone-evidence';
 import { localDay } from '../data/project-timeline';
@@ -25,35 +25,39 @@ function EvidenceCheck({
   target: EvidenceTarget;
   recorded: NonNullable<ReturnType<typeof readCompletion>>;
 }) {
-  const { store, generation, switching, isCurrentScope } = useWorkspace();
+  const { store, devices, generation, switching, isCurrentScope } =
+    useWorkspace();
   const [missing, setMissing] = useState(false);
   const { projectId, milestoneId } = target;
   const { date, evidenceId, evidenceRevision } = recorded;
   useEffect(() => {
-    if (!store || switching) return;
+    if (!store || !devices || switching) return;
     let active = true;
-    function show(valid: boolean) {
-      if (active && store && isCurrentScope(store, undefined, generation))
-        setMissing(!valid);
-    }
-    void store.getDraft('attachments', evidenceId).then(
-      (row) =>
-        show(
-          completionMatches(
-            { projectId, milestoneId },
-            { date, evidenceId, evidenceRevision },
-            row,
-            store,
-            localDay(),
-          ),
-        ),
-      () => show(false),
-    );
+    const current = () => active && isCurrentScope(store, devices, generation);
+    const check = async () => {
+      try {
+        const row = await store.getDraft('attachments', evidenceId);
+        if (!current()) return;
+        await verifyCompletionEvidence(
+          { projectId, milestoneId },
+          { date, evidenceId, evidenceRevision },
+          row,
+          store,
+          localDay(),
+          (file) => devices.verifyAttachment(file),
+        );
+        if (current()) setMissing(false);
+      } catch {
+        if (current()) setMissing(true);
+      }
+    };
+    void check();
     return () => {
       active = false;
     };
   }, [
     store,
+    devices,
     generation,
     switching,
     isCurrentScope,
@@ -124,9 +128,18 @@ export function MilestoneEvidence({
       if (!isCurrentScope(operation.store, operation.devices, generation))
         return;
       if (!row || row.id !== id) throw new Error('Evidence unavailable');
-      onCompletion(
-        completionDraft(target, row, operation.store, day, localDay()),
+      const today = localDay();
+      const next = completionDraft(target, row, operation.store, day, today);
+      await verifyCompletionEvidence(
+        target,
+        next,
+        row,
+        operation.store,
+        today,
+        (file) => operation.devices.verifyAttachment(file),
       );
+      operation.assertCurrent();
+      onCompletion(next);
     } catch {
       message = 'Could not verify the saved evidence. Refresh and try again.';
     } finally {
