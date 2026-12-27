@@ -316,6 +316,11 @@ jobs:
           stage_labels = {
               'launch', 'draft-a', 'quotation', 'boq', 'workspace-b',
               'restart-a', 'recover-calculations', 'restart-b', 'complete',
+              'diag-draft-entry-failure',
+              'diag-draft-field-yes', 'diag-draft-field-no',
+              'diag-draft-value-yes', 'diag-draft-value-no',
+              'diag-draft-changed-yes', 'diag-draft-changed-no',
+              'diag-draft-keyboard-yes', 'diag-draft-keyboard-no',
               'diag-destination-failure',
               'diag-content-count-0',
               'diag-content-count-1',
@@ -581,6 +586,11 @@ jobs:
           stage_labels = {
               'launch', 'draft-a', 'quotation', 'boq', 'workspace-b',
               'restart-a', 'recover-calculations', 'restart-b', 'complete',
+              'diag-draft-entry-failure',
+              'diag-draft-field-yes', 'diag-draft-field-no',
+              'diag-draft-value-yes', 'diag-draft-value-no',
+              'diag-draft-changed-yes', 'diag-draft-changed-no',
+              'diag-draft-keyboard-yes', 'diag-draft-keyboard-no',
               'diag-destination-failure',
               'diag-content-count-0',
               'diag-content-count-1',

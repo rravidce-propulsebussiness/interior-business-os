@@ -172,24 +172,36 @@ final class StandalonePreviewTests: XCTestCase {
         try wait(["Open " + sample, sample])
     }
 
+    private func draftEntryFailure(_ field: XCUIElement, previous: String?) {
+        stage("diag-draft-entry-failure")
+        let found = field.exists
+        let observed = found ? field.value as? String : nil
+        stage(found ? "diag-draft-field-yes" : "diag-draft-field-no")
+        stage(observed != nil ? "diag-draft-value-yes" : "diag-draft-value-no")
+        stage(observed != nil && observed != previous ? "diag-draft-changed-yes" : "diag-draft-changed-no")
+        stage(app.keyboards.firstMatch.exists ? "diag-draft-keyboard-yes" : "diag-draft-keyboard-no")
+    }
+
     private func createDraft(_ value: String) throws {
         try route("/modules/leads", title: "Leads")
         try waitForLeadRegister()
         try tap(["New local draft"])
         try wait(["Saved locally · not submitted"])
-        let field = element(["Name *", "Name"], type: .textField)
+        let field = app.textFields.matching(identifier: "draft-field:name").firstMatch
         try require(field.waitForExistence(timeout: 30) && field.isHittable, "Synthetic draft name field is missing")
         field.tap()
         let letters = Array(value)
         for start in stride(from: 0, to: letters.count, by: 4) {
             let end = min(start + 4, letters.count)
+            let previous = field.value as? String
             field.typeText(String(letters[start..<end]))
             let expected = String(letters[..<end])
             let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 field.value as? String == expected
             }, object: nil)
-            try require(XCTWaiter.wait(for: [changed], timeout: 30) == .completed,
-                        "Exact synthetic draft value was not entered")
+            let entered = XCTWaiter.wait(for: [changed], timeout: 30) == .completed
+            if !entered { draftEntryFailure(field, previous: previous) }
+            try require(entered, "Exact synthetic draft value was not entered")
         }
         // A subsequent register read and actual process restart independently
         // check persistence; a transient save badge alone is insufficient.
@@ -201,7 +213,7 @@ final class StandalonePreviewTests: XCTestCase {
     private func openDraft(_ value: String) throws {
         try route("/modules/leads", title: "Leads")
         try tap(["Open " + value, value])
-        let field = element(["Name *", "Name"], type: .textField)
+        let field = app.textFields.matching(identifier: "draft-field:name").firstMatch
         try require(field.waitForExistence(timeout: 30), "Recovered draft field is missing")
         let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             field.value as? String == value

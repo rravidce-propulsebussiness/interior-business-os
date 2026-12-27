@@ -695,6 +695,16 @@ class WireAndInventory(unittest.TestCase):
         text = '\n'.join([ios.STAGE_MARKER+'launch', 'private:do not export', ios.STAGE_MARKER+'unknown', ios.STAGE_MARKER+'restart-a'])
         self.assertEqual(ios.public_stages(text), ['launch', 'restart-a'])
 
+    def test_draft_entry_diagnostics_retain_only_fixed_flags(self):
+        fixed = [
+            'diag-draft-entry-failure', 'diag-draft-field-yes', 'diag-draft-value-no',
+            'diag-draft-changed-no', 'diag-draft-keyboard-yes',
+        ]
+        observed = ios.public_stages('\n'.join(ios.STAGE_MARKER + stage for stage in [
+            *fixed, 'diag-draft-value-PrivateDraftName', 'diag-draft-keyboard-yes/PrivateDraftName',
+        ]))
+        self.assertEqual(observed, fixed)
+
     def test_navigation_diagnostic_stages_are_fixed_and_bounded(self):
         fixed = sorted(ios.NAV_DIAGNOSTIC_STAGES)
         allowed = ['launch', *fixed, *(['restart-a'] * 40)]
@@ -834,14 +844,23 @@ class WireAndInventory(unittest.TestCase):
         input_field = (root / 'apps/universal/src/ui/components.tsx').read_text()
         swift = (root / 'v3/tests/ios/StandalonePreviewTests.swift').read_text()
         draft = swift.split('private func createDraft(', 1)[1].split('private func openDraft(', 1)[0]
+        reopened = swift.split('private func openDraft(', 1)[1].split('private func switchWorkspace(', 1)[0]
         self.assertIn("moduleId === 'leads' || moduleId === 'customers'", editor)
+        self.assertIn('testID={verbatim ? `draft-field:${field.key}` : undefined}', fields)
+        self.assertIn('testID={testID}', input_field)
         self.assertIn("autoCapitalize={verbatim ? 'none' : undefined}", fields)
         self.assertIn("autoCorrect={verbatim ? false : undefined}", fields)
         self.assertIn('autoCorrect={autoCorrect}', input_field)
         self.assertIn('field.typeText(String(letters[start..<end]))', draft)
         self.assertIn('let expected = String(letters[..<end])', draft)
         self.assertIn('field.value as? String == expected', draft)
-        self.assertIn('try require(XCTWaiter.wait(for: [changed]', draft)
+        self.assertIn('let entered = XCTWaiter.wait(for: [changed], timeout: 30) == .completed', draft)
+        self.assertIn('if !entered { draftEntryFailure(field, previous: previous) }', draft)
+        self.assertIn('try require(entered, "Exact synthetic draft value was not entered")', draft)
+        for attempt in (draft, reopened):
+            self.assertIn('app.textFields.matching(identifier: "draft-field:name")', attempt)
+        self.assertIn('field.value as? String == value', reopened)
+        self.assertIn('try require(XCTWaiter.wait(for: [restored]', reopened)
         self.assertIn('try wait(["Open " + value, value])', draft)
 
     def test_native_route_identifiers_are_on_the_shared_headings(self):

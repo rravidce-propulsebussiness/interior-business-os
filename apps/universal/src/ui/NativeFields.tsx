@@ -326,6 +326,7 @@ export function NativeFields({
           return (
             <Field
               key={field.key}
+              testID={verbatim ? `draft-field:${field.key}` : undefined}
               label={`${field.label}${field.required ? ' *' : ''}`}
               value={
                 typeof value === 'string' || typeof value === 'number'
