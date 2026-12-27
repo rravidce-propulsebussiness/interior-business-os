@@ -456,6 +456,43 @@ test('cutlist accepts typed decimal dimensions and saves incomplete input withou
   ).toHaveValue('');
 });
 
+test('RCC drawing quantities recover offline and clear after an input edit', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/rcc');
+  await offlineReady(page);
+  await context.setOffline(true);
+  const savedDraft = page.getByText('Draft saved on this device', {
+    exact: true,
+  });
+  await expect(savedDraft).toBeVisible();
+  const length = page.getByRole('textbox', { name: 'Base length (ft)' });
+  await page
+    .getByRole('textbox', { name: 'Identical foundation groups' })
+    .fill('2');
+  await length.fill('5');
+  await page.getByRole('textbox', { name: 'Base width (ft)' }).fill('5');
+  await page.getByRole('textbox', { name: 'Base thickness (in)' }).fill('12');
+  const calculate = page.getByTestId('rcc-calculate');
+  const volume = page.getByTestId('rcc-result-footingCft');
+  await calculate.click();
+  await expect(volume).toHaveText('50 ft³');
+  await expect(savedDraft).toBeVisible();
+  await page.reload();
+  await expect(volume).toHaveText('50 ft³');
+  await length.fill('0');
+  await expect(volume).toHaveCount(0);
+  await calculate.click();
+  await expect(
+    page.getByText(/Base length: enter a length above 0/),
+  ).toBeVisible();
+  await expect(savedDraft).toBeVisible();
+  await page.reload();
+  await expect(length).toHaveValue('0');
+  await expect(volume).toHaveCount(0);
+});
+
 test('attachments persist and remain isolated between workspaces', async ({
   page,
 }) => {

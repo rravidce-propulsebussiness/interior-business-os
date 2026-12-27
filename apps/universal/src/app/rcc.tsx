@@ -121,7 +121,10 @@ export default function RccCalculator() {
     ? (data.mode as RccMode)
     : 'footing';
   const input = rccObject(data[mode]);
-  const result = useMemo(() => readRccResult(data.result), [data.result]);
+  const result = useMemo(
+    () => readRccResult(data.result, mode),
+    [data.result, mode],
+  );
   const rows = Array.isArray(input.rows) ? input.rows.map(rccObject) : [];
   function edit(patch: WorkspaceData) {
     setError('');

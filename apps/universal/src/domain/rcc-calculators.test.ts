@@ -296,6 +296,15 @@ describe('drawing-based RCC adapters', () => {
     ).toBe(true);
     expect(document.footer).toContain('Local calculation draft');
     expect(readRccResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
+    expect(readRccResult(result, 'column')).toEqual(result);
+    expect(readRccResult(result, 'footing')).toBeNull();
+    expect(readRccResult({ ...result, mode: ['column'] })).toBeNull();
+    expect(
+      readRccResult({
+        ...result,
+        sections: [{ heading: 'Malformed', columns: ['Piece'], rows: [[]] }],
+      }),
+    ).toBeNull();
     expect(
       readRccResult({ ...result, metrics: [{ value: Infinity }] }),
     ).toBeNull();

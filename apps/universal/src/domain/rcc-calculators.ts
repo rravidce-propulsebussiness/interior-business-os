@@ -887,11 +887,15 @@ export function calculateRcc(data: WorkspaceData): RccResult {
   return calculateSteel(input);
 }
 
-export function readRccResult(value: unknown): RccResult | null {
+export function readRccResult(
+  value: unknown,
+  expectedMode?: RccMode,
+): RccResult | null {
   const result = rccObject(value);
   if (
     result.version !== 1 ||
-    !['footing', 'column', 'steel'].includes(String(result.mode)) ||
+    !rccModes.some((item) => item.id === result.mode) ||
+    (expectedMode !== undefined && result.mode !== expectedMode) ||
     typeof result.label !== 'string' ||
     !Array.isArray(result.metrics) ||
     !Array.isArray(result.sections) ||
@@ -916,14 +920,17 @@ export function readRccResult(value: unknown): RccResult | null {
   if (
     result.sections.some((raw) => {
       const section = rccObject(raw);
+      const { columns, rows } = section;
       return (
         typeof section.heading !== 'string' ||
-        !Array.isArray(section.columns) ||
-        section.columns.some((column) => typeof column !== 'string') ||
-        !Array.isArray(section.rows) ||
-        section.rows.some(
+        !Array.isArray(columns) ||
+        !columns.length ||
+        columns.some((column) => typeof column !== 'string') ||
+        !Array.isArray(rows) ||
+        rows.some(
           (row) =>
             !Array.isArray(row) ||
+            row.length !== columns.length ||
             row.some(
               (cell) =>
                 typeof cell !== 'string' &&
