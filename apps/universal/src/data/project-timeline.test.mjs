@@ -41,6 +41,18 @@ test('partial or reversed dates never become printable plans', () => {
   assert.equal(timelineSummary([]), null);
 });
 
+test('stored non-text dates stay out of project plans and daily work', () => {
+  for (const key of ['planned_start', 'planned_end']) {
+    const malformed = { ...first, [key]: [first[key]] };
+    assert.equal(milestoneIssues(malformed)[key], 'Use a valid YYYY-MM-DD.');
+    assert.equal(timelineSummary([malformed]), null);
+    assert.deepEqual(dailyPlan([malformed], first.planned_start), {
+      work: [],
+      incomplete: 1,
+    });
+  }
+});
+
 test('malformed saved timelines are distinct from new projects', () => {
   assert.deepEqual(milestoneRows(undefined), []);
   assert.deepEqual(milestoneRows([first]), [first]);

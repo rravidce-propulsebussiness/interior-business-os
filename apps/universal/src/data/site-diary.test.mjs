@@ -42,3 +42,24 @@ test('current schedule remains separate from recorded daily work', () => {
   assert.equal(document.sections[1].rows[0][1], 'Survey completed');
   assert.match(document.footer, /Incomplete schedule/);
 });
+
+test('the daily report keeps recorded work when a stored date is malformed', () => {
+  const schedule = [
+    { id: 'a', name: 'Survey', planned_start: [day], planned_end: day },
+  ];
+  const { document, plan } = diaryReview(
+    { work: 'Site inspected' },
+    day,
+    'Villa',
+    schedule,
+  );
+  assert.deepEqual(plan, { work: [], incomplete: 1 });
+  assert.deepEqual(
+    document.sections.map((section) => section.heading),
+    ['Site diary'],
+  );
+  assert.deepEqual(document.sections[0].rows, [
+    ['Work carried out', 'Site inspected'],
+  ]);
+  assert.match(document.footer, /Incomplete schedule/);
+});

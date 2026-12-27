@@ -24,11 +24,13 @@ export function milestoneIssues(row: WorkspaceData) {
   const issues: Record<string, string> = {};
   if (typeof row.name !== 'string' || !row.name.trim())
     issues.name = 'Enter a milestone name.';
-  const start = String(row.planned_start ?? '');
-  const end = String(row.planned_end ?? '');
-  if (!calendarDate(start)) issues.planned_start = 'Use a valid YYYY-MM-DD.';
-  if (!calendarDate(end)) issues.planned_end = 'Use a valid YYYY-MM-DD.';
-  if (!issues.planned_start && !issues.planned_end && start > end)
+  const start = row.planned_start;
+  const end = row.planned_end;
+  const validStart = typeof start === 'string' && calendarDate(start);
+  const validEnd = typeof end === 'string' && calendarDate(end);
+  if (!validStart) issues.planned_start = 'Use a valid YYYY-MM-DD.';
+  if (!validEnd) issues.planned_end = 'Use a valid YYYY-MM-DD.';
+  if (validStart && validEnd && start > end)
     issues.planned_end = 'End date must be on or after the start date.';
   return issues;
 }
