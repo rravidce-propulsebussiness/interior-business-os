@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { localDay } from '../data/project-timeline';
+import { completionDraftDate, localDay } from '../data/project-timeline';
 import {
   diaryAttachment,
   diaryDays,
@@ -116,11 +116,16 @@ function Entry({
       <DraftRecovery draft={draft} />
       {ready && (
         <>
-          {plan?.work.map((item) => (
-            <Text key={String(item.id)} style={ui.body}>
-              Planned · {String(item.name)}
-            </Text>
-          ))}
+          {plan?.work.map((item) => {
+            const completion = completionDraftDate(item, day);
+            return (
+              <Text key={String(item.id)} style={ui.body}>
+                {completion ? 'Completion draft' : 'Planned'} ·{' '}
+                {String(item.name)}
+                {completion ? ' · ' + completion : ''}
+              </Text>
+            );
+          })}
           {!!plan?.earlierWork.length && (
             <Text style={ui.section}>
               Earlier milestones without completion drafts

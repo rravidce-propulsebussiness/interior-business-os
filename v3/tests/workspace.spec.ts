@@ -1755,13 +1755,22 @@ test('a local project pins its customer and quotation amount offline', async ({
   await click('Show today’s work');
   const day = page.getByRole('textbox', { name: /Planned work on/ });
   await day.fill('2028-03-01');
-  await expect(page.getByText('Site', { exact: true })).toBeVisible();
+  const completedPlan = page.getByText('Site · Completion draft · 2026-01-01', {
+    exact: true,
+  });
+  await expect(completedPlan).toBeVisible();
   await day.fill('2028-03-02');
-  await expect(page.getByText('Site', { exact: true })).toHaveCount(0);
+  await expect(completedPlan).toHaveCount(0);
   await expect(
     page.getByText('No dated milestones planned for this day.'),
   ).toBeVisible();
   await click('Close daily plan');
+  await click('Open daily report');
+  await page.getByRole('textbox', { name: 'Report date' }).fill('2028-03-01');
+  await expect(
+    page.getByText('Completion draft · Site · 2026-01-01', { exact: true }),
+  ).toBeVisible();
+  await click('Close daily report');
   await click('1. Site');
   await expect(
     page.getByText('inspection-note.txt · Selected evidence', { exact: true }),

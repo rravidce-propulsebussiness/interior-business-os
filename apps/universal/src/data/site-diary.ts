@@ -1,4 +1,8 @@
-import { dailyPlan, milestoneRows } from './project-timeline.ts';
+import {
+  completionDraftDate,
+  dailyPlan,
+  milestoneRows,
+} from './project-timeline.ts';
 import type { AttachmentOwner } from '../platform/attachment-metadata.ts';
 import type { DocumentSpec } from '../platform/device-types.ts';
 import { calendarDate } from './calendar-date.ts';
@@ -78,11 +82,15 @@ export function diaryReview(
       issues[key] = 'Enter a whole number from 0 to 99,999.';
     rows.push([label, text]);
   }
-  const planned = plan?.work.map((item) => [
-    String(item.name),
-    String(item.planned_start),
-    String(item.planned_end),
-  ]);
+  const planned = plan?.work.map((item) => {
+    const completion = completionDraftDate(item, day);
+    return [
+      String(item.name),
+      String(item.planned_start),
+      String(item.planned_end),
+      completion ? 'Completion draft · ' + completion : 'Planned',
+    ];
+  });
   const earlier = plan?.earlierWork.map((item) => [
     String(item.name),
     String(item.planned_end),
@@ -97,7 +105,7 @@ export function diaryReview(
               ? [
                   {
                     heading: 'Current plan for this day',
-                    columns: ['Milestone', 'Start', 'End'],
+                    columns: ['Milestone', 'Start', 'End', 'Status'],
                     rows: planned,
                   },
                 ]

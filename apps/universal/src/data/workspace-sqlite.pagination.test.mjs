@@ -46,7 +46,7 @@ test('SQLite pages diary entries newest first within one project', async (t) => 
   const persistence = await createSqliteWorkspacePersistence(driver, options);
   const store = createWorkspaceStore(persistence, options);
   t.after(() => store.close());
-  const module = 'site_journals';
+  const moduleId = 'site_journals';
   const idPrefix = 'project-working-quotation:';
   const entries = Array.from({ length: 61 }, (_, index) => {
     const day = new Date(Date.UTC(2028, 0, index + 1));
@@ -54,21 +54,21 @@ test('SQLite pages diary entries newest first within one project', async (t) => 
   });
   for (const [index, id] of entries.entries()) {
     await store.saveDraft(
-      module,
+      moduleId,
       id,
       { work: index === 0 ? 'First inspection' : 'Site work' },
       null,
     );
   }
-  await store.deleteDraft(module, entries.at(-1), 1);
+  await store.deleteDraft(moduleId, entries.at(-1), 1);
   await store.saveDraft(
-    module,
+    moduleId,
     'project-working-quotation-extra:2028-05-01',
     { work: 'First inspection for ' + idPrefix },
     null,
   );
   const ids = async (query) =>
-    (await store.listDrafts(module, query)).map(({ id }) => id);
+    (await store.listDrafts(moduleId, query)).map(({ id }) => id);
   const descending = { idPrefix, order: 'desc' };
   const oldestFirst = entries.slice(0, -1);
   const newestFirst = oldestFirst.slice().reverse();

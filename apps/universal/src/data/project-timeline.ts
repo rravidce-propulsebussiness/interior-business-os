@@ -93,6 +93,13 @@ export function localDay(now = new Date()) {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
+export function completionDraftDate(row: WorkspaceData, day: string) {
+  const completion = readCompletion(row.completion);
+  return completion && calendarDate(day) && completion.date <= day
+    ? completion.date
+    : null;
+}
+
 export function dailyPlan(rows: WorkspaceData[], day: string) {
   if (!calendarDate(day)) return null;
   const work: WorkspaceData[] = [];
@@ -106,9 +113,11 @@ export function dailyPlan(rows: WorkspaceData[], day: string) {
       day <= String(row.planned_end)
     ) {
       work.push(row);
-    } else if (String(row.planned_end) < day) {
-      const completion = readCompletion(row.completion);
-      if (!completion || completion.date > day) earlierWork.push(row);
+    } else if (
+      String(row.planned_end) < day &&
+      !completionDraftDate(row, day)
+    ) {
+      earlierWork.push(row);
     }
   }
   return { work, earlierWork, incomplete };

@@ -1502,7 +1502,7 @@ test('Chromium diary history keeps newest-first pages inside the exact project p
       scope: { userId: 'diary-user', organizationId: 'diary-organization' },
       access: { kind: 'fixture' },
     });
-    const module = 'site_journals';
+    const moduleId = 'site_journals';
     const idPrefix = 'project-working-quotation:';
     const days = Array.from({ length: 61 }, (_, index) =>
       new Date(Date.UTC(2028, 0, index + 1)).toISOString().slice(0, 10),
@@ -1510,22 +1510,22 @@ test('Chromium diary history keeps newest-first pages inside the exact project p
     try {
       for (const [index, date] of days.entries()) {
         await store.saveDraft(
-          module,
+          moduleId,
           idPrefix + date,
           { work: index === 0 ? 'First inspection' : 'Site work' },
           null,
         );
       }
       await store.saveDraft(
-        module,
+        moduleId,
         'project-working-quotation-extra:2028-05-01',
         { work: 'First inspection for ' + idPrefix },
         null,
       );
       const deleted = idPrefix + days.at(-1);
-      await store.deleteDraft(module, deleted, 1);
+      await store.deleteDraft(moduleId, deleted, 1);
       const ids = async (query) =>
-        (await store.listDrafts(module, query)).map(({ id }) => id);
+        (await store.listDrafts(moduleId, query)).map(({ id }) => id);
       const descending = { idPrefix, order: 'desc' };
       const first = await ids({ ...descending, limit: 25 });
       return {

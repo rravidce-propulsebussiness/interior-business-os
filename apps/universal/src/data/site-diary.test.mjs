@@ -80,9 +80,33 @@ test('current schedule remains separate from recorded daily work', () => {
   assert.equal(review({}).document, null);
   const { document, plan } = review({ work: 'Survey completed' });
   assert.equal(plan.incomplete, 1);
-  assert.deepEqual(document.sections[0].rows, [['Site', day, day]]);
+  assert.deepEqual(document.sections[0].rows, [['Site', day, day, 'Planned']]);
   assert.equal(document.sections[1].rows[0][1], 'Survey completed');
   assert.match(document.footer, /Incomplete schedule/);
+});
+
+test('diary includes completion drafts only from their actual date', () => {
+  const task = {
+    id: 'foundation',
+    name: 'Foundation',
+    planned_start: '2028-02-28',
+    planned_end: '2028-03-02',
+    completion: {
+      date: '2028-03-01',
+      evidenceId: 'fixture-photo',
+      evidenceRevision: 1,
+    },
+  };
+  const dates = ['2028-02-29', '2028-03-01', '2028-03-02'];
+  const statuses = dates.map((date) => {
+    const { document } = diaryReview({ work: 'Survey' }, date, 'Villa', [task]);
+    return document.sections[0].rows[0][3];
+  });
+  assert.deepEqual(statuses, [
+    'Planned',
+    'Completion draft · 2028-03-01',
+    'Completion draft · 2028-03-01',
+  ]);
 });
 
 test('diary PDF retains earlier work separately from the recorded day', () => {

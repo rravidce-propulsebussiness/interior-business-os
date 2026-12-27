@@ -2,6 +2,7 @@ import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import {
+  completionDraftDate,
   dailyPlan,
   localDay,
   milestoneIssues,
@@ -94,12 +95,16 @@ export function ProjectTimeline({
           {daily && daily.incomplete > 0 && (
             <Notice>Incomplete milestones excluded · {daily.incomplete}</Notice>
           )}
-          {daily?.work.map((item) => (
-            <Text key={String(item.id)} style={ui.body}>
-              {String(item.name)}
-              {item.description ? ' · ' + String(item.description) : ''}
-            </Text>
-          ))}
+          {daily?.work.map((item) => {
+            const completion = completionDraftDate(item, day);
+            return (
+              <Text key={String(item.id)} style={ui.body}>
+                {String(item.name)}
+                {item.description ? ' · ' + String(item.description) : ''}
+                {completion ? ' · Completion draft · ' + completion : ''}
+              </Text>
+            );
+          })}
           {!!daily?.earlierWork.length && (
             <Text style={ui.section}>
               Earlier milestones without completion drafts
