@@ -19,6 +19,7 @@ import type { ProjectGateReadAdmission } from '../auth/project-gate-admission-tr
 import { admissionLifecycle } from '../auth/admission-lifecycle';
 import type { LeadReadV2Admission } from '../auth/lead-read-v2-transport';
 import { createDeviceServices } from '../platform/device-services';
+import { fixturePreference } from '../platform/fixture-preference';
 import { startTemporaryExportMaintenance } from '../platform/temporary-export-maintenance';
 import type { DeviceServices } from '../platform/device-types';
 import { openWorkspaceStore } from './workspace-store';
@@ -69,6 +70,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const maintenance = startTemporaryExportMaintenance();
     const owner = new WorkspaceSession({
       fixtures: demoScopes,
+      fixturePreference,
       open: openWorkspaceStore,
       seed: seedDemoWorkspace,
       devices: createDeviceServices,

@@ -441,6 +441,14 @@ test('switching workspaces hides previous drafts and switching back recovers the
   await expect(
     page.getByRole('button', { name: 'Open Workspace A private draft' }),
   ).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('workspace-banner:B')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Open Sample office enquiry' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Open Workspace A private draft' }),
+  ).toHaveCount(0);
   await page
     .getByRole('link', { name: 'S Sync & settings', exact: true })
     .click();
@@ -847,7 +855,7 @@ test('factory labels print one complete piece per selected paper size', async ({
   await expect(
     sheet.getByRole('heading', { name: 'Panel hardware' }),
   ).toBeVisible();
-  await expect(sheet.getByText('Review required').first()).toBeVisible();
+  await expect(sheet.getByText('No machining specified').first()).toBeVisible();
   await sheet.close();
   await expect(printLabels).toBeEnabled();
   const opened = page.waitForEvent('popup');
@@ -869,6 +877,31 @@ test('factory labels print one complete piece per selected paper size', async ({
     body: pdf,
     contentType: 'application/pdf',
   });
+});
+
+test('factory machining sheets print generated coordinates and review status', async ({
+  page,
+}) => {
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  await page.goto('/cutlist');
+  await button('Manufacturing settings').click();
+  const machining = page.getByRole('switch', {
+    name: 'Generate machining instructions',
+  });
+  await expect(machining).not.toBeChecked();
+  await machining.click();
+  await button('Back to cutlist').click();
+  await button('Add unit and generate panels').click();
+  await button('8 × 6 ft board').click();
+  const opened = page.waitForEvent('popup');
+  await button('Print machining sheet / save PDF').click();
+  const sheet = await opened;
+  const operation = sheet
+    .getByRole('row', { name: /Review required.* L \d.* W \d/ })
+    .first();
+  await expect(operation).toBeVisible();
+  await sheet.close();
 });
 
 test('offline quotation floors replace BOQ inputs only after confirmation', async ({

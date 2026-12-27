@@ -47,6 +47,10 @@ export type WorkspaceSessionSnapshot = Readonly<{
 }>;
 type Dependencies = Readonly<{
   fixtures: readonly Scope[];
+  fixturePreference?: Readonly<{
+    read(): Promise<number>;
+    write(account: number): Promise<void>;
+  }>;
   open(options: WorkspaceOptions): Promise<ScopedWorkspaceStore>;
   seed(store: ScopedWorkspaceStore): Promise<void>;
   devices(options: WorkspaceOptions): DeviceServices;
@@ -447,6 +451,7 @@ export class WorkspaceSession {
     kind: 'fixture' | 'staging',
     account: number,
     projectId?: string,
+    rememberFixture = false,
   ) {
     if (this.closed || this.state.switching)
       throw new Error('Workspace is busy');
@@ -524,6 +529,14 @@ export class WorkspaceSession {
       next.admission?.assertCurrent();
       if (next.retired || !next.store.isActive())
         throw new Error('Workspace is closed');
+      if (rememberFixture && this.dependencies.fixturePreference) {
+        await this.dependencies.fixturePreference
+          .write(account)
+          .catch(() => undefined);
+        this.assertAttempt(attempt);
+        if (next.retired || !next.store.isActive())
+          throw new Error('Workspace is closed');
+      }
       this.owner = next;
       this.publish({
         store: next.store,
@@ -595,7 +608,20 @@ export class WorkspaceSession {
       }
     }
   }
-  start = () => this.transition('fixture', 0);
+  start = () =>
+    this.dependencies.fixturePreference
+      ? this.dependencies.fixturePreference
+          .read()
+          .catch(() => 0)
+          .then((account) =>
+            this.transition(
+              'fixture',
+              Number.isInteger(account) && this.dependencies.fixtures[account]
+                ? account
+                : 0,
+            ),
+          )
+      : this.transition('fixture', 0);
   openStaging = () => this.transition('staging', this.state.account);
   openStagingProject = (projectId: string) => {
     if (
@@ -614,6 +640,8 @@ export class WorkspaceSession {
     this.transition(
       'fixture',
       (this.state.account + 1) % this.dependencies.fixtures.length,
+      undefined,
+      true,
     );
   setOnline = (online: boolean) => {
     if (this.closed) return;

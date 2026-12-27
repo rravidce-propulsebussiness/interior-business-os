@@ -365,14 +365,20 @@ def enter_root(device, original_uid):
         if result.returncode == 0:
             wait_for_shell_identity(device, '0', 'root-unavailable')
             return
-        if (attempt < 2 and transient_root_transport(result, device.serial)
-                and device.shell_uid() == original_uid):
-            time.sleep(0.5)
-            continue
+        transport = root_transport_classification(result, device.serial)
+        if transient_root_transport(result, device.serial):
+            observed = device.shell_uid()
+            # The daemon can restart before acknowledging root. Continue only
+            # after an observed transition from the non-root UID on this AVD.
+            if transport == 'connection-closed' and original_uid == '2000' and observed == '0':
+                return
+            if attempt < 2 and observed == original_uid:
+                time.sleep(0.5)
+                continue
         error = EncryptionAcceptanceError('root-unavailable')
         error.root_exit_code = result.returncode
         error.root_attempt_count = attempt + 1
-        error.root_transport = root_transport_classification(result, device.serial)
+        error.root_transport = transport
         raise error
 
 

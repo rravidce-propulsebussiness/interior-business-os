@@ -356,7 +356,6 @@ class FixedScopeAndProvenance(unittest.TestCase):
             ('adb: device offline', False, 3, 'device-offline'),
             ('adb: device offline', True, 1, 'device-offline'),
             ('adb: unable to connect for root: closed', False, 3, 'connection-closed'),
-            ('adb: unable to connect for root: closed', True, 1, 'connection-closed'),
             ('adbd cannot run as root in production builds', False, 1, 'production-build-refusal'),
             ('PRIVATE', False, 1, 'unclassified'),
         )
@@ -385,6 +384,23 @@ class FixedScopeAndProvenance(unittest.TestCase):
                 action.assert_not_called()
                 self.assertEqual(device.uid, '2000')
                 self.assertEqual(device.events.count(('unroot',)), 1)
+
+    def test_root_disconnect_accepts_only_a_confirmed_transition(self):
+        device = Device()
+        original = device.adb_result
+        action = Mock(return_value='verified')
+
+        def adb_result(*args, check=True):
+            if args == ('root',):
+                device.uid = '0'
+                return subprocess.CompletedProcess([], 1, '', 'adb: unable to connect for root: closed')
+            return original(*args, check=check)
+
+        with patch.object(device, 'adb_result', side_effect=adb_result) as commands:
+            self.assertEqual(native.under_root(device, '2000', action), 'verified')
+        self.assertEqual([call.args for call in commands.call_args_list], [('root',), ('unroot',)])
+        action.assert_called_once_with()
+        self.assertEqual(device.uid, '2000')
 
     def test_public_package_uid_is_exact_and_production_package_is_forbidden(self):
         for value in ('package:other uid:10001\n', 'package:' + native.PACKAGE + ' uid:20001\n',

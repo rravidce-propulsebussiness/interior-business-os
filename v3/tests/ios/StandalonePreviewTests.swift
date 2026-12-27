@@ -262,8 +262,8 @@ final class StandalonePreviewTests: XCTestCase {
         try route("/settings", title: "Sync & settings")
         try tap(["workspace-switch:" + name])
         let marker = app.descendants(matching: .any)
-            .matching(identifier: "workspace-active:" + name)
-            .matching(NSPredicate(format: "label == %@", "Active synthetic workspace: " + name)).firstMatch
+            .matching(identifier: "workspace-banner:" + name)
+            .matching(NSPredicate(format: "label == %@", "V3 development · Isolated test workspace " + name + " · No production connection")).firstMatch
         let activated = marker.waitForExistence(timeout: 30)
         if !activated {
             try require(!element([
@@ -339,6 +339,7 @@ final class StandalonePreviewTests: XCTestCase {
         try require(app.wait(for: .notRunning, timeout: 30), "The previous preview process did not terminate")
         app.launch()
         try require(app.wait(for: .runningForeground, timeout: 30), "The standalone preview did not relaunch")
+        try wait(["workspace-banner:" + workspace])
     }
 
     func testStandaloneLocalRecovery() throws {

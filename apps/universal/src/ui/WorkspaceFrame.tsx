@@ -74,6 +74,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     returnToTestWorkspace,
   } = useWorkspace();
   const staging = kind === 'staging';
+  const fixtureName = account === 0 ? 'A' : 'B';
   const available = canOpenWorkspaceRoute(store, pathname);
   const [navigationOwner, setNavigationOwner] =
     useState<ScopedWorkspaceStore | null>(null);
@@ -209,16 +210,23 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
           </Text>
           <View style={s.avatar}>
             <Text style={s.avatarText}>
-              {staging ? 'S' : account === 0 ? 'A' : 'B'}
+              {staging ? 'S' : fixtureName}
             </Text>
           </View>
         </View>
       </View>
       <View style={s.testNotice}>
-        <Text style={s.testText}>
+        <Text
+          testID={
+            store && !staging && !switching
+              ? `workspace-banner:${fixtureName}`
+              : undefined
+          }
+          style={s.testText}
+        >
           {staging
             ? 'V3 development · Authorized staging company · Limited access'
-            : `V3 development · Isolated test workspace ${account === 0 ? 'A' : 'B'} · No production connection`}
+            : `V3 development · Isolated test workspace ${fixtureName} · No production connection`}
         </Text>
       </View>
       <View style={[s.body, wide && s.wide]}>

@@ -19,9 +19,7 @@ import { Button, Notice, ui } from './components';
 import { useScopedTask } from './useScopedTask';
 
 export type AttachmentTarget =
-  | EvidenceTarget
-  | DiaryAttachmentTarget
-  | FinanceAttachmentTarget;
+  EvidenceTarget | DiaryAttachmentTarget | FinanceAttachmentTarget;
 
 export async function rememberAttachment(
   store: NonNullable<ReturnType<typeof useWorkspace>['store']>,

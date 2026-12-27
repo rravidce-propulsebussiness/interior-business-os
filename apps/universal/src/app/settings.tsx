@@ -41,6 +41,16 @@ export default function Settings() {
       title="Sync & settings"
       headingTestID="workspace-heading:/settings"
       subtitle="Control local storage, disconnected work and workspace isolation."
+      actions={
+        <Button
+          title={`Switch to test workspace ${nextWorkspace}`}
+          testID={`workspace-switch:${nextWorkspace}`}
+          secondary
+          busy={busy}
+          disabled={!store}
+          onPress={() => void switchWorkspace()}
+        />
+      }
     >
       <Card title="Synchronization">
         <View style={ui.row}>
@@ -90,18 +100,9 @@ export default function Settings() {
           Active synthetic workspace: {currentWorkspace}
         </Text>
         <Text style={ui.muted}>
-          Switching closes the previous database before opening the other
-          workspace. Drafts remain scoped to their original user and
-          organization.
+          Switching saves pending edits before opening the selected workspace.
+          Drafts remain scoped to their original user and organization.
         </Text>
-        <Button
-          title={`Switch to test workspace ${nextWorkspace}`}
-          testID={`workspace-switch:${nextWorkspace}`}
-          secondary
-          busy={busy}
-          disabled={!store}
-          onPress={() => void switchWorkspace()}
-        />
       </Card>
       <Card title="Application updates">
         <Text style={ui.body}>

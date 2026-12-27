@@ -13,7 +13,7 @@ function deferred() {
   });
   return { promise, resolve, reject };
 }
-function fixture(t) {
+function fixture(t, fixturePreference) {
   const calls = [];
   const stores = [];
   const fixtures = [
@@ -88,6 +88,7 @@ function fixture(t) {
   };
   const dependencies = {
     fixtures,
+    fixturePreference,
     lifecycle: {
       isForeground: () => true,
       subscribe(listener) {
@@ -176,6 +177,44 @@ function fixture(t) {
     readActions,
   };
 }
+
+test('a new session reopens the selected fixture without opening the other one', async (t) => {
+  let account = 0;
+  const preferences = {
+    read: async () => account,
+    write: async (value) => {
+      account = value;
+    },
+  };
+  const first = fixture(t, preferences);
+  await first.session.start();
+  await first.session.switchAccount();
+  assert.equal(account, 1);
+  const scope = first.session.getSnapshot().store.scope;
+  await first.session.dispose();
+  const restarted = fixture(t, preferences);
+  await restarted.session.start();
+  assert.equal(restarted.session.getSnapshot().account, 1);
+  assert.deepEqual(restarted.session.getSnapshot().store.scope, scope);
+  assert.equal(restarted.calls.filter(([event]) => event === 'open').length, 1);
+});
+
+test('a failed workspace drain preserves the restart selection', async (t) => {
+  const writes = [];
+  const f = fixture(t, {
+    read: async () => 0,
+    write: async (account) => {
+      writes.push(account);
+    },
+  });
+  await f.session.start();
+  f.session.getSnapshot().store.flush = async () => {
+    throw new Error('Pending draft');
+  };
+  await assert.rejects(f.session.switchAccount(), /Pending draft/);
+  assert.deepEqual(writes, []);
+  assert.equal(f.session.getSnapshot().account, 0);
+});
 
 test('installs a fresh staging read before publishing it in the same workspace', async (t) => {
   const f = fixture(t);
