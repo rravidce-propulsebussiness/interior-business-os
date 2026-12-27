@@ -489,20 +489,30 @@ test('attachments persist and remain isolated between workspaces', async ({
   await search.fill('SITE-NOTE');
   await page.getByRole('button', { name: 'Remove site-note.txt' }).click();
   await page.getByRole('button', { name: 'Keep file' }).click();
+  const settings = page.getByRole('link', {
+    name: 'S Sync & settings',
+    exact: true,
+  });
+  const documents = page.getByRole('link', {
+    name: 'F Documents & photos',
+    exact: true,
+  });
+  await settings.click();
+  await documents.click();
+  await expect(search).toHaveValue('SITE-NOTE');
   await page.reload();
+  await expect(search).toHaveValue('');
   await expect(
     page.getByRole('button', { name: 'Share site-note.txt' }),
   ).toBeVisible();
-  await page
-    .getByRole('link', { name: 'S Sync & settings', exact: true })
-    .click();
+  await search.fill('SITE-NOTE');
+  await settings.click();
   await page
     .getByRole('button', { name: 'Switch to test workspace B' })
     .click();
   await expect(page.getByText('Active synthetic workspace: B')).toBeVisible();
-  await page
-    .getByRole('link', { name: 'F Documents & photos', exact: true })
-    .click();
+  await documents.click();
+  await expect(search).toHaveValue('');
   await expect(
     page.getByText('No saved documents', { exact: true }),
   ).toBeVisible();

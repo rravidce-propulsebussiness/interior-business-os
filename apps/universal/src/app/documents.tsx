@@ -3,6 +3,7 @@ import { useScopedTask } from '../ui/useScopedTask';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { documentFile } from '../data/document-file';
+import { useWorkspaceSearch } from '../data/use-workspace-search';
 import { useLocalRows, useWorkspace } from '../data/WorkspaceProvider';
 import type { LocalAttachment } from '../platform/device-types';
 import {
@@ -66,29 +67,21 @@ export default function Documents() {
     id: string;
     revision: number;
   } | null>(null);
-  const [pagination, setPagination] = useState({
-    store,
-    page: 0,
-    search: '',
-  });
-  const search = pagination.store === store ? pagination.search : '';
+  const { search, offset, setSearch, setOffset } =
+    useWorkspaceSearch('attachments');
+  const page = offset / 25;
   const find = (value: string) => {
     setRemoval(null);
-    setPagination({ store, search: value.slice(0, 500), page: 0 });
+    setSearch(value);
   };
-  const page = pagination.store === store ? pagination.page : 0;
-  const setPage = (next: (page: number) => number) => {
+  const setPage = (next: number) => {
     setRemoval(null);
-    setPagination((previous) => ({
-      store,
-      search,
-      page: next(previous.store === store ? previous.page : 0),
-    }));
+    setOffset(next * 25);
   };
   const { drafts, loading, error, moreDrafts } = useLocalRows(
     'attachments',
     search,
-    page * 25,
+    offset,
   );
   const { task, capture } = useAttachmentCapture();
 
@@ -275,14 +268,14 @@ export default function Documents() {
           title="Previous documents"
           secondary
           disabled={!page || !task.available}
-          onPress={() => setPage((value) => Math.max(0, value - 1))}
+          onPress={() => setPage(page - 1)}
         />
         <Text style={ui.muted}>Page {page + 1}</Text>
         <Button
           title="Next documents"
           secondary
           disabled={!moreDrafts || loading || !task.available}
-          onPress={() => setPage((value) => value + 1)}
+          onPress={() => setPage(page + 1)}
         />
       </View>
     </Screen>
