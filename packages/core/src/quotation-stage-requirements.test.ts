@@ -11,6 +11,8 @@ import {
   reconcileStageExecutionFlow,
   deleteStageExecutionStep,
   remapStageFlowPayments,
+  renameStageRequirement,
+  type StageRequirements,
 } from './quotation-stage-requirements';
 
 describe('project-specific construction stage requirements', () => {
@@ -408,5 +410,246 @@ describe('payment references and safe editing of ordered execution items', () =>
     expect(
       removed.PRECONSTRUCTION?.flow?.some((s) => s.kind === 'payment'),
     ).toBe(false);
+  });
+});
+
+describe('shared quotation stage-item rename rules', () => {
+  const example = (): StageRequirements => ({
+    work: ['Excavate marked area', 'Compact cleared soil'],
+    materials: ['Selected steel', 'Selected concrete'],
+    checks: ['Check excavation dimensions', 'Check compacted level'],
+    reports: ['Survey report', 'Compaction report'],
+    flow: [
+      { kind: 'work', index: 0 },
+      { kind: 'check', index: 0 },
+      { kind: 'qc', index: 0 },
+      { kind: 'material', index: 0 },
+      { kind: 'work', index: 1 },
+      { kind: 'test', index: 1 },
+      { kind: 'payment', index: 0 },
+    ],
+    guides: [
+      { kind: 'work', index: 0, text: 'Use the reviewed site dimensions.' },
+      { kind: 'material', index: 0, text: 'Confirm supplier specifications.' },
+      { kind: 'test', index: 1, text: 'Retain the level measurement.' },
+    ],
+  });
+
+  it.each(['work', 'materials', 'checks', 'reports'] as const)(
+    'renames one %s entry with normalized whitespace and stable ordering',
+    (field) => {
+      const original = example();
+      const before = JSON.stringify(original);
+      const next = renameStageRequirement(
+        original,
+        field,
+        original[field][0]!,
+        '  Updated \t ' + field + ' entry  ',
+        'SITE_PREP',
+      );
+      expect(next[field]).toEqual([
+        'Updated ' + field + ' entry',
+        original[field][1],
+      ]);
+      expect(next[field]).not.toBe(original[field]);
+      for (const other of ['work', 'materials', 'checks', 'reports'] as const)
+        if (other !== field) expect(next[other]).toBe(original[other]);
+      expect(next.flow).toBe(original.flow);
+      expect(next.guides).toBe(original.guides);
+      expect(JSON.stringify(original)).toBe(before);
+    },
+  );
+
+  it('preserves a renamed material in the quotation snapshot without changing defaults', () => {
+    const original = defaultStageRequirements('FOUNDATION');
+    const first = original.materials[0]!;
+    const next = renameStageRequirement(
+      original,
+      'materials',
+      first,
+      'Customer-approved TMT steel Fe 500D, 12 mm',
+      'FOUNDATION',
+    );
+    const saved = mergeStageRequirementOverrides({}, 'FOUNDATION', next);
+    const restored = savedStageRequirements(encodeStageRequirements(saved));
+    expect(restored.FOUNDATION?.materials[0]).toBe(
+      'Customer-approved TMT steel Fe 500D, 12 mm',
+    );
+    expect(next.materials).toHaveLength(original.materials.length);
+    expect(defaultStageRequirements('FOUNDATION')).toEqual(original);
+    expect(original.materials[0]).toBe(first);
+  });
+
+  it('keeps work, QC, material, payment and guide references through the existing reconciliation', () => {
+    const original = example();
+    const work = reconcileStageExecutionFlow(
+      original,
+      renameStageRequirement(
+        original,
+        'work',
+        original.work[0]!,
+        'Excavate the approved foundation footprint',
+        'SITE_PREP',
+      ),
+    );
+    const checks = reconcileStageExecutionFlow(
+      work,
+      renameStageRequirement(
+        work,
+        'checks',
+        work.checks[1]!,
+        'Verify the final compacted level',
+        'SITE_PREP',
+      ),
+    );
+    expect(checks.flow).toEqual(original.flow);
+    expect(checks.guides).toBe(original.guides);
+    expect(validateStageRequirements({ SITE_PREP: checks }).SITE_PREP).toEqual(
+      checks,
+    );
+  });
+
+  it('rejects a stale selection without changing the original requirements', () => {
+    const original = example();
+    const before = JSON.stringify(original);
+    expect(() =>
+      renameStageRequirement(
+        original,
+        'work',
+        'No longer selected',
+        'Replacement work',
+        'SITE_PREP',
+      ),
+    ).toThrow('Select an existing entry');
+    expect(JSON.stringify(original)).toBe(before);
+  });
+
+  it.each(['work', 'materials', 'checks', 'reports'] as const)(
+    'enforces the exact %s label bounds before replacing an item',
+    (field) => {
+      const original = example();
+      const minimum = field === 'checks' ? 3 : 2;
+      const rename = (title: string) =>
+        renameStageRequirement(
+          original,
+          field,
+          original[field][0]!,
+          title,
+          'SITE_PREP',
+        );
+      expect(() => rename(' \t ')).toThrow('Enter a name between');
+      expect(() => rename('x'.repeat(minimum - 1))).toThrow(
+        'Enter a name between',
+      );
+      expect(() => rename('x'.repeat(181))).toThrow('Enter a name between');
+      expect(rename('x'.repeat(minimum))[field][0]).toBe('x'.repeat(minimum));
+      expect(rename('x'.repeat(180))[field][0]).toBe('x'.repeat(180));
+    },
+  );
+
+  it('rejects an existing selected name without regard to case', () => {
+    const original = example();
+    expect(() =>
+      renameStageRequirement(
+        original,
+        'materials',
+        original.materials[0]!,
+        original.materials[1]!.toUpperCase(),
+        'SITE_PREP',
+      ),
+    ).toThrow('This item is already selected.');
+  });
+
+  it('keeps an unselected standard item available instead of renaming another item to it', () => {
+    const original = example();
+    const standard = defaultStageRequirements('PRECONSTRUCTION').work[0]!;
+    expect(original.work).not.toContain(standard);
+    expect(() =>
+      renameStageRequirement(
+        original,
+        'work',
+        original.work[0]!,
+        standard.toUpperCase(),
+        'PRECONSTRUCTION',
+      ),
+    ).toThrow('This standard item is already available.');
+  });
+
+  it.each(['FOUNDATION', 'RCC/GROUND_FLOOR'])(
+    'derives mandatory inspection protection from the %s stage',
+    (code) => {
+      const original = defaultStageRequirements(code);
+      const mandatory = original.checks[0]!;
+      expect(() =>
+        renameStageRequirement(
+          original,
+          'checks',
+          mandatory,
+          'Renamed required inspection',
+          code,
+        ),
+      ).toThrow('Required structural inspection cannot be renamed');
+      expect(defaultStageRequirements(code)).toEqual(original);
+    },
+  );
+
+  it('allows an additional structural check to be renamed while preserving every mandatory check', () => {
+    const defaults = defaultStageRequirements('FOUNDATION');
+    const original = {
+      ...defaults,
+      checks: [...defaults.checks, 'Additional site test'],
+    };
+    const next = renameStageRequirement(
+      original,
+      'checks',
+      'Additional site test',
+      'Additional inspection for quotation 235',
+      'FOUNDATION',
+    );
+    expect(next.checks).toEqual([
+      ...defaults.checks,
+      'Additional inspection for quotation 235',
+    ]);
+    expect(() => encodeStageRequirements({ FOUNDATION: next })).not.toThrow();
+  });
+
+  it('returns the original object when the normalized name is unchanged', () => {
+    const original = defaultStageRequirements('PRECONSTRUCTION');
+    expect(
+      renameStageRequirement(
+        original,
+        'work',
+        original.work[0]!,
+        ' \t' + original.work[0] + '\n ',
+        'PRECONSTRUCTION',
+      ),
+    ).toBe(original);
+  });
+
+  it('allows isolated draft repairs without making legacy short check labels valid for saving', () => {
+    const original = example();
+    original.checks[0] = 'pH';
+    const work = renameStageRequirement(
+      original,
+      'work',
+      original.work[0]!,
+      'Excavate the agreed area',
+      'SITE_PREP',
+    );
+    expect(work.checks[0]).toBe('pH');
+    expect(() =>
+      validateStageRequirementsDraft({ SITE_PREP: work }),
+    ).not.toThrow();
+    expect(() => encodeStageRequirements({ SITE_PREP: work })).toThrow();
+    const repaired = renameStageRequirement(
+      work,
+      'checks',
+      'pH',
+      'Concrete pH inspection',
+      'SITE_PREP',
+    );
+    expect(() =>
+      encodeStageRequirements({ SITE_PREP: repaired }),
+    ).not.toThrow();
   });
 });

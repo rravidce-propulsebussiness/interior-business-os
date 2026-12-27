@@ -12,6 +12,20 @@ import org.robolectric.annotation.Config
 @Config(sdk=[34], application=Application::class)
 class NativeSessionBindingTest {
     private val scope="214dda3f-28d3-4330-beb8-286276012067:214dda3f-28d3-4330-beb8-286276012068"
+    @Test fun `unbound and paused accounts cannot request workspace data`() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val api = NativeCallApi(app,"")
+        val cookies = android.webkit.CookieManager.getInstance()
+        cookies.setCookie(app.getString(R.string.business_os_origin), "session=fixture; Path=/")
+        assertThrows(java.net.ConnectException::class.java) { api.workspace() }
+        assertEquals(scope,NativeSessionBinding.scope("/api/mobile/sync",JSONObject().put("scope",scope)))
+        ChatFiles.bind(app,scope)
+        assertEquals(scope,ChatFiles.scope(app))
+        assertFalse(PhoneSync.enabled(app))
+        assertThrows(java.net.ConnectException::class.java) { api.workspace() }
+        assertThrows(java.net.ConnectException::class.java) { api.quotationOptions(scope,"") }
+        assertThrows(NativeCallApi.Failure::class.java) { api.identify() }
+    }
     @Test fun `trusted cookie refresh retains the verified cache identity`() {
         assertTrue(NativeSessionBinding.matches("session=old; preference=compact",
             listOf("session=new; Path=/; HttpOnly; Secure"),"preference=compact; session=new"))

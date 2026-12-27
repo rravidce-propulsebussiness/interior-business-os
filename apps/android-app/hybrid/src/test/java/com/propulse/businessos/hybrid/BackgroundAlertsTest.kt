@@ -53,6 +53,30 @@ class BackgroundAlertsTest {
         if (status == 200) JSONObject().put("mobileScope", owner).put("subscribed", true).toString() else "{}",
         emptyList())
 
+    @Test fun verifiedRefreshRetainsNativeRegistrationAndUnverifiedDenialDoesNotRevoke() {
+        confirm()
+        val previous = LocalWork.session(context)
+        CookieManager.getInstance().setCookie(context.getString(R.string.business_os_origin), "session=refreshed")
+        ChatFiles.bind(context, owner)
+        val current = LocalWork.session(context)
+        assertNull(AndroidAlertRegistration.incomingOwner(context))
+        AndroidAlertRegistration.advanceVerifiedSession(context, owner, previous, current)
+        assertEquals(owner, AndroidAlertRegistration.incomingOwner(context))
+        val registration = AndroidAlertRegistration(context, "notification_status")
+        assertTrue(registration.response(403, "<html>Denied</html>").getBoolean("retryable"))
+        assertEquals(owner, AndroidAlertRegistration.incomingOwner(context))
+    }
+
+    @Test fun registrationRepairRunsWithoutAnActivityAndRespectsOptOut() {
+        AndroidAlertRegistration.ensureRegistered(context)
+        assertTrue(AndroidAlertRegistration.hasPending(context))
+        assertNotNull(jobs.getPendingJob(AlertRegistrationJob.JOB))
+        AndroidAlertRegistration.revoke(context, LocalWork.session(context))
+        AndroidAlertRegistration.ensureRegistered(context)
+        assertFalse(AndroidAlertRegistration.hasPending(context))
+        assertNull(jobs.getPendingJob(AlertRegistrationJob.JOB))
+    }
+
     @Test fun rotationRepairsAnExistingSubscriptionWithoutAnActivity() {
         confirm()
         AndroidAlertRegistration.tokenChanged(context, "renewed")

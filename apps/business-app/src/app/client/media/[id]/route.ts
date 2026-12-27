@@ -19,10 +19,12 @@ export async function GET(
   const db = await createServerDatabase();
   const { data: auth } = await db.auth.getUser();
   if (!auth.user) return new Response('Unauthorized', { status: 401 });
-  const rpc = db.rpc.bind(db) as unknown as (
-    name: string,
-    args: Record<string, string>,
-  ) => Promise<{ data: unknown; error: unknown }>;
+  const rpc = (
+    db.rpc as unknown as (
+      name: string,
+      args: Record<string, string>,
+    ) => Promise<{ data: unknown; error: unknown }>
+  ).bind(db);
   const result = await rpc('client_portal_media_get', { p_media_id: id });
   const parsed = fileSchema.safeParse(result.data);
   if (result.error || !parsed.success)

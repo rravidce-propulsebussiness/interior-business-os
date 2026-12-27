@@ -37,10 +37,12 @@ export async function clientDesignDecision(form: FormData): Promise<{
     const { data } = await db.auth.getUser();
     if (!data.user)
       return { ok: false, message: 'Please sign in as the invited client.' };
-    const rpc = db.rpc.bind(db) as unknown as (
-      name: string,
-      args: Record<string, string>,
-    ) => Promise<{ error: { message: string } | null }>;
+    const rpc = (
+      db.rpc as unknown as (
+        name: string,
+        args: Record<string, string>,
+      ) => Promise<{ error: { message: string } | null }>
+    ).bind(db);
     const { error } = await rpc('client_portal_design_decide', {
       p_project_id: fields.project,
       p_decision: fields.decision,
@@ -101,10 +103,12 @@ export async function submitClientProjectRequest(
         ok: false,
         message: 'Sign in with your invited client account.',
       };
-    const rpc = db.rpc.bind(db) as unknown as (
-      name: string,
-      args: Record<string, unknown>,
-    ) => Promise<{ error: { message: string } | null }>;
+    const rpc = (
+      db.rpc as unknown as (
+        name: string,
+        args: Record<string, unknown>,
+      ) => Promise<{ error: { message: string } | null }>
+    ).bind(db);
     const { error } = await rpc('project_client_request_create', {
       p_project_id: input.project,
       p_kind: input.kind,

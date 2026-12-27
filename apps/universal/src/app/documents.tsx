@@ -1,0 +1,251 @@
+import { supportsTextPreview } from '../platform/text-preview';
+import { useState } from 'react';
+import { Text, View } from 'react-native';
+import { documentFile } from '../data/document-file';
+import { financeKind } from '../data/finance-draft';
+import { useWorkspaceSearch } from '../data/use-workspace-search';
+import { useLocalRows, useWorkspace } from '../data/WorkspaceProvider';
+import type { LocalAttachment } from '../platform/device-types';
+import {
+  Button,
+  Card,
+  Empty,
+  Field,
+  Notice,
+  Screen,
+  ui,
+} from '../ui/components';
+import { useAttachmentCapture } from '../ui/useAttachmentCapture';
+import { TextAttachmentPreview } from '../ui/TextAttachmentPreview';
+
+export default function Documents() {
+  const { devices, store } = useWorkspace();
+  const [removal, setRemoval] = useState<{
+    owner: typeof store;
+    id: string;
+    revision: number;
+  } | null>(null);
+  const { search, offset, setSearch, setOffset } =
+    useWorkspaceSearch('attachments');
+  const page = offset / 25;
+  const find = (value: string) => {
+    setRemoval(null);
+    setSearch(value);
+  };
+  const setPage = (next: number) => {
+    setRemoval(null);
+    setOffset(next * 25);
+  };
+  const { drafts, loading, error, moreDrafts } = useLocalRows(
+    'attachments',
+    search,
+    offset,
+  );
+  const { task, capture } = useAttachmentCapture();
+
+  async function action(
+    attachment: LocalAttachment,
+    kind: 'share' | 'print' | 'remove',
+    revision: number,
+  ) {
+    const operation = task.begin();
+    if (!operation) return;
+    let message = '';
+    try {
+      operation.assertCurrent();
+      if (kind === 'share') await operation.devices.shareAttachment(attachment);
+      else if (kind === 'print')
+        await operation.devices.printAttachment(attachment);
+      else {
+        // Claim the exact listed metadata revision before removing its immutable local bytes.
+        // A concurrent metadata edit must not leave a newer row pointing at a deleted file.
+        await operation.store.deleteDraft(
+          'attachments',
+          attachment.id,
+          revision,
+        );
+        operation.assertCurrent();
+        await operation.devices.deleteAttachment(attachment);
+      }
+    } catch {
+      message =
+        'This document action could not finish. Please retry it in the same workspace.';
+    } finally {
+      operation.finish(message);
+    }
+  }
+  return (
+    <Screen
+      title="Documents & photos"
+      subtitle="Keep files with the current workspace and use them without a connection."
+    >
+      <Card title="Add to this device">
+        <View style={ui.row}>
+          <Button
+            title="Choose files"
+            disabled={
+              !task.available || !devices?.capabilities.persistentAttachments
+            }
+            busy={task.busy}
+            onPress={() => void capture(false)}
+          />
+          {devices?.capabilities.camera && (
+            <Button
+              title="Take a photo"
+              secondary
+              disabled={!task.available}
+              busy={task.busy}
+              onPress={() => void capture(true)}
+            />
+          )}
+        </View>
+        <Text style={ui.muted}>
+          Files stay in protected local storage. Uploads and cross-device
+          restoration require the attachment sync service, which is not
+          connected in this development build.
+        </Text>
+      </Card>
+      <Field
+        label="Search local documents"
+        placeholder="File, project or milestone"
+        value={search}
+        onChange={find}
+      />
+      {!!search && (
+        <Button title="Clear search" secondary onPress={() => find('')} />
+      )}
+      {!!task.message && <Notice>{task.message}</Notice>}
+      {!!error && <Notice error>{error}</Notice>}
+      {loading ? (
+        <Text style={ui.muted}>Opening local documents…</Text>
+      ) : (
+        !error &&
+        !drafts.length && (
+          <Empty
+            title={
+              page || search.trim()
+                ? 'No documents on this page'
+                : 'No saved documents'
+            }
+            detail={
+              page
+                ? 'Return to the previous page.'
+                : search.trim()
+                  ? 'Try a different search or clear the filter.'
+                  : 'Choose a file, capture a photo, or save a PDF from a quotation, BOQ or cutlist.'
+            }
+          />
+        )
+      )}
+      {drafts.map((draft) => {
+        if (!store) return null;
+        const attachment = documentFile(draft.data.attachment, draft.id, store);
+        if (!attachment)
+          return (
+            <Notice key={draft.id} error>
+              This file’s details could not be verified in this workspace.
+            </Notice>
+          );
+        const finance = financeKind(String(draft.data.financeModule ?? ''));
+        return (
+          <Card key={draft.id} title={attachment.name}>
+            {typeof draft.data.evidenceMilestoneName === 'string' && (
+              <Text style={ui.body}>
+                {String(draft.data.evidenceProjectName)} ·{' '}
+                {draft.data.evidenceMilestoneName}
+              </Text>
+            )}
+            {typeof draft.data.diaryDate === 'string' && (
+              <Text style={ui.body}>
+                {String(draft.data.diaryProjectName ?? '')} · Site diary ·{' '}
+                {draft.data.diaryDate}
+              </Text>
+            )}
+            {finance && typeof draft.data.financeDraftId === 'string' && (
+              <Text style={ui.body}>{finance} draft</Text>
+            )}
+            <Text style={ui.muted}>
+              {attachment.mimeType} ·{' '}
+              {(attachment.byteLength / 1024).toFixed(1)} KB · Saved on this
+              device
+            </Text>
+            {supportsTextPreview(attachment) && (
+              <TextAttachmentPreview key={draft.revision} file={attachment} />
+            )}
+            <View style={ui.row}>
+              <Button
+                title={'Share ' + attachment.name}
+                secondary
+                busy={task.busy}
+                disabled={!task.available}
+                onPress={() => void action(attachment, 'share', draft.revision)}
+              />
+              {attachment.mimeType === 'application/pdf' && (
+                <Button
+                  title={'Print ' + attachment.name}
+                  secondary
+                  busy={task.busy}
+                  disabled={!task.available}
+                  onPress={() =>
+                    void action(attachment, 'print', draft.revision)
+                  }
+                />
+              )}
+              {removal?.owner === store &&
+              removal.id === draft.id &&
+              removal.revision === draft.revision ? (
+                <>
+                  <Notice>
+                    Remove this file from Documents and linked drafts.
+                  </Notice>
+                  <Button
+                    title="Keep file"
+                    disabled={task.busy}
+                    onPress={() => setRemoval(null)}
+                  />
+                  <Button
+                    title="Confirm file removal"
+                    secondary
+                    disabled={!task.available || task.busy}
+                    onPress={() => {
+                      setRemoval(null);
+                      void action(attachment, 'remove', draft.revision);
+                    }}
+                  />
+                </>
+              ) : (
+                <Button
+                  title={'Remove ' + attachment.name}
+                  secondary
+                  disabled={!task.available || task.busy}
+                  onPress={() =>
+                    setRemoval({
+                      owner: store,
+                      id: draft.id,
+                      revision: draft.revision,
+                    })
+                  }
+                />
+              )}
+            </View>
+          </Card>
+        );
+      })}
+      <View style={ui.row}>
+        <Button
+          title="Previous documents"
+          secondary
+          disabled={!page || !task.available}
+          onPress={() => setPage(page - 1)}
+        />
+        <Text style={ui.muted}>Page {page + 1}</Text>
+        <Button
+          title="Next documents"
+          secondary
+          disabled={!moreDrafts || loading || !task.available}
+          onPress={() => setPage(page + 1)}
+        />
+      </View>
+    </Screen>
+  );
+}

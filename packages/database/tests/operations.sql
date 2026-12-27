@@ -61,6 +61,15 @@ do $$declare org uuid='dddddddd-dddd-4ddd-8ddd-dddddddddddd';c uuid;p uuid;r uui
    'idempotency_key',gen_random_uuid(),'payment_date',current_date,
    'amount','100','method_id',payment_method));
  perform public.operations_plan(org,'status',jsonb_build_object('id',p,'version',1,'status','in_progress'));
+ -- The saved phone command uses this same transaction and must be able to
+ -- identify its own receipt without selecting a later writer's version.
+ perform pg_temp.execution_denied(format('select public.operations_task(%L,''milestone'',%L)',org,jsonb_build_object('id',m,'version',1,'status','completed','completion_percentage','100')),'unfinished milestone tasks block phone progress completion');
+ perform pg_temp.execution_denied(format('select public.operations_task(%L,''milestone'',%L)',org,jsonb_build_object('id',m,'version',1,'status','blocked','completion_percentage','25')),'blocked milestone requires a reason');
+ perform pg_temp.execution_denied(format('select public.operations_task(%L,''milestone'',%L)',org,jsonb_build_object('id',m,'version',1,'status','in_progress','completion_percentage','100.000001')),'milestone progress cannot exceed 100');
+ perform pg_temp.execution_assert(public.operations_task(org,'milestone',jsonb_build_object('id',m,'version',1,'status','in_progress','completion_percentage','25.125000','reason','Saved mobile progress'))=m,'milestone command receipt returns the submitted target');
+ perform pg_temp.execution_assert((select version=2 and status='in_progress' and completion_percentage='25.125' from public.project_milestones where id=m),'milestone command increments the submitted version exactly once');
+ perform pg_temp.execution_denied(format('select public.operations_task(%L,''milestone'',%L)',org,jsonb_build_object('id',m,'version',1,'status','in_progress','completion_percentage','25.125000','reason','Saved mobile progress')),'replayed milestone source version cannot apply twice');
+ perform pg_temp.execution_assert((select version=2 from public.project_milestones where id=m),'rejected milestone replay retains the committed version');
  perform pg_temp.execution_denied(format('select public.operations_task(%L,''task'',%L)',org,jsonb_build_object('id',t,'version',1,'status','blocked')),'blocked task requires reason');
  perform public.operations_task(org,'task',jsonb_build_object('id',t,'version',1,'status','blocked','reason','Waiting for materials'));
  perform pg_temp.execution_assert((select blocked_at is not null and blocked_by=auth.uid() from public.project_tasks where id=t),'blocked task stores actor and time');
@@ -68,7 +77,9 @@ do $$declare org uuid='dddddddd-dddd-4ddd-8ddd-dddddddddddd';c uuid;p uuid;r uui
  perform public.operations_task(org,'task',jsonb_build_object('id',t,'version',2,'status','in_progress','completion_percentage','100'));
  perform pg_temp.execution_assert((select status='done' and completion_percentage='100' from public.project_tasks where id=t),'100 percent completes task');
  perform public.operations_task(org,'task',jsonb_build_object('id',t2,'version',2,'status','done'));
- perform public.operations_task(org,'milestone',jsonb_build_object('id',m,'version',1,'status','completed'));
+ perform pg_temp.execution_assert(public.operations_task(org,'milestone',jsonb_build_object('id',m,'version',2,'status','completed','completion_percentage','25.125000'))=m,'milestone completion returns the exact target after tasks finish');
+ perform pg_temp.execution_assert((select version=3 and status='completed' and completion_percentage='100' from public.project_milestones where id=m),'server normalizes completed milestone progress and increments once');
+ perform pg_temp.execution_denied(format('select public.operations_task(%L,''milestone'',%L)',org,jsonb_build_object('id',m,'version',3,'status','in_progress','completion_percentage','25')),'final milestone cannot be reopened by a saved progress command');
 
  -- New construction stage certification binds ACTUAL canonical Operations
  -- task completion and passed mandatory inspection; it cannot invent progress.

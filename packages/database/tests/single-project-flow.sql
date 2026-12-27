@@ -692,8 +692,71 @@ select pg_temp.expect_fail(format($q$select public.project_material_homeowner_ca
 ------------------------------------------------------------------------------
 -- 9. Certification, stage payments and concurrent floors.
 ------------------------------------------------------------------------------
+-- An authorized correction remains possible before formal certification.
+select pg_temp.as_user('22222222-2222-4222-8222-222222222222');
+do $uncertified_recovery$
+begin
+ if pg_temp.exec_status('FOUNDATION')<>'ready_for_qc' then
+  raise exception 'FAIL: recovery fixture must start ready for QC';end if;
+ perform public.construction_stage_execution_command(pg_temp.org(),pg_temp.project(),pg_temp.stage('FOUNDATION'),'reopen','Review requested before certification');
+ if pg_temp.exec_status('FOUNDATION')<>'in_progress' then raise exception 'FAIL: uncertified stage did not reopen';end if;
+ perform public.construction_stage_execution_command(pg_temp.org(),pg_temp.project(),pg_temp.stage('FOUNDATION'),'pause','Awaiting final confirmation');
+ if pg_temp.exec_status('FOUNDATION')<>'on_hold' then raise exception 'FAIL: uncertified stage did not pause';end if;
+ perform public.construction_stage_execution_command(pg_temp.org(),pg_temp.project(),pg_temp.stage('FOUNDATION'),'resume','Confirmation received');
+ if pg_temp.exec_status('FOUNDATION')<>'in_progress' then raise exception 'FAIL: uncertified stage did not resume';end if;
+ perform public.construction_stage_execution_command(pg_temp.org(),pg_temp.project(),pg_temp.stage('FOUNDATION'),'submit_for_qc','Final confirmation complete');
+ if pg_temp.exec_status('FOUNDATION')<>'ready_for_qc' then raise exception 'FAIL: corrected stage did not return to QC';end if;
+ raise notice 'PASS 9a: uncertified stage recovery preserves the execution state machine';
+end$uncertified_recovery$;
 select pg_temp.certify('SITE_PREP',false);
 select pg_temp.certify('FOUNDATION',true);
+-- The persisted execution row remains ready_for_qc after the separate quality
+-- certificate is issued. A stale owner/engineer page must use the current
+-- certificate, not that raw row, to decide whether reopening is permitted.
+reset role;
+do $certified_snapshot$
+begin
+ if not private.construction_stage_current(pg_temp.org(),pg_temp.project(),pg_temp.stage('FOUNDATION')) then
+  raise exception 'FAIL: certificate fixture must be current';end if;
+ perform set_config('test.certified_execution',(
+  select to_jsonb(e)::text from private.construction_stage_execution e
+  where e.organization_id=pg_temp.org() and e.project_id=pg_temp.project() and e.stage_id=pg_temp.stage('FOUNDATION')),true);
+ perform set_config('test.certified_clearances',(
+  select jsonb_agg(to_jsonb(c) order by c.sequence)::text from private.construction_stage_clearances c
+  where c.organization_id=pg_temp.org() and c.project_id=pg_temp.project() and c.stage_id=pg_temp.stage('FOUNDATION')),true);
+ perform set_config('test.certified_events',(
+  select count(*)::text from private.site_events where organization_id=pg_temp.org() and project_id=pg_temp.project()),true);
+end$certified_snapshot$;
+set local role authenticated;
+do $certified_recovery$
+declare actor uuid;action text;
+begin
+ foreach actor in array array['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222']::uuid[] loop
+  perform pg_temp.as_user(actor);
+  foreach action in array array['start','pause','resume','submit_for_qc','reopen'] loop
+   perform pg_temp.expect_fail(format('select public.construction_stage_execution_command(%L,%L,%L,%L,%L)',
+    pg_temp.org(),pg_temp.project(),pg_temp.stage('FOUNDATION'),action,'Stale page action'),
+    '23514','certified stage rejects '||action||' by '||actor::text);
+  end loop;
+ end loop;
+end$certified_recovery$;
+reset role;
+do $certified_preserved$
+begin
+ if current_setting('test.certified_execution')::jsonb is distinct from (
+  select to_jsonb(e) from private.construction_stage_execution e
+  where e.organization_id=pg_temp.org() and e.project_id=pg_temp.project() and e.stage_id=pg_temp.stage('FOUNDATION'))
+ or current_setting('test.certified_clearances')::jsonb is distinct from (
+  select jsonb_agg(to_jsonb(c) order by c.sequence) from private.construction_stage_clearances c
+  where c.organization_id=pg_temp.org() and c.project_id=pg_temp.project() and c.stage_id=pg_temp.stage('FOUNDATION'))
+ or current_setting('test.certified_events')::bigint is distinct from (
+  select count(*) from private.site_events where organization_id=pg_temp.org() and project_id=pg_temp.project())
+ or not private.construction_stage_current(pg_temp.org(),pg_temp.project(),pg_temp.stage('FOUNDATION'))
+ or pg_temp.exec_status('FOUNDATION')<>'certified'
+ then raise exception 'FAIL: stale action changed certified execution, clearance or audit';end if;
+ raise notice 'PASS 9b: certified stage rejects stale lifecycle actions without changing execution, clearance or audit';
+end$certified_preserved$;
+set local role authenticated;
 -- Add a second required topic in this disposable fixture so partial QC can be
 -- distinguished from the all-passed case by the release regression below.
 reset role;

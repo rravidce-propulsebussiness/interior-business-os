@@ -13,7 +13,11 @@ export function ProjectsDirectory({
   canCreateQuote = false,
   clientName = '',
   clientId = '',
+  initialView,
+  remember,
 }: {
+  initialView?: { search?: string; filter?: string };
+  remember?: (view: { search: string; filter: string }) => void;
   projects: ProjectEntry[];
   customers?: {
     id: string;
@@ -31,8 +35,8 @@ export function ProjectsDirectory({
   clientName?: string;
   clientId?: string;
 }) {
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState(initialView?.search ?? '');
+  const [filter, setFilter] = useState(initialView?.filter ?? 'all');
   const completed = (status: string) =>
     ['completed', 'handover', 'closed'].includes(status);
   const ongoing = (status: string) =>
@@ -119,7 +123,10 @@ export function ProjectsDirectory({
           type="search"
           value={search}
           placeholder="Search projects, client or location…"
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            remember?.({ search: e.target.value, filter });
+          }}
           aria-label="Search projects"
         />
       </label>
@@ -129,7 +136,10 @@ export function ProjectsDirectory({
             type="button"
             key={tab.id}
             className={filter === tab.id ? 'selected' : ''}
-            onClick={() => setFilter(tab.id)}
+            onClick={() => {
+              setFilter(tab.id);
+              remember?.({ search, filter: tab.id });
+            }}
           >
             {tab.label} <span>{tab.value}</span>
           </button>

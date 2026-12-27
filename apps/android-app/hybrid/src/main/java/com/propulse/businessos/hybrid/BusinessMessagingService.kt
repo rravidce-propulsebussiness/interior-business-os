@@ -87,7 +87,9 @@ class BusinessMessagingService : FirebaseMessagingService() {
             try {
                 fetch(connection, kind, eventId)
             } catch (error: NativeCallApi.Failure) {
-                if (error.status == 401 || error.status == 403)
+                // A CDN/WAF response or a denied preview for one phone
+                // number is not proof that the device login was revoked.
+                if (error.apiResponse && error.status == 401)
                     AndroidAlertRegistration.revoke(this, session)
                 throw error
             }
@@ -128,6 +130,8 @@ class BusinessMessagingService : FirebaseMessagingService() {
                     putExtra("alert", id)
                     putExtra("connection", connection)
                     putExtra("recipient", recipient)
+                    putExtra("replyOwner", LocalWork.digest(owner))
+                    putExtra("operationId", java.util.UUID.randomUUID().toString())
                     putExtra("expires", expiry)
                 }
                 val pending = PendingIntent.getBroadcast(this, id, reply, PendingIntent.FLAG_UPDATE_CURRENT or

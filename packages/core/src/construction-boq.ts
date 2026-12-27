@@ -3104,6 +3104,8 @@ export type QuotationBoqInput = {
   stageRoofMembers?: boolean;
   /** Use independent column stages even when retaining legacy beam/slab pricing. */
   stageColumns?: boolean;
+  /** Explicit building-wide area for terrace and top-roof waterproofing. */
+  terraceWaterproofingSqft?: number;
   measuredFinishes?: boolean;
   requireConfirmedCounts?: boolean;
 };
@@ -4650,37 +4652,57 @@ export function generateQuotationBoq(
     const widest = floors.reduce((a, b) =>
       b.lengthFeet * b.widthFeet > a.lengthFeet * a.widthFeet ? b : a,
     );
-    if (s.parapetHeightFeet > 0) {
+    const roofArea = widest.lengthFeet * widest.widthFeet;
+    const hasParapet = s.parapetHeightFeet > 0;
+    const topIsSmaller = top.lengthFeet * top.widthFeet < roofArea;
+    const measuredWaterproofing = input.terraceWaterproofingSqft;
+    const waterproofingArea =
+      measuredWaterproofing ?? (hasParapet ? round(roofArea, 0) : 0);
+    const hasWaterproofing = waterproofingArea > 0;
+    if (hasParapet || hasWaterproofing) {
       const edge = 2 * (widest.lengthFeet + widest.widthFeet);
-      const topIsSmaller =
-        top !== widest &&
-        top.lengthFeet * top.widthFeet < widest.lengthFeet * widest.widthFeet;
       const perimeter =
         edge + (topIsSmaller ? 2 * (top.lengthFeet + top.widthFeet) : 0);
       const area = perimeter * s.parapetHeightFeet;
       const volume = area * (s.parapetWallIn / 12) * CUM_PER_CFT;
+      const waterproofing: GeneratedOutput = {
+        name: 'Terrace waterproofing',
+        material: 'waterproofing',
+        quantity: waterproofingArea,
+        unit: 'sqft',
+        source:
+          measuredWaterproofing !== undefined
+            ? 'Measured terrace and roof'
+            : topIsSmaller
+              ? 'Open terrace and top roof'
+              : 'Top roof',
+      };
+      const parapetName = `parapet wall (${s.parapetHeightFeet} ft)`;
+      const name = hasParapet
+        ? parapetName + (hasWaterproofing ? ' + terrace waterproofing' : '')
+        : 'terrace waterproofing';
       drafts.push({
         origin: 'quotation-structure',
         draft: {
-          name: `${top.name}: parapet wall (${s.parapetHeightFeet} ft) + terrace waterproofing`,
+          name: `${top.name}: ${name}`,
           section: top.name,
-          kind: 'quote-parapet',
+          kind: hasParapet ? 'quote-parapet' : 'quote-terrace-waterproofing',
           unit: 'sqft',
-          inputs: {
-            parapetFeet: round(perimeter, 1),
-            heightFeet: s.parapetHeightFeet,
-            thickness: `${s.parapetWallIn} in`,
-          },
+          inputs: hasParapet
+            ? {
+                parapetFeet: round(perimeter, 1),
+                heightFeet: s.parapetHeightFeet,
+                thickness: `${s.parapetWallIn} in`,
+              }
+            : { areaSqft: waterproofingArea },
           outputs: [
-            wallOutput('parapet wall', s.parapetWallIn, area, s),
-            ...brickworkOutputs(volume, 0, 2 * area, s),
-            {
-              name: 'Terrace waterproofing',
-              material: 'waterproofing',
-              quantity: round(widest.lengthFeet * widest.widthFeet, 0),
-              unit: 'sqft',
-              source: topIsSmaller ? 'Open terrace and top roof' : 'Top roof',
-            },
+            ...(hasParapet
+              ? [
+                  wallOutput('parapet wall', s.parapetWallIn, area, s),
+                  ...brickworkOutputs(volume, 0, 2 * area, s),
+                ]
+              : []),
+            ...(hasWaterproofing ? [waterproofing] : []),
           ],
         },
       });
@@ -5014,11 +5036,10 @@ export function generateQuotationBoq(
           .join(' + ')
       : `${fc.windows} windows × ${s.windowSqft} sq ft`;
     const living = livingSqft(floor);
-    const parking = strict
-      ? (counts.finishes?.[floor.name]?.parkingFlooringSqft ?? 0)
-      : (floor.parkingSqft ?? 0);
-    // --- Tiles from the rooms / sizes entered, else estimates ---------
     const fin = counts.finishes?.[floor.name];
+    const parking =
+      fin?.parkingFlooringSqft ?? (strict ? 0 : (floor.parkingSqft ?? 0));
+    // --- Tiles from the rooms / sizes entered, else estimates ---------
     const rooms = (fin?.rooms ?? []).filter(
       (room) => room.lengthFeet > 0 && room.widthFeet > 0,
     );
@@ -5152,7 +5173,7 @@ export function generateQuotationBoq(
     };
     const interiorPaint =
       walls.internalPlaster +
-      (strict ? (fin?.ceilingPaintSqft ?? 0) : floor.areaSqft);
+      (fin?.ceilingPaintSqft ?? (strict ? 0 : floor.areaSqft));
     const exteriorPaint = walls.externalPlaster;
     // Staircase flooring: treads and risers of each flight plus the landing.
     const risers = ceil((floor.heightFeet * 12) / s.stairRiserIn);
@@ -5379,7 +5400,7 @@ export function generateQuotationBoq(
           round(stairGranite * tileWaste, 1),
           'sqft',
           'staircase_granite',
-          strict
+          fin?.staircaseGraniteSqft !== undefined
             ? 'Measured area'
             : `${risers} steps × ${s.stairWidthFeet} ft + landing`,
         ),

@@ -1,9 +1,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { after } from 'next/server';
 import {
-  ensureMetaLeadForm,
   metaLeadConfig,
   processMetaLead,
+  recordMetaLeadDelivery,
 } from '@/lib/meta-leads';
 
 export const dynamic = 'force-dynamic';
@@ -34,9 +34,9 @@ export async function GET(request: Request) {
 }
 
 /**
- * Meta pushes a `leadgen` change the moment someone submits a lead form.
- * The signed envelope is acknowledged immediately, then each lead is fetched
- * and imported once after the response so Meta never times out on automation.
+ * Persist each signed lead receipt before acknowledging it. Graph fetching
+ * and WhatsApp automation run after the response, with bounded retries.
+ * A pending receipt remains recoverable even if this process stops.
  */
 export async function POST(request: Request) {
   const secret = metaLeadConfig().appSecret;
@@ -64,6 +64,8 @@ export async function POST(request: Request) {
   } catch {
     return new Response('Invalid payload', { status: 400, headers });
   }
+  if (!body || typeof body !== 'object')
+    return new Response('Invalid payload', { status: 400, headers });
   if (body.object !== 'page' || !Array.isArray(body.entry))
     return Response.json({ received: true }, { status: 200, headers });
 
@@ -75,41 +77,54 @@ export async function POST(request: Request) {
   for (const entry of body.entry) {
     for (const change of Array.isArray(entry?.changes) ? entry.changes : []) {
       if (change?.field !== 'leadgen') continue;
-      deliveries.push({
+      const delivery = {
         pageId: String(entry?.id ?? ''),
         leadgenId: String(change.value?.leadgen_id ?? ''),
         formId: String(change.value?.form_id ?? ''),
-      });
+      };
+      if (Object.values(delivery).every((id) => /^\d{5,32}$/.test(id)))
+        deliveries.push(delivery);
     }
   }
 
-  // Meta treats a webhook as rejected when acknowledgement takes too long.
-  // Verify and acknowledge the signed envelope immediately, then finish the
-  // Graph fetch, CRM import and optional WhatsApp automation after the response.
-  after(async () => {
-    for (const { pageId, leadgenId, formId } of deliveries) {
-      try {
-        // Provision a newly-created form on first delivery. This keeps the
-        // Page subscription working for future forms without requiring the
-        // owner to reconnect every form manually.
-        await ensureMetaLeadForm({ pageId, formId });
-        await processMetaLead({
-          leadgenId,
-          formId,
-          notify: true,
-        });
-      } catch (error) {
-        console.error('Meta lead processing failed after acknowledgement', {
-          pageId,
-          formId,
-          leadgenId,
-          error: error instanceof Error ? error.message : 'Unknown error',
-        });
-      }
+  const pending: typeof deliveries = [];
+  const seen = new Set<string>();
+  try {
+    for (const delivery of deliveries) {
+      const key = JSON.stringify(delivery);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (await recordMetaLeadDelivery(delivery)) pending.push(delivery);
     }
-  });
+  } catch {
+    // No acknowledgement until the receipt is durable. Meta can redeliver.
+    return new Response('Unavailable', { status: 503, headers });
+  }
+  if (pending.length)
+    after(async () => {
+      for (const { pageId, leadgenId, formId } of pending) {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            await processMetaLead({ leadgenId, formId, notify: true });
+            break;
+          } catch {
+            if (attempt === 2) {
+              console.error('Meta lead processing remains pending', {
+                pageId,
+                formId,
+                leadgenId,
+              });
+            } else {
+              await new Promise((resolve) =>
+                setTimeout(resolve, (attempt + 1) * 250),
+              );
+            }
+          }
+        }
+      }
+    });
   return Response.json(
-    { received: true, deliveries: deliveries.length },
+    { received: true, deliveries: pending.length },
     { status: 200, headers },
   );
 }

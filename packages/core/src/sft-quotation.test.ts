@@ -406,3 +406,22 @@ describe('quoted structural floors', () => {
     ).toEqual(['Ground Floor', 'First Floor']);
   });
 });
+
+describe('quoted slab thickness', () => {
+  it('round trips fractional inches without changing billed area', () => {
+    const result = calculateSftEstimate({
+      ...schedule,
+      slabThicknessIn: '5.25',
+    });
+    const saved = parseSftEstimate(encodeSftEstimate(result));
+    expect(saved?.slabThicknessIn).toBe('5.25');
+    expect(saved?.total).toBe(calculateSftEstimate(schedule).total);
+  });
+
+  it('rejects malformed, out-of-range and over-precise inputs', () => {
+    for (const slabThicknessIn of ['2.99', '12.01', '5x5', '5.255'])
+      expect(() =>
+        calculateSftEstimate({ ...schedule, slabThicknessIn }),
+      ).toThrow();
+  });
+});

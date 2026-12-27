@@ -1,0 +1,18 @@
+// CI-only routing for two exact, already locked Foojay plugin coordinates.
+// Maven Central HTTP 429 can abort lookup before the official Plugin Portal.
+// Keep other dependency sources unchanged. Non-exclusive filtering avoids
+// restricting repositories declared by Android build scripts.
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+gradle.beforeSettings { settings ->
+    settings.pluginManagement.repositories.configureEach { repository ->
+        if (repository instanceof MavenArtifactRepository &&
+                repository.name in ['MavenRepo', 'Google']) {
+            repository.content {
+                excludeVersion('org.gradle.toolchains.foojay-resolver-convention',
+                    'org.gradle.toolchains.foojay-resolver-convention.gradle.plugin', '1.0.0')
+                excludeVersion('org.gradle.toolchains', 'foojay-resolver', '1.0.0')
+            }
+        }
+    }
+}

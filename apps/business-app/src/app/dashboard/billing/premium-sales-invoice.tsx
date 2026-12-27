@@ -16,6 +16,7 @@ import type { InvoiceCustomer } from './customer-choices';
 import './premium-sales-invoice.css';
 
 type Props = {
+  bundledDraft?: string;
   profile: GstBusinessProfile;
   standard: GstInvoiceAppearance;
   existing: GstDocument | null;
@@ -56,6 +57,7 @@ const currencyTotal = (line: GstLine) =>
 
 export function PremiumSalesInvoice({
   profile,
+  bundledDraft,
   standard,
   existing,
   stageContext,
@@ -398,12 +400,13 @@ export function PremiumSalesInvoice({
       setLines(v.lines);
       setNotes(v.notes);
     },
+    bundledDraft,
   );
   return (
     <form
       ref={billForm}
       onSubmit={submitDraft}
-      action={saveGstDocument}
+      action={bundledDraft === undefined ? saveGstDocument : undefined}
       className="psi-shell"
     >
       {draftMessage && <p role="status">{draftMessage}</p>}

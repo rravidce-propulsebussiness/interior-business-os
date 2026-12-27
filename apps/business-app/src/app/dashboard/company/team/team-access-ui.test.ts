@@ -54,7 +54,7 @@ describe('premium Team & Access replaces legacy page without duplicating HR', ()
     ])
       expect(ui).toContain(label);
     expect(css).toContain('.team-mobile-members');
-    expect(css).toContain('@media(max-width:760px)');
+    expect(css).toMatch(/@media\s*\(max-width:\s*760px\)/);
     expect(ui).toContain('team-table-wrap');
     expect(ui).toContain('team-detail');
   });
@@ -64,9 +64,11 @@ describe('premium Team & Access replaces legacy page without duplicating HR', ()
     expect(ui).not.toContain('recordEmployeeSalary(');
     expect(ui).not.toContain('saveEmployeeProof(');
     expect(ui).toContain('href="/dashboard/employees"');
-    expect(navigation).toContain(
-      "label:'Employees',href:'/dashboard/employees'",
+    expect(navigation).toMatch(
+      /label:\s*'Employees',\s*href:\s*'\/dashboard\/employees'/,
     );
-    expect(navigation).toContain("label:'Team',href:'/dashboard/company/team'");
+    expect(navigation).toMatch(
+      /label:\s*'Team',\s*href:\s*'\/dashboard\/company\/team'/,
+    );
   });
 });

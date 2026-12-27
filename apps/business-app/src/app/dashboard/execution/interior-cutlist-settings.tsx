@@ -1,9 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { phoneOffline, hasPhone, access, phoneRows } from '../phone-editor';
-import { useMemo, useState, useEffect } from 'react';
+import {
+  phoneOffline,
+  hasPhone,
+  cutlistWriter,
+  phoneRows,
+} from '../phone-editor';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import { saveInteriorDefaults } from './cutlist/actions';
+import { openCutlistDefaults } from './phone-cutlist-session';
 import {
   CUTLIST_ITEMS,
   DEFAULT_CUTLIST_OPTIONS,
@@ -128,9 +134,11 @@ function holeDefaults(
 export function InteriorCutlistSettings({
   initialOptions = DEFAULT_CUTLIST_OPTIONS,
   canEdit = false,
+  bundled = false,
 }: {
   initialOptions?: CutlistBuildOptions;
   canEdit?: boolean;
+  bundled?: boolean;
 }) {
   const [options, setOptions] = useState<CutlistBuildOptions>(() =>
     resolveCutlistOptions(initialOptions),
@@ -144,23 +152,52 @@ export function InteriorCutlistSettings({
   const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
+  const [session, setSession] = useState<ReturnType<
+    typeof openCutlistDefaults
+  > | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  const savedDraft = useRef('');
+  const draftAttempt = useRef(0);
+  const openedOptions = useRef(initialOptions);
 
   useEffect(() => {
-    if (!hasPhone() || !phoneOffline()) return;
+    if (!canEdit || (!bundled && (!hasPhone() || !phoneOffline()))) return;
     let active = true;
+    const write = cutlistWriter();
     void phoneRows()
       .then((rows) => {
-        const row = rows.find(
-          (r) => r.kind === 'defaults' && r.state === 'draft',
+        if (!hasPhone()) throw Error('Phone storage unavailable.');
+        const opened = openCutlistDefaults(
+          rows,
+          resolveCutlistOptions(openedOptions.current),
+          write,
         );
-        if (active && row)
-          setOptions(resolveCutlistOptions(row.input as CutlistBuildOptions));
+        if (active) {
+          savedDraft.current = JSON.stringify(opened.initial);
+          setOptions(opened.initial);
+          setSession(opened);
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setUnavailable(true);
+      });
     return () => {
       active = false;
     };
-  }, []);
+  }, [bundled, canEdit]);
+  useEffect(() => {
+    if (!session || !canEdit) return;
+    const serialized = JSON.stringify(options);
+    if (savedDraft.current === serialized) return;
+    savedDraft.current = serialized;
+    const attempt = ++draftAttempt.current;
+    void session.save(options).catch(() => {
+      if (attempt === draftAttempt.current)
+        setMessage(
+          'Draft not saved. Keep this form open and retry Save settings after checking storage and other saved changes.',
+        );
+    });
+  }, [session, options, canEdit]);
   const templates = useMemo(() => panelTemplatesFor(unitKey), [unitKey]);
   const selectedTemplate =
     templates.find((template) => template.code === selectedTemplateCode) ??
@@ -272,21 +309,12 @@ export function InteriorCutlistSettings({
     setPending(true);
     setMessage('');
     try {
-      if (hasPhone() && phoneOffline()) {
-        await access((rows) => {
-          const saved = rows.find(
-            (r) => r.kind === 'defaults' && r.state === 'draft',
-          );
-          if (saved) saved.input = { ...options };
-          else
-            rows.push({
-              key: crypto.randomUUID(),
-              label: 'Cutlist settings',
-              kind: 'defaults',
-              state: 'draft',
-              input: { ...options },
-            });
-        });
+      if (bundled || (hasPhone() && phoneOffline())) {
+        if (!session || unavailable)
+          throw Error('Reopen to verify saved settings.');
+        await session.save(options);
+        savedDraft.current = JSON.stringify(options);
+        setSaved(true);
         setMessage(
           'Saved on this phone. Review in Settings before applying to the company.',
         );
@@ -347,6 +375,15 @@ export function InteriorCutlistSettings({
       holeRules.map((rule, current) =>
         current === index ? { ...rule, ...change } : rule,
       ),
+    );
+
+  if (bundled && canEdit && !session)
+    return (
+      <p role={unavailable ? 'alert' : 'status'}>
+        {unavailable
+          ? 'Could not verify the saved workshop settings. Reopen to check your phone copy before editing.'
+          : 'Checking saved workshop settings…'}
+      </p>
     );
 
   return (

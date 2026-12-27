@@ -1,9 +1,11 @@
 'use client';
 
 import { useId, useState } from 'react';
+import Link from 'next/link';
 import {
   defaultStageRequirements,
   reconcileStageExecutionFlow,
+  renameStageRequirement,
   type StageRequirements,
 } from '@business-os/core/quotation-stage-requirements';
 import { milestoneConstructionStages } from '@business-os/core/construction-payment-schedule';
@@ -34,6 +36,7 @@ const fields = [
 type Field = (typeof fields)[number]['key'];
 
 function Section({
+  code,
   field,
   title,
   hint,
@@ -43,6 +46,7 @@ function Section({
   onUpdate,
   editable,
 }: {
+  code: string;
   field: Field;
   title: string;
   hint: string;
@@ -69,43 +73,25 @@ function Section({
 
   const saveEdit = () => {
     if (editing === null) return;
-    const entered = draft.replace(/\s+/g, ' ').trim();
-    const position = current.indexOf(editing);
-    if (position < 0) {
+    if (!requirements[field].includes(editing)) {
       cancelEdit();
       return;
     }
-    if (entered.length < minimum || entered.length > 180) {
-      setEditError('Enter a name between ' + minimum + ' and 180 characters.');
-      return;
-    }
-    if (
-      current.some(
-        (label, index) =>
-          index !== position && label.toLowerCase() === entered.toLowerCase(),
-      )
-    ) {
-      setEditError('This item is already selected.');
-      return;
-    }
-    if (
-      entered !== editing &&
-      base.some(
-        (label) =>
-          label !== editing && label.toLowerCase() === entered.toLowerCase(),
-      )
-    ) {
-      setEditError(
-        'This standard item is already available. Select it instead.',
+    try {
+      const next = renameStageRequirement(
+        requirements,
+        field,
+        editing,
+        draft,
+        code,
       );
-      return;
+      if (next !== requirements) onUpdate(next);
+      cancelEdit();
+    } catch (error) {
+      setEditError(
+        error instanceof Error ? error.message : 'Unable to rename this item.',
+      );
     }
-    if (entered !== editing) {
-      const updated = [...current];
-      updated[position] = entered;
-      onUpdate({ ...requirements, [field]: updated });
-    }
-    cancelEdit();
   };
 
   const add = () => {
@@ -133,6 +119,15 @@ function Section({
           ? ' · Required structural checks cannot be removed or renamed.'
           : ''}
       </p>
+      {field === 'materials' && (
+        <p className="qs-stage-requirements-foot">
+          Plan major supplier materials here, then confirm quantities, grades
+          and brands in Materials &amp; orders. Record small site purchases and
+          miscellaneous costs in{' '}
+          <Link href="/dashboard/finance?tab=expenses">Finance → Expenses</Link>
+          . This quotation plan does not create purchase orders or expenses.
+        </p>
+      )}
       <div className="qs-stage-requirements-items">
         {current.map((label, index) => {
           const required = locked && base.includes(label);
@@ -323,6 +318,7 @@ export function StageRequirementsEditor({
         {fields.map((section) => (
           <Section
             key={section.key}
+            code={code}
             field={section.key}
             title={section.title}
             hint={section.hint}

@@ -1,3 +1,11 @@
+import {
+  Header,
+  SettingsHeading,
+  SettingsDetail,
+  tabs,
+} from './settings-detail';
+import { sourceSchema } from './source-profile';
+import { settingsSections } from './sections';
 /* eslint-disable @next/next/no-img-element -- Private, data, and object URL media previews require native img elements; react-hook-form watch is used in this render branch. */
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -23,37 +31,9 @@ import './settings.css';
 import { InvoiceTemplateSelector } from './template-selector';
 import { ResetTestDataPanel } from './reset-test-data-panel';
 import { ConstructionPaymentDefaults } from './construction-payment-defaults';
-import { SettingsHome, type SettingSection } from './settings-home';
+import { SettingsHome } from './settings-home';
 
 export const dynamic = 'force-dynamic';
-type Tab =
-  | 'company'
-  | 'branding'
-  | 'invoice'
-  | 'documents'
-  | 'payments'
-  | 'team'
-  | 'preferences';
-const tabs: { id: Tab; label: string; icon: string }[] = [
-  { id: 'company', label: 'Company Details', icon: '▣' },
-  { id: 'branding', label: 'Branding', icon: '◈' },
-  { id: 'invoice', label: 'Invoice & GST', icon: '▤' },
-  { id: 'documents', label: 'Documents', icon: '▧' },
-  { id: 'payments', label: 'Workflow', icon: '♧' },
-  { id: 'team', label: 'Team & Access', icon: '♙' },
-  { id: 'preferences', label: 'Preferences', icon: '⚙' },
-];
-const sourceSchema = z.object({
-  description: z.string().nullable().optional(),
-  phone: z.string().nullable().optional(),
-  services: z
-    .array(z.object({ industry: z.string(), service: z.string() }))
-    .optional(),
-  locations: z
-    .array(z.object({ city: z.string(), state: z.string() }))
-    .optional(),
-  syncedAt: z.string(),
-});
 const identitySchema = z.object({
   tradeName: z.string().optional(),
   businessType: z.string().optional(),
@@ -105,40 +85,6 @@ function Field({
         placeholder={placeholder}
       />
     </label>
-  );
-}
-function Header({
-  icon,
-  title,
-  detail,
-  extra,
-}: {
-  icon: string;
-  title: string;
-  detail: string;
-  extra?: React.ReactNode;
-}) {
-  return (
-    <div className="us-card-heading">
-      <span className="us-card-icon">{icon}</span>
-      <div>
-        <h2>{title}</h2>
-        <p>{detail}</p>
-      </div>
-      {extra && <div className="us-extra">{extra}</div>}
-    </div>
-  );
-}
-function Cards({ items }: { items: { label: string; href: string }[] }) {
-  return (
-    <div className="us-link-cards">
-      {items.map((i) => (
-        <Link key={i.href} href={i.href}>
-          {i.label}
-          <b>→</b>
-        </Link>
-      ))}
-    </div>
   );
 }
 export default async function SettingsPage({
@@ -367,216 +313,7 @@ export default async function SettingsPage({
     { label: 'Settings', href: '/dashboard/settings', icon: 'settings' },
   ];
 
-  const canTeam = has('team.view') || has('role.view');
-  const canViewInvoice = canBilling || has('billing.view');
-  const sections: SettingSection[] = [
-    {
-      id: 'business',
-      title: 'Business & Company',
-      description:
-        'Manage your company profile, branding and compliance details.',
-      icon: 'company',
-      cards: [
-        {
-          id: 'company',
-          title: 'Company Details',
-          description:
-            'Basic information, address, contact details and bank details',
-          icon: 'company',
-          tone: 'orange',
-          href: '/dashboard/settings?tab=company',
-        },
-        ...(canBrand
-          ? ([
-              {
-                id: 'branding',
-                title: 'Branding',
-                description: 'Logo, colour theme and document appearance',
-                icon: 'branding',
-                tone: 'rose',
-                href: '/dashboard/settings?tab=branding#brand-identity',
-              },
-            ] as const)
-          : []),
-        ...(canViewInvoice
-          ? ([
-              {
-                id: 'invoice',
-                title: 'Invoice & GST',
-                description:
-                  'GST details, invoice settings, numbering and payment terms',
-                icon: 'invoice',
-                tone: 'purple',
-                href: '/dashboard/settings?tab=invoice',
-              },
-            ] as const)
-          : []),
-      ],
-    },
-    {
-      id: 'construction',
-      title: 'Project & Construction',
-      description:
-        'Set up construction templates, payment stages and site workflows.',
-      icon: 'preferences',
-      cards: [
-        {
-          id: 'payments',
-          title: 'Project Workflow',
-          description:
-            'Payment milestones, ordered work, site checks, work guides and QC videos',
-          icon: 'payments',
-          tone: 'orange',
-          href: '/dashboard/settings?tab=payments#company-payment-stages',
-        },
-        ...(canBrand
-          ? ([
-              {
-                id: 'quote-settings',
-                title: 'Quote Settings',
-                description: 'Terms, conditions and quotation preferences',
-                icon: 'quote',
-                tone: 'green',
-                href: '/dashboard/settings?tab=branding#quotation-template-settings',
-              },
-            ] as const)
-          : []),
-      ],
-    },
-    {
-      id: 'people',
-      title: 'People & Access',
-      description: 'Manage your team, client communication and permissions.',
-      icon: 'team',
-      cards: [
-        ...(canTeam
-          ? ([
-              {
-                id: 'team',
-                title: 'Team & Permissions',
-                description: 'Team members, roles and access control',
-                icon: 'team',
-                tone: 'purple',
-                href: '/dashboard/settings?tab=team',
-              },
-            ] as const)
-          : []),
-        ...(has('project.view', 'projects')
-          ? ([
-              {
-                id: 'clients',
-                title: 'Client Portal',
-                description:
-                  'Client access, sharing and communication by project',
-                icon: 'client',
-                tone: 'mint',
-                href: '/dashboard/projects',
-              },
-            ] as const)
-          : []),
-        ...(has('notification.manage_preferences')
-          ? ([
-              {
-                id: 'notifications',
-                title: 'Notifications',
-                description: 'Email, SMS and in-app notification preferences',
-                icon: 'notifications',
-                tone: 'rose',
-                href: '/dashboard/notifications/preferences',
-              },
-            ] as const)
-          : []),
-      ],
-    },
-    {
-      id: 'documents',
-      title: 'Documents & Templates',
-      description: 'Manage document templates, reports and file settings.',
-      icon: 'documents',
-      cards: [
-        {
-          id: 'doc-templates',
-          title: 'Document Templates',
-          description: 'Agreements, BOQs, checklists and other documents',
-          icon: 'documents',
-          tone: 'blue',
-          href: '/dashboard/settings?tab=documents',
-        },
-        {
-          id: 'storage',
-          title: 'File Storage',
-          description: 'Document folders, naming and upload settings',
-          icon: 'storage',
-          tone: 'purple',
-        },
-        ...(has('report.view') || has('billing.view')
-          ? ([
-              {
-                id: 'reports',
-                title: 'Reports & Exports',
-                description:
-                  'Download formats, report content and export options',
-                icon: 'reports',
-                tone: 'amber',
-                href: '/dashboard/reports',
-              },
-            ] as const)
-          : []),
-      ],
-    },
-    {
-      id: 'system',
-      title: 'System & Preferences',
-      description: 'General application settings and customisation.',
-      icon: 'preferences',
-      cards: [
-        {
-          id: 'preferences',
-          title: 'Preferences',
-          description: 'Language, date format, units and other preferences',
-          icon: 'preferences',
-          tone: 'rose',
-          href: '/dashboard/settings?tab=preferences',
-        },
-        ...(has('automation.manage')
-          ? ([
-              {
-                id: 'integrations',
-                title: 'Integrations',
-                description:
-                  'Automations, communication and service connections',
-                icon: 'integrations',
-                tone: 'blue',
-                href: '/dashboard/automations/settings',
-              },
-            ] as const)
-          : []),
-        {
-          id: 'backups',
-          title: 'Data & Backup',
-          description: 'Data export, backup and restore',
-          icon: 'backup',
-          tone: 'amber',
-        },
-        {
-          id: 'subscription',
-          title: 'Subscription & Billing',
-          description: 'Business OS plan details and billing',
-          icon: 'subscription',
-          tone: 'purple',
-          href: '/dashboard/billing',
-        },
-        {
-          id: 'activity',
-          title: 'Activity Log',
-          description: 'Recent account activity and configuration changes',
-          icon: 'activity',
-          tone: 'orange',
-        },
-      ],
-    },
-  ];
-
+  const sections = settingsSections(has);
   const logo =
     typeof branding.logo_data_uri === 'string' &&
     /^data:image\/(?:png|jpeg);base64,/.test(branding.logo_data_uri)
@@ -597,20 +334,7 @@ export default async function SettingsPage({
         {tab === null ? (
           <SettingsHome sections={sections} />
         ) : tab === 'payments' ? null : (
-          <div className="ush-detail-heading">
-            <Link
-              href="/dashboard/settings"
-              className="ush-back"
-              aria-label="Back to all settings"
-            >
-              ← <span>All Settings</span>
-            </Link>
-            <div className="ush-detail-current">
-              <span>Settings</span>
-              <span aria-hidden="true">›</span>
-              <strong>{tabs.find((item) => item.id === tab)?.label}</strong>
-            </div>
-          </div>
+          <SettingsHeading tab={tab} />
         )}
         {params.status && tab === 'company' && (
           <p
@@ -1089,35 +813,7 @@ export default async function SettingsPage({
             </aside>
           </div>
         )}
-        {tab === 'documents' && (
-          <section className="us-card us-wide">
-            <Header
-              icon="▧"
-              title="Documents & Records"
-              detail="Secure company documents remain in their existing modules."
-            />
-            <Cards
-              items={[
-                {
-                  label: 'Quotation PDFs and approvals',
-                  href: '/dashboard/quotations',
-                },
-                {
-                  label: 'Invoices and purchase bills',
-                  href: '/dashboard/finance',
-                },
-                {
-                  label: 'Project plans, contracts and attachments',
-                  href: '/dashboard/projects',
-                },
-              ]}
-            />
-            <p className="us-info">
-              No duplicate document store or permission bypass is created in
-              Settings.
-            </p>
-          </section>
-        )}
+        {tab === 'documents' && <SettingsDetail tab={tab} />}
         {tab === 'payments' && (
           <div className="wf-shell" id="company-payment-stages">
             {workflowResult.error ? (
@@ -1159,60 +855,16 @@ export default async function SettingsPage({
             )}
           </div>
         )}
-        {tab === 'team' && (
-          <section className="us-card us-wide">
-            <Header
-              icon="♙"
-              title="Team & Access"
-              detail="Manage employees, roles and permissions."
-            />
-            <Cards
-              items={[
-                {
-                  label: 'Manage team and invitations',
-                  href: '/dashboard/company/team',
-                },
-              ]}
-            />
-          </section>
-        )}
-        {tab === 'preferences' && (
-          <section className="us-card us-wide">
-            <Header
-              icon="⚙"
-              title="Workspace Preferences"
-              detail="Your current company defaults."
-            />
-            <div className="us-grid">
-              <div className="us-field">
-                <span>Currency</span>
-                <div className="us-readonly">{org.default_currency}</div>
-              </div>
-              <div className="us-field">
-                <span>Time zone</span>
-                <div className="us-readonly">{org.default_timezone}</div>
-              </div>
-              <div className="us-field">
-                <span>Workspace status</span>
-                <div className="us-readonly">{org.status}</div>
-              </div>
-              <div className="us-field">
-                <span>ProPulse connection</span>
-                <div className="us-readonly">
-                  {synced ? 'Connected' : 'Not connected'}
-                </div>
-              </div>
-            </div>
-            <Cards
-              items={[
-                {
-                  label: 'Automation settings',
-                  href: '/dashboard/automations/settings',
-                },
-                { label: 'Website studio', href: '/dashboard/website' },
-              ]}
-            />
-          </section>
+        {(tab === 'team' || tab === 'preferences') && (
+          <SettingsDetail
+            tab={tab}
+            preferences={{
+              currency: org.default_currency,
+              timeZone: org.default_timezone,
+              status: org.status,
+              connected: Boolean(synced),
+            }}
+          />
         )}
         {tab === 'preferences' && isOwner && canEdit && <ResetTestDataPanel />}
       </main>

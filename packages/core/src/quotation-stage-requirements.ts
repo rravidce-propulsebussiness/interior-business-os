@@ -243,6 +243,58 @@ export function savedStageRequirements(terms: string): StageRequirementsMap {
 export function stripStageRequirements(terms: string): string {
   return terms.replace(MARK, '').trim();
 }
+export type StageRequirementField = 'work' | 'materials' | 'checks' | 'reports';
+
+/** Replace one selected label without changing shared defaults or item references.
+ * Final save validation still enforces the complete stage and quotation contract.
+ */
+export function renameStageRequirement(
+  current: StageRequirements,
+  field: StageRequirementField,
+  original: string,
+  nextTitle: string,
+  instanceCode: string,
+): StageRequirements {
+  const selected = current[field];
+  const position = selected.indexOf(original);
+  if (position < 0) throw new Error('Select an existing entry before editing');
+  const baseline = defaultStageRequirements(instanceCode)[field];
+  const template = milestoneConstructionStages().find(
+    (stage) => stage.code === instanceCode.split('/')[0],
+  );
+  if (
+    field === 'checks' &&
+    template?.holdPoint === 'structural' &&
+    baseline.includes(original)
+  )
+    throw new Error('Required structural inspection cannot be renamed');
+  const entered = nextTitle.replace(/\s+/g, ' ').trim();
+  const minimum = field === 'checks' ? 3 : 2;
+  if (entered.length < minimum || entered.length > 180)
+    throw new Error('Enter a name between ' + minimum + ' and 180 characters.');
+  if (
+    selected.some(
+      (label, index) =>
+        index !== position && label.toLowerCase() === entered.toLowerCase(),
+    )
+  )
+    throw new Error('This item is already selected.');
+  if (
+    entered !== original &&
+    baseline.some(
+      (label) =>
+        label !== original && label.toLowerCase() === entered.toLowerCase(),
+    )
+  )
+    throw new Error(
+      'This standard item is already available. Select it instead.',
+    );
+  if (entered === original) return current;
+  const updated = [...selected];
+  updated[position] = entered;
+  return { ...current, [field]: updated };
+}
+
 export function mergeStageRequirementOverrides(
   all: StageRequirementsMap,
   instanceCode: string,

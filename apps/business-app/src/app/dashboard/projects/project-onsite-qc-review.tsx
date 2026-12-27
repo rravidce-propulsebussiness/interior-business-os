@@ -3,6 +3,8 @@
 import { useActionState, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { recordOnsiteStageQcItem } from './[id]/site/onsite-qc-actions';
+import { usesPhoneDraft } from '../phone-draft-mode';
+import { ProjectStageQcEditor } from './project-stage-qc-editor';
 
 export type QcFinding = {
   id: string;
@@ -58,11 +60,18 @@ function QcItem({
   isOwner: boolean;
 }) {
   const router = useRouter();
+  const local = usesPhoneDraft();
   const latest = records[0];
   const [decision, setDecision] = useState<'passed' | 'failed'>('passed');
   const [photoId, setPhotoId] = useState(latest?.photo_id || fieldPhotoId);
   const [result, submit, pending] = useActionState(
     async (_previous: Result, form: FormData) => {
+      if (usesPhoneDraft())
+        return {
+          saved: false,
+          message:
+            'Open the retained QC finding on this phone before recording inspection evidence.',
+        };
       const res = await recordOnsiteStageQcItem(
         projectId,
         stageId,
@@ -124,104 +133,119 @@ function QcItem({
             Correction required: {latest.notes}
           </p>
         )}
-        {canReview && stageReady && (
-          <form action={submit} className="pv2-qc-review-form">
-            <label>
-              Site QC result
-              <select
-                name="decision"
-                value={decision}
-                onChange={(e) =>
-                  setDecision(e.target.value as 'passed' | 'failed')
-                }
-              >
-                <option value="passed">Pass this QC item</option>
-                <option value="failed">Fail — corrective work required</option>
-              </select>
-            </label>
-            <label>
-              Inspection remarks (optional)
-              <textarea
-                name="notes"
-                rows={2}
-                maxLength={2000}
-                placeholder={
-                  decision === 'failed'
-                    ? 'Add correction details if useful'
-                    : isOwner
-                      ? 'Add what you verified if useful'
-                      : 'Add measurements or observations if useful'
-                }
-              />
-            </label>
-            <label>
-              Site inspection photograph
-              <input
-                type="file"
-                name="file"
-                accept="image/jpeg,image/png,image/webp"
-              />
-            </label>
-            {!!photos.length && (
+        {local ? (
+          <ProjectStageQcEditor
+            key={projectId + ':' + stageId + ':' + index}
+            projectId={projectId}
+            stageId={stageId}
+            index={index}
+          />
+        ) : (
+          canReview &&
+          stageReady && (
+            <form action={submit} className="pv2-qc-review-form">
               <label>
-                Or choose an existing project photograph
+                Site QC result
                 <select
-                  name="photo_id"
-                  value={photoId}
-                  onChange={(e) => setPhotoId(e.target.value)}
+                  name="decision"
+                  value={decision}
+                  onChange={(e) =>
+                    setDecision(e.target.value as 'passed' | 'failed')
+                  }
                 >
-                  <option value="">Select photo evidence</option>
-                  {photos.map((photo) => (
-                    <option key={photo.id} value={photo.id}>
-                      {photo.filename}
-                    </option>
-                  ))}
+                  <option value="passed">Pass this QC item</option>
+                  <option value="failed">
+                    Fail — corrective work required
+                  </option>
                 </select>
               </label>
-            )}
-            {!photos.some((photo) => photo.id === photoId) && (
-              <input type="hidden" name="photo_id" value={photoId} />
-            )}
-            {photoId && (
-              <a
-                className="pv2-qc-photo"
-                href={
-                  '/dashboard/projects/' + projectId + '/site/media/' + photoId
-                }
-                target="_blank"
-                rel="noopener noreferrer"
+              <label>
+                Inspection remarks (optional)
+                <textarea
+                  name="notes"
+                  rows={2}
+                  maxLength={2000}
+                  placeholder={
+                    decision === 'failed'
+                      ? 'Add correction details if useful'
+                      : isOwner
+                        ? 'Add what you verified if useful'
+                        : 'Add measurements or observations if useful'
+                  }
+                />
+              </label>
+              <label>
+                Site inspection photograph
+                <input
+                  type="file"
+                  name="file"
+                  accept="image/jpeg,image/png,image/webp"
+                />
+              </label>
+              {!!photos.length && (
+                <label>
+                  Or choose an existing project photograph
+                  <select
+                    name="photo_id"
+                    value={photoId}
+                    onChange={(e) => setPhotoId(e.target.value)}
+                  >
+                    <option value="">Select photo evidence</option>
+                    {photos.map((photo) => (
+                      <option key={photo.id} value={photo.id}>
+                        {photo.filename}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {!photos.some((photo) => photo.id === photoId) && (
+                <input type="hidden" name="photo_id" value={photoId} />
+              )}
+              {photoId && (
+                <a
+                  className="pv2-qc-photo"
+                  href={
+                    '/dashboard/projects/' +
+                    projectId +
+                    '/site/media/' +
+                    photoId
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  View selected evidence
+                </a>
+              )}
+              <label className="pv2-qc-visit-confirm">
+                <input type="checkbox" name="onsite" value="yes" required />
+                <span>
+                  I personally visited the project site and inspected this item.
+                </span>
+              </label>
+              <button
+                type="submit"
+                className="pv2-button pv2-primary"
+                disabled={pending}
               >
-                View selected evidence
-              </a>
-            )}
-            <label className="pv2-qc-visit-confirm">
-              <input type="checkbox" name="onsite" value="yes" required />
-              <span>
-                I personally visited the project site and inspected this item.
-              </span>
-            </label>
-            <button
-              type="submit"
-              className="pv2-button pv2-primary"
-              disabled={pending}
-            >
-              {pending
-                ? 'Recording QC…'
-                : decision === 'passed'
-                  ? 'Pass QC item'
-                  : 'Fail QC item & request correction'}
-            </button>
-            {result.message && (
-              <p
-                role="status"
-                className={
-                  'pv2-form-feedback ' + (result.saved ? 'good' : 'bad')
-                }
-              >
-                {result.message}
-              </p>
-            )}
-          </form>
+                {pending
+                  ? 'Recording QC…'
+                  : decision === 'passed'
+                    ? 'Pass QC item'
+                    : 'Fail QC item & request correction'}
+              </button>
+              {result.message && (
+                <p
+                  role="status"
+                  className={
+                    'pv2-form-feedback ' + (result.saved ? 'good' : 'bad')
+                  }
+                >
+                  {result.message}
+                </p>
+              )}
+            </form>
+          )
         )}
         {!stageReady && latest?.decision === 'failed' && (
           <p className="pv2-hint">

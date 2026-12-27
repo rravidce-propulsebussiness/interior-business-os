@@ -14,10 +14,17 @@ import { DomainError, idSchema, safeFailure } from '@business-os/shared';
 import { commercialServices } from '../commercial/service';
 import {
   applyPackageFloorHeight,
+  hasPackageFloorHeightSource,
   readPackageFloorHeight,
+  resolveSnapshotFloorHeight,
 } from '../pricing/construction/floor-rate-rules';
 import { snapshotConstructionPackagePdf } from '../pricing/construction/package-pdf-snapshot';
 import { encodeCustomBrandQuote } from '@business-os/core/custom-brand-quote';
+import {
+  quotationSaveFailure,
+  quotationSaveReceipt,
+  type QuotationSaveResult,
+} from './quotation-save-result';
 
 const selectionSchema = z
   .object({
@@ -48,7 +55,7 @@ const editable = async (revisionId: string, needWrite: boolean) => {
   });
   const { data: revision, error } = await s.client
     .from('quotation_revisions')
-    .select('currency,status,version')
+    .select('currency,status,version,project_id')
     .eq('organization_id', s.org)
     .eq('id', revisionId)
     .maybeSingle();
@@ -148,14 +155,35 @@ export async function saveCustomBrandQuote(
   revisionId: string,
   version: number,
   input: unknown,
-): Promise<{ message: string; id?: string; version?: number; total?: string }> {
+): Promise<QuotationSaveResult> {
   try {
     const rid = idSchema.parse(revisionId);
     const values = selectionSchema.parse(input);
-    if (!Number.isInteger(version) || version < 1)
+    if (
+      !Number.isSafeInteger(version) ||
+      version < 1 ||
+      version >= Number.MAX_SAFE_INTEGER
+    )
       throw new DomainError('VALIDATION_FAILED');
     const { s, revision } = await editable(rid, true);
     if (revision.version !== version) throw new DomainError('CONFLICT');
+    const [{ data: project, error: projectError }, industries] =
+      await Promise.all([
+        s.client
+          .from('projects')
+          .select('industry_id')
+          .eq('organization_id', s.org)
+          .eq('id', revision.project_id)
+          .maybeSingle(),
+        s.repository.industries(),
+      ]);
+    if (
+      projectError ||
+      !project ||
+      industries.find((industry) => industry.id === project.industry_id)
+        ?.key !== 'construction'
+    )
+      throw new DomainError('FORBIDDEN');
     const price = await createConstructionRatesRepository(s.client).preview(
       s.org,
       values.ids,
@@ -163,7 +191,13 @@ export async function saveCustomBrandQuote(
     );
     if (
       Number(price.ratePerSqft) <= 0 ||
-      price.options.length !== values.ids.length
+      price.options.length !== values.ids.length ||
+      new Set(price.options.map((option) => option.id)).size !==
+        values.ids.length ||
+      price.options.some(
+        (option) =>
+          !values.ids.includes(option.id) || option.status !== 'active',
+      )
     )
       throw new DomainError('VALIDATION_FAILED');
     const description = encodeCustomBrandQuote({
@@ -207,22 +241,17 @@ export async function saveCustomBrandQuote(
       discount: { kind: 'none', value: '0' },
       estimated_cost_rate: null,
     });
-    const { data: updated } = await s.client
-      .from('quotation_revisions')
-      .select('version')
-      .eq('organization_id', s.org)
-      .eq('id', rid)
-      .maybeSingle();
+    const receipt = quotationSaveReceipt(rid, version, id);
     revalidatePath('/dashboard/quotations', 'layout');
     return {
-      id,
+      ok: true,
+      ...receipt,
       total: price.total,
-      ...(updated?.version ? { version: updated.version } : {}),
       message:
         'Custom package quotation saved with customer-selected brands and locked price snapshot.',
     };
   } catch (error) {
-    return { message: safeFailure(error).message };
+    return quotationSaveFailure(error);
   }
 }
 
@@ -435,9 +464,10 @@ export async function saveFloorwiseSftEstimate(
     // The original company package may have been deleted after this draft
     // was saved. Keep its immutable metadata only when it came from this
     // exact tenant-owned revision, not from user-supplied package details.
-    const originalPackage = existing[0]?.description
-      ? parseSftEstimate(existing[0].description)?.package
-      : undefined;
+    const originalSchedule = existing[0]?.description
+      ? parseSftEstimate(existing[0].description)
+      : null;
+    const originalPackage = originalSchedule?.package;
     const archivedPackage =
       parsed.packageId &&
       !selectedPackage &&
@@ -447,13 +477,38 @@ export async function saveFloorwiseSftEstimate(
     if (parsed.packageId && !selectedPackage && !archivedPackage)
       throw new DomainError('VALIDATION_FAILED');
 
+    const legacyMatches = originalPackage?.id
+      ? []
+      : allPackages.filter(
+          (pkg) =>
+            pkg.code === originalPackage?.code &&
+            pkg.name === originalPackage?.name,
+        );
+    const samePackage = Boolean(
+      originalSchedule &&
+      (originalPackage
+        ? originalPackage.id
+          ? originalPackage.id === parsed.packageId
+          : legacyMatches.length === 1 &&
+            legacyMatches[0]?.id === parsed.packageId
+        : !parsed.packageId),
+    );
+    const originalSections = samePackage
+      ? (originalSchedule?.sections ?? [])
+      : [];
+    const packageFloorHeight = resolveSnapshotFloorHeight(
+      hasPackageFloorHeightSource(originalSections)
+        ? originalSections
+        : (parsed.sections ?? []),
+      readPackageFloorHeight(selectedPackage?.specSections ?? []),
+      parsed.packageFloorHeightFeet ??
+        (samePackage ? originalSchedule?.packageFloorHeightFeet : undefined),
+    );
     const calculated = calculateSftEstimate(
       {
         ...parsed,
-        rows: applyPackageFloorHeight(
-          parsed.rows,
-          readPackageFloorHeight(selectedPackage?.specSections ?? []),
-        ),
+        packageFloorHeightFeet: packageFloorHeight,
+        rows: applyPackageFloorHeight(parsed.rows, packageFloorHeight),
       },
       options.map((o) => ({
         category: o.category,

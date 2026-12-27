@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -21,6 +22,8 @@ import type {
   EmployeeAttendance,
   EmployeeDocument,
 } from './service';
+import { attendanceSession } from './attendance-drafts';
+import type { PhoneRow } from '../phone-editor';
 import './employees.css';
 
 type Tab = 'overview' | 'documents' | 'payroll' | 'attendance';
@@ -119,12 +122,14 @@ export function EmployeeWorkspace({
   payrollMonth,
   canViewSalary,
   canRecordSalary,
+  savedView = false,
 }: {
   employees: EmployeeRecord[];
   attendance: EmployeeAttendance[];
   payrollMonth: string;
   canViewSalary: boolean;
   canRecordSalary: boolean;
+  savedView?: boolean;
 }) {
   const router = useRouter();
   const detailRef = useRef<HTMLElement>(null);
@@ -147,6 +152,27 @@ export function EmployeeWorkspace({
   const [attendanceStatus, setAttendanceStatus] =
     useState<EmployeeAttendance['status']>('present');
   const [attendanceNote, setAttendanceNote] = useState('');
+  const [drafts, setDrafts] = useState<PhoneRow[]>([]);
+  const [token, setToken] = useState('');
+  const session = useMemo(
+    () => (savedView ? attendanceSession(selectedId) : null),
+    [savedView, selectedId],
+  );
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    void session.read().then(
+      (rows) => {
+        if (active) setDrafts(rows);
+      },
+      () => {
+        if (active) setError('Unable to read saved attendance.');
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [session]);
   const [savingProof, setSavingProof] = useState(false);
   const person =
     employees.find((x) => x.id === selectedId) ?? employees[0] ?? null;
@@ -221,6 +247,14 @@ export function EmployeeWorkspace({
     Math.min(page, totalPages) * size,
   );
   const choose = (id: string) => {
+    if (pending) return;
+    if (id !== selectedId) {
+      setToken('');
+      setDrafts([]);
+      setAttendanceNote('');
+      setAttendanceStatus('present');
+      setAttendanceDate(today());
+    }
     setSelectedId(id);
     setTab('overview');
     setNotice('');
@@ -283,16 +317,47 @@ export function EmployeeWorkspace({
   };
   const markAttendance = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!person) return;
+    if (!person || (session && person.id !== selectedId)) return;
     startTransition(async () => {
-      const result = await recordEmployeeAttendance({
+      const values = {
         employeeId: person.id,
         date: attendanceDate,
         status: attendanceStatus,
         notes: attendanceNote,
-      });
+      };
+      if (session) {
+        try {
+          const saved = await session.save(values, token);
+          setToken(saved.token);
+          setDrafts(saved.rows);
+          flash('Draft saved on phone. Attendance has not been posted.');
+        } catch {
+          flash('Check storage and reopen any draft for this date.', false);
+        }
+        return;
+      }
+      const result = await recordEmployeeAttendance(values);
       flash(result.message, result.ok);
       if (result.ok) router.refresh();
+    });
+  };
+  const queueAttendance = () => {
+    if (!session || pending || !person || person.id !== selectedId) return;
+    const values = {
+      employeeId: person.id,
+      date: attendanceDate,
+      status: attendanceStatus,
+      notes: attendanceNote,
+    };
+    startTransition(async () => {
+      try {
+        await session.queue(values, token);
+        setDrafts((rows) => rows.filter((row) => row.input.token !== token));
+        setToken('');
+        flash('Attendance queued. Check sync before assuming it was posted.');
+      } catch {
+        flash('Save or reopen the latest draft before queueing.', false);
+      }
     });
   };
   const makeSalary = () => {
@@ -388,16 +453,26 @@ export function EmployeeWorkspace({
           </span>
           <div>
             <h1>Employees</h1>
-            <p>Manage staff, site teams, payroll and identity records.</p>
+            <p>
+              {savedView
+                ? 'Attendance drafts stay on this phone. Posting and proof review require the connected workspace.'
+                : 'Manage staff, site teams, payroll and identity records.'}
+            </p>
           </div>
         </div>
         <div className="emp-heading-actions">
-          <button className="emp-outline" type="button" onClick={exportCsv}>
+          <button
+            className="emp-outline"
+            type="button"
+            disabled={savedView}
+            onClick={exportCsv}
+          >
             <OwnerIcon name="reports" size={16} /> Export
           </button>
           <button
             className="emp-primary"
             type="button"
+            disabled={savedView}
             onClick={() => {
               setEditor(blank());
               flash('');
@@ -661,6 +736,7 @@ export function EmployeeWorkspace({
                             choose(x.id);
                             setEditor(fromPerson(x));
                           }}
+                          disabled={savedView}
                           aria-label={'Edit ' + x.name}
                         >
                           ⋯
@@ -724,7 +800,7 @@ export function EmployeeWorkspace({
                     ? 'Clear filters to see other employees.'
                     : 'Add your first team member and keep their details together.'}
                 </p>
-                {!employees.length && (
+                {!savedView && !employees.length && (
                   <button
                     className="emp-primary"
                     onClick={() => setEditor(blank())}
@@ -822,7 +898,10 @@ export function EmployeeWorkspace({
                     <section className="emp-detail-section">
                       <header>
                         <h3>Personal Information</h3>
-                        <button onClick={() => setEditor(fromPerson(person))}>
+                        <button
+                          disabled={savedView}
+                          onClick={() => setEditor(fromPerson(person))}
+                        >
                           ✎ Edit
                         </button>
                       </header>
@@ -858,7 +937,10 @@ export function EmployeeWorkspace({
                     <section className="emp-detail-section">
                       <header>
                         <h3>Employment Details</h3>
-                        <button onClick={() => setEditor(fromPerson(person))}>
+                        <button
+                          disabled={savedView}
+                          onClick={() => setEditor(fromPerson(person))}
+                        >
                           ✎ Edit
                         </button>
                       </header>
@@ -934,23 +1016,25 @@ export function EmployeeWorkspace({
                             {d.verification}
                           </span>
                         </div>
-                        <a
-                          href={
-                            '/dashboard/employees/documents/' +
-                            encodeURIComponent(d.id)
-                          }
-                        >
-                          Download
-                        </a>
+                        {!savedView && (
+                          <a
+                            href={
+                              '/dashboard/employees/documents/' +
+                              encodeURIComponent(d.id)
+                            }
+                          >
+                            Download
+                          </a>
+                        )}
                         <div className="emp-document-review">
                           <button
-                            disabled={pending}
+                            disabled={pending || savedView}
                             onClick={() => review(d.id, 'verified')}
                           >
                             ✓ Verify
                           </button>
                           <button
-                            disabled={pending}
+                            disabled={pending || savedView}
                             onClick={() => review(d.id, 'rejected')}
                           >
                             Reject
@@ -958,7 +1042,12 @@ export function EmployeeWorkspace({
                         </div>
                       </article>
                     ))}
-                    <form onSubmit={uploadProof} className="emp-proof-upload">
+                    <form
+                      hidden={savedView}
+                      inert={savedView}
+                      onSubmit={uploadProof}
+                      className="emp-proof-upload"
+                    >
                       <input
                         type="hidden"
                         name="employeeId"
@@ -1026,7 +1115,7 @@ export function EmployeeWorkspace({
                           Number(person.salary) > 0 && (
                             <button
                               className="emp-primary emp-full"
-                              disabled={pending}
+                              disabled={pending || savedView}
                               onClick={makeSalary}
                             >
                               Record this month&apos;s salary
@@ -1053,6 +1142,7 @@ export function EmployeeWorkspace({
                       <h3>Attendance</h3>
                       <input
                         aria-label="Attendance month"
+                        disabled={savedView}
                         type="month"
                         value={payrollMonth}
                         onChange={(e) =>
@@ -1067,6 +1157,24 @@ export function EmployeeWorkspace({
                       Showing {payrollMonth}. Save one status per employee and
                       day.
                     </p>
+                    {savedView &&
+                      drafts.map((row) => (
+                        <button
+                          key={row.key}
+                          className="emp-outline"
+                          disabled={pending}
+                          onClick={() => {
+                            setAttendanceDate(String(row.input.date));
+                            setAttendanceNote(String(row.input.notes));
+                            setAttendanceStatus(
+                              row.input.status as EmployeeAttendance['status'],
+                            );
+                            setToken(String(row.input.token));
+                          }}
+                        >
+                          Open {row.label}
+                        </button>
+                      ))}
                     <form
                       onSubmit={markAttendance}
                       className="emp-attendance-form"
@@ -1078,7 +1186,10 @@ export function EmployeeWorkspace({
                           required
                           max={today()}
                           value={attendanceDate}
-                          onChange={(e) => setAttendanceDate(e.target.value)}
+                          onChange={(e) => {
+                            setToken('');
+                            setAttendanceDate(e.target.value);
+                          }}
                         />
                       </label>
                       <label>
@@ -1107,8 +1218,20 @@ export function EmployeeWorkspace({
                         />
                       </label>
                       <button className="emp-primary" disabled={pending}>
-                        Save attendance
+                        {savedView
+                          ? 'Save attendance draft'
+                          : 'Save attendance'}
                       </button>
+                      {savedView && token && (
+                        <button
+                          type="button"
+                          className="emp-outline"
+                          disabled={pending}
+                          onClick={queueAttendance}
+                        >
+                          Queue attendance for sync
+                        </button>
+                      )}
                     </form>
                     <div className="emp-attendance-history">
                       {employeeAttendance.length ? (
@@ -1148,6 +1271,7 @@ export function EmployeeWorkspace({
                 <button
                   type="button"
                   className="emp-primary"
+                  disabled={savedView}
                   onClick={() => setEditor(fromPerson(person))}
                 >
                   ✎ Edit Employee

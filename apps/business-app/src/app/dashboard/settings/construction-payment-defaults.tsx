@@ -6,6 +6,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useState,
 } from 'react';
 import {
@@ -17,6 +18,17 @@ import {
 } from '@business-os/core/company-construction-defaults';
 import { phoneOffline, hasPhone, access, phoneRows } from '../phone-editor';
 import { saveConstructionPaymentDefaults } from './payment-default-actions';
+import { workflowPreparationRows } from './workflow-preparation';
+import {
+  createWorkflowDraftSession,
+  saveWorkflowPreparation,
+  workflowDraftRevision,
+} from './workflow-draft';
+import {
+  currentWorkflowSource,
+  retainedWorkflowSource,
+  workflowSourceConflict,
+} from './workflow-source';
 import {
   scheduledStageItemDays,
   stageWithUpdatedItems,
@@ -45,7 +57,7 @@ export const industryKeyFromName = (name: string) => {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
-  if (!slug) return '';
+  if (!slug || ['constructor', 'prototype'].includes(slug)) return '';
   return (/^[a-z]/.test(slug) ? slug : `industry-${slug}`)
     .slice(0, 60)
     .replace(/-$/, '');
@@ -332,14 +344,35 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 export function ConstructionPaymentDefaults({
-  canEdit,
+  canEdit: allowedToEdit,
   initial,
   industries,
+  sourceVersions,
+  bundledPreparation = false,
 }: {
   canEdit: boolean;
+  bundledPreparation?: boolean;
+  sourceVersions?: Record<string, string>;
   initial: Record<string, CompanyConstructionStage[]>;
   industries: { key: string; name: string }[];
 }) {
+  const [loadedDraftScope, setLoadedDraftScope] = useState<string | null>(null);
+  const [draftLoadError, setDraftLoadError] = useState('');
+  const [draftLoadAttempt, setDraftLoadAttempt] = useState(0);
+  const [draftSources, setDraftSources] = useState<Record<string, string>>({});
+  const [draftSession] = useState(() =>
+    createWorkflowDraftSession(allowedToEdit, sourceVersions),
+  );
+  useLayoutEffect(() => {
+    draftSession.updateAccess(allowedToEdit, sourceVersions);
+  }, [draftSession, allowedToEdit, sourceVersions]);
+  const draftScope = JSON.stringify([
+    bundledPreparation,
+    allowedToEdit,
+    draftLoadAttempt,
+  ]);
+  const draftsReady = !bundledPreparation || loadedDraftScope === draftScope;
+  const canEdit = allowedToEdit && draftsReady;
   const [industryKey, setIndustryKey] = useState(
     industries[0]?.key ?? 'construction',
   );
@@ -364,6 +397,7 @@ export function ConstructionPaymentDefaults({
   const [autosave] = useState(() =>
     createWorkflowAutosave<CompanyConstructionStage[]>({
       initial,
+      localPreparation: bundledPreparation,
       validate: (rows) => {
         const parsed = companyConstructionStages.safeParse(rows);
         if (parsed.success) return null;
@@ -376,25 +410,58 @@ export function ConstructionPaymentDefaults({
         );
       },
       persist: async (industry, rows) => {
+        draftSession.requireAccess();
+        if (bundledPreparation && !hasPhone())
+          throw Error('Phone storage is unavailable.');
         const form = new FormData();
         form.set('industryKey', industry);
         form.set('rows', JSON.stringify(rows));
-        if (hasPhone() && phoneOffline()) {
+        if (bundledPreparation || (hasPhone() && phoneOffline())) {
+          if (
+            bundledPreparation &&
+            (!workflowPreparationRows.safeParse(rows).success ||
+              JSON.stringify(rows).length > 300000)
+          )
+            throw Error('Phone draft exceeds the supported storage limits.');
+          if (bundledPreparation) {
+            let saved: { revision: string; sourceVersion: string } | undefined;
+            await access((list) => {
+              draftSession.requireAccess();
+              saved = saveWorkflowPreparation(
+                list,
+                industry,
+                rows,
+                draftSession.revision(industry),
+                draftSession.source(industry),
+                () => crypto.randomUUID(),
+              );
+            });
+            if (!saved) throw Error('Phone save was not acknowledged.');
+            draftSession.retain(industry, saved.revision);
+            setDraftSources((current) => ({
+              ...current,
+              [industry]: saved!.sourceVersion,
+            }));
+            return { ok: true, rows, message: 'Saved on phone' };
+          }
           await access((list) => {
+            draftSession.requireAccess();
             const item = list.find(
               (r) =>
                 r.kind === 'workflow' &&
                 r.input.industry === industry &&
-                r.state === 'draft',
+                r.state === 'draft' &&
+                r.input.localPreparation !== true,
             );
-            if (item) item.input = { industry, rows };
+            const input = { industry, rows };
+            if (item) item.input = input;
             else
               list.push({
                 key: crypto.randomUUID(),
                 label: 'Payment stages · ' + industry,
                 kind: 'workflow',
                 state: 'draft',
-                input: { industry, rows },
+                input,
               });
           });
           return { ok: true, rows, message: 'Saved on phone' };
@@ -421,22 +488,80 @@ export function ConstructionPaymentDefaults({
   useEffect(() => {
     autosave.activate();
     let active = true;
-    if (hasPhone() && phoneOffline())
-      void phoneRows()
-        .then((list) => {
-          if (!active) return;
-          for (const r of list)
-            if (
-              r.kind === 'workflow' &&
-              r.state === 'draft' &&
-              typeof r.input.industry === 'string'
-            ) {
-              const stages = companyConstructionStages.safeParse(r.input.rows);
-              if (stages.success)
-                autosave.restore(r.input.industry, stages.data);
+    // Reconcile with phone storage asynchronously. Keep the editor locked
+    // until the current storage read has completed.
+    void Promise.resolve().then(async () => {
+      if (!active) return;
+      if (bundledPreparation) {
+        setDraftLoadError('');
+      }
+      const restoreDrafts =
+        allowedToEdit && hasPhone() && (bundledPreparation || phoneOffline());
+      if (restoreDrafts)
+        await phoneRows()
+          .then((list) => {
+            if (!active) return;
+            const revisions = new Map<string, string>();
+            const restored = new Map<string, CompanyConstructionStage[]>();
+            const sources: Record<string, string> = {};
+            for (const r of list)
+              if (
+                r.kind === 'workflow' &&
+                r.state === 'draft' &&
+                typeof r.input.industry === 'string' &&
+                (r.input.localPreparation === true) === bundledPreparation
+              ) {
+                const schema = bundledPreparation
+                  ? workflowPreparationRows
+                  : companyConstructionStages;
+                const stages = schema.safeParse(r.input.rows);
+                if (
+                  !/^[a-z][a-z0-9-]{0,59}$/.test(r.input.industry) ||
+                  ['constructor', 'prototype'].includes(r.input.industry) ||
+                  !stages.success
+                ) {
+                  if (bundledPreparation)
+                    throw Error(
+                      'A retained workflow could not be read safely.',
+                    );
+                  continue;
+                }
+                const key = r.input.industry;
+                if (bundledPreparation) {
+                  if (revisions.has(key))
+                    throw Error('Multiple saved workflow drafts need review.');
+                  revisions.set(key, workflowDraftRevision(r));
+                  sources[key] = retainedWorkflowSource(r.input.sourceVersion);
+                }
+                restored.set(key, stages.data);
+              }
+            // Validate the complete read before exposing any saved industry.
+            if (bundledPreparation) {
+              draftSession.checkRestore(revisions);
+              setDraftSources(sources);
             }
-        })
-        .catch(() => {});
+            for (const [key, rows] of restored) {
+              autosave.restore(key, rows);
+              setKnownIndustries((current) =>
+                current.some((item) => item.key === key)
+                  ? current
+                  : [...current, { key, name: key }],
+              );
+            }
+            if (bundledPreparation) {
+              setLoadedDraftScope(draftScope);
+              setDraftLoadError('');
+            }
+          })
+          .catch(() => {
+            if (active && bundledPreparation)
+              setDraftLoadError(
+                'Saved workflow drafts could not be read. Retry before editing.',
+              );
+          });
+      else if (bundledPreparation && allowedToEdit)
+        setDraftLoadError('Phone storage is unavailable.');
+    });
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
       if (!autosave.hasPending()) return;
       event.preventDefault();
@@ -448,7 +573,14 @@ export function ConstructionPaymentDefaults({
       active = false;
       autosave.dispose();
     };
-  }, [autosave]);
+  }, [
+    autosave,
+    bundledPreparation,
+    allowedToEdit,
+    draftLoadAttempt,
+    draftScope,
+    draftSession,
+  ]);
 
   const stages = workflows[industryKey] ?? defaultStages(industryKey);
   const industryName =
@@ -456,18 +588,25 @@ export function ConstructionPaymentDefaults({
     'Construction';
   const currentIndex = stages.findIndex((stage) => stage.id === expandedStage);
   const status = saveStatuses[industryKey];
+  const sourceConflict =
+    bundledPreparation &&
+    workflowSourceConflict(
+      draftSources[industryKey],
+      currentWorkflowSource(sourceVersions, industryKey),
+    );
 
   const mutateStages = (
     updater: (rows: CompanyConstructionStage[]) => CompanyConstructionStage[],
     immediate = false,
   ) => {
+    if (!canEdit) return;
     const latest = autosave.getDraft(industryKey) ?? defaultStages(industryKey);
     const next = updater(latest);
     autosave.change(industryKey, next, immediate ? 0 : 700);
     setWorkflows((current) => ({ ...current, [industryKey]: next }));
     setClientError('');
   };
-  const switchIndustry = (key: string) => {
+  const switchIndustry = (key: string, create = false) => {
     if (key === industryKey) return;
     // Flush the previous industry immediately; preserve its draft while the
     // request is in flight, instead of resetting it to an older saved value.
@@ -475,7 +614,7 @@ export function ConstructionPaymentDefaults({
     let next = autosave.getDraft(key);
     if (!next) {
       next = defaultStages(key);
-      autosave.change(key, next, 0);
+      if (canEdit && create) autosave.change(key, next, 0);
       setWorkflows((current) => ({ ...current, [key]: next! }));
     }
     setIndustryKey(key);
@@ -562,6 +701,34 @@ export function ConstructionPaymentDefaults({
       className="wf-editor us-company-stage-editor"
       aria-label="Project workflow settings"
     >
+      {bundledPreparation && allowedToEdit && !draftsReady && (
+        <p role="status">
+          {draftLoadError || 'Reading saved workflow drafts…'}
+          {draftLoadError && (
+            <button
+              type="button"
+              onClick={() => {
+                setDraftLoadError('');
+                setDraftLoadAttempt((attempt) => attempt + 1);
+              }}
+            >
+              Retry loading drafts
+            </button>
+          )}
+        </p>
+      )}
+      {sourceConflict && (
+        <p role="alert">
+          The original company workflow revision is different or unknown. Your
+          phone draft remains saved. Review the source before publishing.
+        </p>
+      )}
+      {bundledPreparation && canEdit && (
+        <p role="status">
+          Changes are saved on this phone for review. They are not published to
+          the company workflow yet.
+        </p>
+      )}
       <div className="wf-toolbar" aria-label="Workflow controls">
         <div
           className="wf-industries"
@@ -599,10 +766,13 @@ export function ConstructionPaymentDefaults({
                   const name = newIndustryName.trim();
                   const key = industryKeyFromName(name);
                   if (!name || !key) return;
-                  if (!knownIndustries.some((item) => item.key === key))
+                  const create = !knownIndustries.some(
+                    (item) => item.key === key,
+                  );
+                  if (create)
                     setKnownIndustries((all) => [...all, { key, name }]);
                   setNewIndustryName('');
-                  switchIndustry(key);
+                  switchIndustry(key, create);
                 }}
               >
                 <Icon name="plus" size={14} />
@@ -624,7 +794,9 @@ export function ConstructionPaymentDefaults({
                 : status.phase === 'saved'
                   ? status.message || 'Saved'
                   : status.phase === 'error'
-                    ? 'Save failed'
+                    ? status.message?.startsWith('Saved on phone.')
+                      ? 'Saved on phone · review'
+                      : 'Save failed'
                     : 'Unsaved'}
             </span>
           )}

@@ -1,25 +1,31 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { LeadCategory } from '../lead-category';
 import { classifyLead } from './lead-category-actions';
+import { queueOnPhone } from '../../../../../lib/mobile-form';
 
 export function LeadCategoryEditor({
   leadId,
   version,
   currentCategory,
   categories,
+  phoneState,
 }: {
   leadId: string;
   version: number;
   currentCategory: LeadCategory;
   categories: LeadCategory[];
+  phoneState?: 'pending' | 'review' | undefined;
 }) {
   const router = useRouter();
+  const categoryId = useId();
   const [category, setCategory] = useState<LeadCategory>(currentCategory);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [queued, setQueued] = useState(false);
+  const held = phoneState || (queued ? 'pending' : undefined);
   if (!categories.length) return null;
 
   return (
@@ -27,11 +33,19 @@ export function LeadCategoryEditor({
       className="crm-lead-category-editor"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (!category || category === currentCategory || busy) return;
+        if (!category || category === currentCategory || busy || held) return;
         setBusy(true);
         setMessage('');
         try {
-          const result = await classifyLead({ leadId, version, category });
+          const input = { leadId, version, category };
+          const pending = queueOnPhone('lead_category', input, leadId, () =>
+            setQueued(true),
+          );
+          if (pending) {
+            setMessage(await pending);
+            return;
+          }
+          const result = await classifyLead(input);
           setMessage(result.message);
           if (result.ok) router.refresh();
         } catch {
@@ -41,10 +55,11 @@ export function LeadCategoryEditor({
         }
       }}
     >
-      <label htmlFor="crm-lead-category">Service category</label>
+      <label htmlFor={categoryId}>Service category</label>
       <div className="crm-lead-category-controls">
         <select
-          id="crm-lead-category"
+          id={categoryId}
+          disabled={busy || Boolean(held)}
           value={category ?? ''}
           onChange={(event) => {
             setCategory(
@@ -66,7 +81,9 @@ export function LeadCategoryEditor({
         </select>
         <button
           type="submit"
-          disabled={busy || !category || category === currentCategory}
+          disabled={
+            busy || Boolean(held) || !category || category === currentCategory
+          }
         >
           {busy ? 'Saving…' : 'Save category'}
         </button>
@@ -76,7 +93,15 @@ export function LeadCategoryEditor({
           Confirm whether this customer needs construction or interior services.
         </p>
       )}
-      {message && <p role="status">{message}</p>}
+      {(held || message) && (
+        <p role="status">
+          {held === 'review'
+            ? 'Service change needs review. Check the saved lead before submitting again.'
+            : held === 'pending'
+              ? 'Service change saved on phone. Pending sync and server confirmation.'
+              : message}
+        </p>
+      )}
     </form>
   );
 }

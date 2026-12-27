@@ -2,7 +2,10 @@ import { describe, it } from 'vitest';
 import { expectSource as expect } from '../source-test-expect';
 import { readFileSync } from 'node:fs';
 const path = (x: string) => new URL(x, import.meta.url);
-const finance = readFileSync(path('../finance/page.tsx'), 'utf8');
+const finance =
+  readFileSync(path('../finance/page.tsx'), 'utf8') +
+  readFileSync(path('../finance/workspace-data.tsx'), 'utf8') +
+  readFileSync(path('../finance/overview.tsx'), 'utf8');
 const css = readFileSync(path('../finance/finance-home.css'), 'utf8');
 const billing = readFileSync(path('./page.tsx'), 'utf8');
 const settings = readFileSync(path('../settings/page.tsx'), 'utf8');

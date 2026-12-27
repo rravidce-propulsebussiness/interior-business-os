@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { POST } from '../app/api/whatsapp/calling/android-push/route';
 
+vi.mock('server-only', () => ({}));
+
 const mocks = vi.hoisted(() => ({
   context: vi.fn(),
   user: vi.fn(),

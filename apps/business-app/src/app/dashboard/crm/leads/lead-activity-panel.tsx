@@ -1,3 +1,4 @@
+import { activityItem } from './activity-items';
 import type { crmServices } from '../service';
 import { resultSchema } from '../service';
 import {
@@ -92,49 +93,7 @@ export async function LeadActivityPanel({
           return [];
         const lead = leadMap.get(row.lead_id);
         if (!lead) return [];
-        const appointment =
-          typeof row.scheduled_at === 'string'
-            ? row.scheduled_at
-            : typeof row.due_at === 'string'
-              ? row.due_at
-              : '';
-        const note =
-          typeof row.notes === 'string'
-            ? row.notes
-            : typeof row.note === 'string'
-              ? row.note
-              : '';
-        const address =
-          kind === 'visit' &&
-          row.site_address &&
-          typeof row.site_address === 'object' &&
-          !Array.isArray(row.site_address) &&
-          'line1' in row.site_address &&
-          typeof row.site_address.line1 === 'string'
-            ? row.site_address.line1
-            : '';
-        const label =
-          kind === 'visit'
-            ? 'Site visit'
-            : typeof row.followup_type === 'string' &&
-                row.followup_type === 'meeting'
-              ? 'Office visit / meeting'
-              : 'Follow-up call';
-        return [
-          {
-            id: row.id,
-            leadId: lead.id,
-            name: lead.name,
-            leadNumber: lead.lead_number ?? '',
-            phone: lead.phone_normalized || lead.phone || '',
-            version: typeof row.version === 'number' ? row.version : 1,
-            kind,
-            label,
-            status: typeof row.status === 'string' ? row.status : '',
-            date: appointment,
-            notes: address ? address + (note ? ' · ' + note : '') : note,
-          } satisfies ActivityQueueItem,
-        ];
+        return [activityItem(row, kind, lead)];
       }),
     )
     .sort((a, b) => a.date.localeCompare(b.date));

@@ -8,7 +8,10 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
+    "dev": "pnpm --filter @business-os/universal start",
+    "dev:web": "pnpm --filter @business-os/universal web",
+    "dev:backend": "pnpm --filter @business-os/business-app dev",
+    "build:v3:web": "pnpm --filter @business-os/universal build:web",
     "automation:worker": "node scripts/automation-worker.mjs",
     "production:start": "node scripts/start-service.mjs",
     "production:smoke": "node scripts/production-smoke.mjs",

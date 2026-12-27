@@ -1,6 +1,8 @@
 'use client';
+import { usesPhoneDraft } from '../phone-draft-mode';
 import { phoneSite } from '../phone-site';
-import { useActionState } from 'react';
+import { useActionState, type ComponentProps } from 'react';
+import { ProjectProcurementEntry } from './project-procurement-entry';
 import { useRouter } from 'next/navigation';
 import {
   saveMaterialOrderPermission,
@@ -10,7 +12,20 @@ import {
 
 type Result = { saved: boolean; message: string };
 const initial: Result = { saved: false, message: '' };
-export function MaterialOrderingAccess({
+export function MaterialOrderingAccess(
+  props: ComponentProps<typeof WebsiteMaterialOrderingAccess>,
+) {
+  return usesPhoneDraft() ? (
+    <ProjectProcurementEntry
+      operation="material_order_permission"
+      projectId={props.projectId}
+      recordId={props.projectId}
+    />
+  ) : (
+    <WebsiteMaterialOrderingAccess {...props} />
+  );
+}
+function WebsiteMaterialOrderingAccess({
   projectId,
   users,
   grants,
@@ -22,6 +37,11 @@ export function MaterialOrderingAccess({
   const router = useRouter();
   const [state, submit, pending] = useActionState(
     async (_p: Result, form: FormData) => {
+      if (usesPhoneDraft())
+        return {
+          saved: false,
+          message: 'Review the current retained ordering permission form.',
+        };
       const r = await saveMaterialOrderPermission(projectId, form);
       if (r.saved) router.refresh();
       return r;
@@ -139,7 +159,7 @@ function DeliveryCommandForm({
             min="0.001"
             step="0.001"
             max="100000000"
-            placeholder="Leave blank if all arrived"
+            placeholder="Leave blank if the received quantity is unknown"
           />
         </label>
       )}
@@ -210,6 +230,7 @@ export function MaterialDeliveryActions({
   canOrder: boolean;
   canReceive: boolean;
 }) {
+  if (usesPhoneDraft()) return null;
   const status = material.status;
   const isMarketplacePending =
     material.source === 'marketplace' &&
@@ -250,7 +271,7 @@ export function MaterialDeliveryActions({
 }
 
 /** Order amount for an outside order that was placed or received without one. */
-export function MaterialOrderAmountForm({
+function HostedMaterialOrderAmountForm({
   projectId,
   materialId,
   amount,
@@ -304,4 +325,12 @@ export function MaterialOrderAmountForm({
       </form>
     </details>
   );
+}
+
+export function MaterialOrderAmountForm(props: {
+  projectId: string;
+  materialId: string;
+  amount: string;
+}) {
+  return usesPhoneDraft() ? null : <HostedMaterialOrderAmountForm {...props} />;
 }

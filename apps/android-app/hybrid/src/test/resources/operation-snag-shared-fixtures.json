@@ -1,0 +1,2769 @@
+{
+  "ids": {
+    "organization": "11111111-1111-4111-8111-111111111111",
+    "actor": "22222222-2222-4222-8222-222222222222",
+    "project": "33333333-3333-4333-8333-333333333333",
+    "record": "44444444-4444-4444-8444-444444444444",
+    "creation": "55555555-5555-4555-8555-555555555555",
+    "created": "abababab-abab-4bab-8bab-abababababab",
+    "vendor": "66666666-6666-4666-8666-666666666666",
+    "peer": "77777777-7777-4777-8777-777777777777",
+    "submission": "88888888-8888-4888-8888-888888888888",
+    "area": "99999999-9999-4999-8999-999999999999"
+  },
+  "cases": [
+    {
+      "tag": "snag_create",
+      "context": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "access": {
+          "schemaVersion": 1,
+          "complete": true,
+          "view": true,
+          "submit": true
+        },
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "creation": {
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "canCreate": true,
+          "blockers": [],
+          "postHandoverCommitment": {
+            "version": 1,
+            "sha256": "e385a5c59379f2dbd06c955b4c4a5cad0147c7fd865ff9335cead556effc9fa3"
+          }
+        },
+        "assignmentContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+        "records": [
+          {
+            "record": {
+              "id": "44444444-4444-4444-8444-444444444444",
+              "organization_id": "11111111-1111-4111-8111-111111111111",
+              "project_id": "33333333-3333-4333-8333-333333333333",
+              "area_id": null,
+              "task_id": null,
+              "inspection_id": null,
+              "number": "SNAG-0001",
+              "title": "Door gap",
+              "description": "Original detail",
+              "priority": "medium",
+              "assigned_to": null,
+              "vendor_id": null,
+              "due_date": null,
+              "status": "open",
+              "resolution": "Original resolution",
+              "verification": "Original verification",
+              "post_handover": false,
+              "version": 1,
+              "created_by": "22222222-2222-4222-8222-222222222222",
+              "created_at": "2026-12-24T01:00:00+00:00",
+              "updated_at": "2026-12-24T01:00:00+00:00"
+            },
+            "actions": [
+              {
+                "operation": "snag_assign",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000b",
+                  "selection": null
+                },
+                "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+                "keptReferences": {
+                  "member": null,
+                  "vendor": null
+                }
+              },
+              {
+                "operation": "snag_in_progress",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000c",
+                  "selection": null
+                }
+              }
+            ],
+            "blockers": []
+          }
+        ],
+        "choices": {
+          "members": [
+            {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "member",
+                "id": "22222222-2222-4222-8222-222222222222",
+                "version": null,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+                "origin": "directory",
+                "recordId": null,
+                "recordVersion": null
+              },
+              "eligible": true,
+              "body": {
+                "label": "Current member"
+              }
+            }
+          ],
+          "vendors": [
+            {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "vendor",
+                "id": "66666666-6666-4666-8666-666666666666",
+                "version": 1,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000004",
+                "origin": "directory",
+                "recordId": null,
+                "recordVersion": null
+              },
+              "eligible": true,
+              "body": {
+                "label": "Active vendor"
+              }
+            }
+          ]
+        },
+        "reason": null
+      },
+      "identity": {
+        "operation": "snag_create",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "mode": "creation",
+        "recordId": "55555555-5555-4555-8555-555555555555"
+      },
+      "values": {
+        "project_id": "33333333-3333-4333-8333-333333333333",
+        "title": " \tDoor gap\n ",
+        "description": "Photo pending",
+        "priority": "low"
+      },
+      "review": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_create",
+        "target": {
+          "snagId": null,
+          "version": 0,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "selection": null
+        },
+        "base": {
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "canCreate": true,
+          "blockers": [],
+          "postHandoverCommitment": {
+            "version": 1,
+            "sha256": "e385a5c59379f2dbd06c955b4c4a5cad0147c7fd865ff9335cead556effc9fa3"
+          }
+        }
+      },
+      "command": {
+        "operation": "snag_create",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": null,
+          "version": 0,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "selection": null
+        },
+        "values": {
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "title": " \tDoor gap\n ",
+          "description": "Photo pending",
+          "priority": "low"
+        }
+      },
+      "source": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_create",
+        "target": {
+          "snagId": null,
+          "version": 0,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "selection": null
+        },
+        "base": {
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "canCreate": true,
+          "blockers": [],
+          "postHandoverCommitment": {
+            "version": 1,
+            "sha256": "e385a5c59379f2dbd06c955b4c4a5cad0147c7fd865ff9335cead556effc9fa3"
+          }
+        }
+      },
+      "receipt": {
+        "operation": "snag_create",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": null,
+          "version": 0,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "selection": null
+        },
+        "values": {
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "title": " \tDoor gap\n ",
+          "description": "Photo pending",
+          "priority": "low"
+        },
+        "ok": true,
+        "submissionId": "88888888-8888-4888-8888-888888888888",
+        "result": {
+          "entity": "project_snags",
+          "id": "abababab-abab-4bab-8bab-abababababab",
+          "version": 1,
+          "status": "open",
+          "record": {
+            "id": "abababab-abab-4bab-8bab-abababababab",
+            "organization_id": "11111111-1111-4111-8111-111111111111",
+            "project_id": "33333333-3333-4333-8333-333333333333",
+            "area_id": null,
+            "task_id": null,
+            "inspection_id": null,
+            "number": "SNAG-0002",
+            "title": "Door gap",
+            "description": "Photo pending",
+            "priority": "low",
+            "assigned_to": null,
+            "vendor_id": null,
+            "due_date": null,
+            "status": "open",
+            "resolution": "",
+            "verification": "",
+            "post_handover": false,
+            "version": 1,
+            "created_by": "22222222-2222-4222-8222-222222222222",
+            "created_at": "2026-12-24T01:00:00+00:00",
+            "updated_at": "2026-12-24T01:00:00+00:00"
+          },
+          "postHandoverCommitment": {
+            "version": 1,
+            "sha256": "e385a5c59379f2dbd06c955b4c4a5cad0147c7fd865ff9335cead556effc9fa3"
+          },
+          "postHandoverWitness": {
+            "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "inputsText": "{\"post_handover\":false}"
+          }
+        }
+      }
+    },
+    {
+      "tag": "snag_assign",
+      "context": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "access": {
+          "schemaVersion": 1,
+          "complete": true,
+          "view": true,
+          "submit": true
+        },
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "creation": {
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "canCreate": true,
+          "blockers": [],
+          "postHandoverCommitment": {
+            "version": 1,
+            "sha256": "e385a5c59379f2dbd06c955b4c4a5cad0147c7fd865ff9335cead556effc9fa3"
+          }
+        },
+        "assignmentContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+        "records": [
+          {
+            "record": {
+              "id": "44444444-4444-4444-8444-444444444444",
+              "organization_id": "11111111-1111-4111-8111-111111111111",
+              "project_id": "33333333-3333-4333-8333-333333333333",
+              "area_id": null,
+              "task_id": null,
+              "inspection_id": null,
+              "number": "SNAG-0001",
+              "title": "Door gap",
+              "description": "Original detail",
+              "priority": "medium",
+              "assigned_to": null,
+              "vendor_id": null,
+              "due_date": null,
+              "status": "open",
+              "resolution": "Original resolution",
+              "verification": "Original verification",
+              "post_handover": false,
+              "version": 1,
+              "created_by": "22222222-2222-4222-8222-222222222222",
+              "created_at": "2026-12-24T01:00:00+00:00",
+              "updated_at": "2026-12-24T01:00:00+00:00"
+            },
+            "actions": [
+              {
+                "operation": "snag_assign",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000b",
+                  "selection": null
+                },
+                "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+                "keptReferences": {
+                  "member": null,
+                  "vendor": null
+                }
+              },
+              {
+                "operation": "snag_in_progress",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000c",
+                  "selection": null
+                }
+              }
+            ],
+            "blockers": []
+          }
+        ],
+        "choices": {
+          "members": [
+            {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "member",
+                "id": "22222222-2222-4222-8222-222222222222",
+                "version": null,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+                "origin": "directory",
+                "recordId": null,
+                "recordVersion": null
+              },
+              "eligible": true,
+              "body": {
+                "label": "Current member"
+              }
+            }
+          ],
+          "vendors": [
+            {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "vendor",
+                "id": "66666666-6666-4666-8666-666666666666",
+                "version": 1,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000004",
+                "origin": "directory",
+                "recordId": null,
+                "recordVersion": null
+              },
+              "eligible": true,
+              "body": {
+                "label": "Active vendor"
+              }
+            }
+          ]
+        },
+        "reason": null
+      },
+      "identity": {
+        "operation": "snag_assign",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "mode": "record",
+        "recordId": "44444444-4444-4444-8444-444444444444"
+      },
+      "values": {
+        "assigned_to": "22222222-2222-4222-8222-222222222222",
+        "vendor_id": "66666666-6666-4666-8666-666666666666"
+      },
+      "review": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_assign",
+        "record": {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "organization_id": "11111111-1111-4111-8111-111111111111",
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "area_id": null,
+          "task_id": null,
+          "inspection_id": null,
+          "number": "SNAG-0001",
+          "title": "Door gap",
+          "description": "Original detail",
+          "priority": "medium",
+          "assigned_to": null,
+          "vendor_id": null,
+          "due_date": null,
+          "status": "open",
+          "resolution": "Original resolution",
+          "verification": "Original verification",
+          "post_handover": false,
+          "version": 1,
+          "created_by": "22222222-2222-4222-8222-222222222222",
+          "created_at": "2026-12-24T01:00:00+00:00",
+          "updated_at": "2026-12-24T01:00:00+00:00"
+        },
+        "base": {
+          "operation": "snag_assign",
+          "target": {
+            "snagId": "44444444-4444-4444-8444-444444444444",
+            "version": 1,
+            "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000b",
+            "selection": null
+          },
+          "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+          "keptReferences": {
+            "member": null,
+            "vendor": null
+          }
+        },
+        "fragments": {
+          "member": {
+            "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+            "proof": {
+              "kind": "member",
+              "id": "22222222-2222-4222-8222-222222222222",
+              "version": null,
+              "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+              "origin": "directory",
+              "recordId": null,
+              "recordVersion": null
+            },
+            "eligible": true,
+            "body": {
+              "label": "Current member"
+            }
+          },
+          "vendor": {
+            "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+            "proof": {
+              "kind": "vendor",
+              "id": "66666666-6666-4666-8666-666666666666",
+              "version": 1,
+              "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000004",
+              "origin": "directory",
+              "recordId": null,
+              "recordVersion": null
+            },
+            "eligible": true,
+            "body": {
+              "label": "Active vendor"
+            }
+          }
+        }
+      },
+      "command": {
+        "operation": "snag_assign",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000b",
+          "selection": {
+            "member": {
+              "kind": "member",
+              "id": "22222222-2222-4222-8222-222222222222",
+              "version": null,
+              "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+              "origin": "directory",
+              "recordId": null,
+              "recordVersion": null
+            },
+            "vendor": {
+              "kind": "vendor",
+              "id": "66666666-6666-4666-8666-666666666666",
+              "version": 1,
+              "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000004",
+              "origin": "directory",
+              "recordId": null,
+              "recordVersion": null
+            }
+          }
+        },
+        "values": {
+          "assigned_to": "22222222-2222-4222-8222-222222222222",
+          "vendor_id": "66666666-6666-4666-8666-666666666666"
+        }
+      },
+      "source": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_assign",
+        "record": {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "organization_id": "11111111-1111-4111-8111-111111111111",
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "area_id": null,
+          "task_id": null,
+          "inspection_id": null,
+          "number": "SNAG-0001",
+          "title": "Door gap",
+          "description": "Original detail",
+          "priority": "medium",
+          "assigned_to": null,
+          "vendor_id": null,
+          "due_date": null,
+          "status": "open",
+          "resolution": "Original resolution",
+          "verification": "Original verification",
+          "post_handover": false,
+          "version": 1,
+          "created_by": "22222222-2222-4222-8222-222222222222",
+          "created_at": "2026-12-24T01:00:00+00:00",
+          "updated_at": "2026-12-24T01:00:00+00:00"
+        },
+        "base": {
+          "operation": "snag_assign",
+          "target": {
+            "snagId": "44444444-4444-4444-8444-444444444444",
+            "version": 1,
+            "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000b",
+            "selection": null
+          },
+          "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+          "keptReferences": {
+            "member": null,
+            "vendor": null
+          }
+        },
+        "fragments": {
+          "member": {
+            "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+            "proof": {
+              "kind": "member",
+              "id": "22222222-2222-4222-8222-222222222222",
+              "version": null,
+              "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+              "origin": "directory",
+              "recordId": null,
+              "recordVersion": null
+            },
+            "eligible": true,
+            "body": {
+              "label": "Current member"
+            }
+          },
+          "vendor": {
+            "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+            "proof": {
+              "kind": "vendor",
+              "id": "66666666-6666-4666-8666-666666666666",
+              "version": 1,
+              "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000004",
+              "origin": "directory",
+              "recordId": null,
+              "recordVersion": null
+            },
+            "eligible": true,
+            "body": {
+              "label": "Active vendor"
+            }
+          }
+        },
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000b",
+          "selection": {
+            "member": {
+              "kind": "member",
+              "id": "22222222-2222-4222-8222-222222222222",
+              "version": null,
+              "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+              "origin": "directory",
+              "recordId": null,
+              "recordVersion": null
+            },
+            "vendor": {
+              "kind": "vendor",
+              "id": "66666666-6666-4666-8666-666666666666",
+              "version": 1,
+              "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000004",
+              "origin": "directory",
+              "recordId": null,
+              "recordVersion": null
+            }
+          }
+        }
+      },
+      "receipt": {
+        "operation": "snag_assign",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000b",
+          "selection": {
+            "member": {
+              "kind": "member",
+              "id": "22222222-2222-4222-8222-222222222222",
+              "version": null,
+              "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+              "origin": "directory",
+              "recordId": null,
+              "recordVersion": null
+            },
+            "vendor": {
+              "kind": "vendor",
+              "id": "66666666-6666-4666-8666-666666666666",
+              "version": 1,
+              "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000004",
+              "origin": "directory",
+              "recordId": null,
+              "recordVersion": null
+            }
+          }
+        },
+        "values": {
+          "assigned_to": "22222222-2222-4222-8222-222222222222",
+          "vendor_id": "66666666-6666-4666-8666-666666666666"
+        },
+        "ok": true,
+        "submissionId": "88888888-8888-4888-8888-888888888888",
+        "result": {
+          "entity": "project_snags",
+          "id": "44444444-4444-4444-8444-444444444444",
+          "version": 2,
+          "status": "assigned",
+          "record": {
+            "id": "44444444-4444-4444-8444-444444444444",
+            "organization_id": "11111111-1111-4111-8111-111111111111",
+            "project_id": "33333333-3333-4333-8333-333333333333",
+            "area_id": null,
+            "task_id": null,
+            "inspection_id": null,
+            "number": "SNAG-0001",
+            "title": "Door gap",
+            "description": "Original detail",
+            "priority": "medium",
+            "assigned_to": "22222222-2222-4222-8222-222222222222",
+            "vendor_id": "66666666-6666-4666-8666-666666666666",
+            "due_date": null,
+            "status": "assigned",
+            "resolution": "Original resolution",
+            "verification": "Original verification",
+            "post_handover": false,
+            "version": 2,
+            "created_by": "22222222-2222-4222-8222-222222222222",
+            "created_at": "2026-12-24T01:00:00+00:00",
+            "updated_at": "2026-12-24T02:00:00+00:00"
+          },
+          "postHandoverCommitment": null,
+          "postHandoverWitness": null
+        }
+      }
+    },
+    {
+      "tag": "snag_in_progress",
+      "context": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "access": {
+          "schemaVersion": 1,
+          "complete": true,
+          "view": true,
+          "submit": true
+        },
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "creation": {
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "canCreate": true,
+          "blockers": [],
+          "postHandoverCommitment": {
+            "version": 1,
+            "sha256": "e385a5c59379f2dbd06c955b4c4a5cad0147c7fd865ff9335cead556effc9fa3"
+          }
+        },
+        "assignmentContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+        "records": [
+          {
+            "record": {
+              "id": "44444444-4444-4444-8444-444444444444",
+              "organization_id": "11111111-1111-4111-8111-111111111111",
+              "project_id": "33333333-3333-4333-8333-333333333333",
+              "area_id": null,
+              "task_id": null,
+              "inspection_id": null,
+              "number": "SNAG-0001",
+              "title": "Door gap",
+              "description": "Original detail",
+              "priority": "medium",
+              "assigned_to": null,
+              "vendor_id": null,
+              "due_date": null,
+              "status": "assigned",
+              "resolution": "Original resolution",
+              "verification": "Original verification",
+              "post_handover": false,
+              "version": 1,
+              "created_by": "22222222-2222-4222-8222-222222222222",
+              "created_at": "2026-12-24T01:00:00+00:00",
+              "updated_at": "2026-12-24T01:00:00+00:00"
+            },
+            "actions": [
+              {
+                "operation": "snag_assign",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000b",
+                  "selection": null
+                },
+                "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+                "keptReferences": {
+                  "member": null,
+                  "vendor": null
+                }
+              },
+              {
+                "operation": "snag_in_progress",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000c",
+                  "selection": null
+                }
+              }
+            ],
+            "blockers": []
+          }
+        ],
+        "choices": {
+          "members": [
+            {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "member",
+                "id": "22222222-2222-4222-8222-222222222222",
+                "version": null,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+                "origin": "directory",
+                "recordId": null,
+                "recordVersion": null
+              },
+              "eligible": true,
+              "body": {
+                "label": "Current member"
+              }
+            }
+          ],
+          "vendors": [
+            {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "vendor",
+                "id": "66666666-6666-4666-8666-666666666666",
+                "version": 1,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000004",
+                "origin": "directory",
+                "recordId": null,
+                "recordVersion": null
+              },
+              "eligible": true,
+              "body": {
+                "label": "Active vendor"
+              }
+            }
+          ]
+        },
+        "reason": null
+      },
+      "identity": {
+        "operation": "snag_in_progress",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "mode": "record",
+        "recordId": "44444444-4444-4444-8444-444444444444"
+      },
+      "values": {
+        "status": "in_progress",
+        "resolution": "Original resolution",
+        "verification": "Original verification"
+      },
+      "review": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_in_progress",
+        "record": {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "organization_id": "11111111-1111-4111-8111-111111111111",
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "area_id": null,
+          "task_id": null,
+          "inspection_id": null,
+          "number": "SNAG-0001",
+          "title": "Door gap",
+          "description": "Original detail",
+          "priority": "medium",
+          "assigned_to": null,
+          "vendor_id": null,
+          "due_date": null,
+          "status": "assigned",
+          "resolution": "Original resolution",
+          "verification": "Original verification",
+          "post_handover": false,
+          "version": 1,
+          "created_by": "22222222-2222-4222-8222-222222222222",
+          "created_at": "2026-12-24T01:00:00+00:00",
+          "updated_at": "2026-12-24T01:00:00+00:00"
+        },
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000c",
+          "selection": null
+        }
+      },
+      "command": {
+        "operation": "snag_in_progress",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000c",
+          "selection": null
+        },
+        "values": {
+          "status": "in_progress",
+          "resolution": "Original resolution",
+          "verification": "Original verification"
+        }
+      },
+      "source": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_in_progress",
+        "record": {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "organization_id": "11111111-1111-4111-8111-111111111111",
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "area_id": null,
+          "task_id": null,
+          "inspection_id": null,
+          "number": "SNAG-0001",
+          "title": "Door gap",
+          "description": "Original detail",
+          "priority": "medium",
+          "assigned_to": null,
+          "vendor_id": null,
+          "due_date": null,
+          "status": "assigned",
+          "resolution": "Original resolution",
+          "verification": "Original verification",
+          "post_handover": false,
+          "version": 1,
+          "created_by": "22222222-2222-4222-8222-222222222222",
+          "created_at": "2026-12-24T01:00:00+00:00",
+          "updated_at": "2026-12-24T01:00:00+00:00"
+        },
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000c",
+          "selection": null
+        }
+      },
+      "receipt": {
+        "operation": "snag_in_progress",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000c",
+          "selection": null
+        },
+        "values": {
+          "status": "in_progress",
+          "resolution": "Original resolution",
+          "verification": "Original verification"
+        },
+        "ok": true,
+        "submissionId": "88888888-8888-4888-8888-888888888888",
+        "result": {
+          "entity": "project_snags",
+          "id": "44444444-4444-4444-8444-444444444444",
+          "version": 2,
+          "status": "in_progress",
+          "record": {
+            "id": "44444444-4444-4444-8444-444444444444",
+            "organization_id": "11111111-1111-4111-8111-111111111111",
+            "project_id": "33333333-3333-4333-8333-333333333333",
+            "area_id": null,
+            "task_id": null,
+            "inspection_id": null,
+            "number": "SNAG-0001",
+            "title": "Door gap",
+            "description": "Original detail",
+            "priority": "medium",
+            "assigned_to": null,
+            "vendor_id": null,
+            "due_date": null,
+            "status": "in_progress",
+            "resolution": "Original resolution",
+            "verification": "Original verification",
+            "post_handover": false,
+            "version": 2,
+            "created_by": "22222222-2222-4222-8222-222222222222",
+            "created_at": "2026-12-24T01:00:00+00:00",
+            "updated_at": "2026-12-24T02:00:00+00:00"
+          },
+          "postHandoverCommitment": null,
+          "postHandoverWitness": null
+        }
+      }
+    },
+    {
+      "tag": "snag_ready_for_review",
+      "context": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "access": {
+          "schemaVersion": 1,
+          "complete": true,
+          "view": true,
+          "submit": true
+        },
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "creation": {
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "canCreate": true,
+          "blockers": [],
+          "postHandoverCommitment": {
+            "version": 1,
+            "sha256": "e385a5c59379f2dbd06c955b4c4a5cad0147c7fd865ff9335cead556effc9fa3"
+          }
+        },
+        "assignmentContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+        "records": [
+          {
+            "record": {
+              "id": "44444444-4444-4444-8444-444444444444",
+              "organization_id": "11111111-1111-4111-8111-111111111111",
+              "project_id": "33333333-3333-4333-8333-333333333333",
+              "area_id": null,
+              "task_id": null,
+              "inspection_id": null,
+              "number": "SNAG-0001",
+              "title": "Door gap",
+              "description": "Original detail",
+              "priority": "medium",
+              "assigned_to": null,
+              "vendor_id": null,
+              "due_date": null,
+              "status": "in_progress",
+              "resolution": "Original resolution",
+              "verification": "Original verification",
+              "post_handover": false,
+              "version": 1,
+              "created_by": "22222222-2222-4222-8222-222222222222",
+              "created_at": "2026-12-24T01:00:00+00:00",
+              "updated_at": "2026-12-24T01:00:00+00:00"
+            },
+            "actions": [
+              {
+                "operation": "snag_assign",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000b",
+                  "selection": null
+                },
+                "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+                "keptReferences": {
+                  "member": null,
+                  "vendor": null
+                }
+              },
+              {
+                "operation": "snag_ready_for_review",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000d",
+                  "selection": null
+                }
+              }
+            ],
+            "blockers": []
+          }
+        ],
+        "choices": {
+          "members": [
+            {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "member",
+                "id": "22222222-2222-4222-8222-222222222222",
+                "version": null,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+                "origin": "directory",
+                "recordId": null,
+                "recordVersion": null
+              },
+              "eligible": true,
+              "body": {
+                "label": "Current member"
+              }
+            }
+          ],
+          "vendors": [
+            {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "vendor",
+                "id": "66666666-6666-4666-8666-666666666666",
+                "version": 1,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000004",
+                "origin": "directory",
+                "recordId": null,
+                "recordVersion": null
+              },
+              "eligible": true,
+              "body": {
+                "label": "Active vendor"
+              }
+            }
+          ]
+        },
+        "reason": null
+      },
+      "identity": {
+        "operation": "snag_ready_for_review",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "mode": "record",
+        "recordId": "44444444-4444-4444-8444-444444444444"
+      },
+      "values": {
+        "status": "ready_for_review",
+        "resolution": "Original resolution",
+        "verification": "Original verification"
+      },
+      "review": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_ready_for_review",
+        "record": {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "organization_id": "11111111-1111-4111-8111-111111111111",
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "area_id": null,
+          "task_id": null,
+          "inspection_id": null,
+          "number": "SNAG-0001",
+          "title": "Door gap",
+          "description": "Original detail",
+          "priority": "medium",
+          "assigned_to": null,
+          "vendor_id": null,
+          "due_date": null,
+          "status": "in_progress",
+          "resolution": "Original resolution",
+          "verification": "Original verification",
+          "post_handover": false,
+          "version": 1,
+          "created_by": "22222222-2222-4222-8222-222222222222",
+          "created_at": "2026-12-24T01:00:00+00:00",
+          "updated_at": "2026-12-24T01:00:00+00:00"
+        },
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000d",
+          "selection": null
+        }
+      },
+      "command": {
+        "operation": "snag_ready_for_review",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000d",
+          "selection": null
+        },
+        "values": {
+          "status": "ready_for_review",
+          "resolution": "Original resolution",
+          "verification": "Original verification"
+        }
+      },
+      "source": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_ready_for_review",
+        "record": {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "organization_id": "11111111-1111-4111-8111-111111111111",
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "area_id": null,
+          "task_id": null,
+          "inspection_id": null,
+          "number": "SNAG-0001",
+          "title": "Door gap",
+          "description": "Original detail",
+          "priority": "medium",
+          "assigned_to": null,
+          "vendor_id": null,
+          "due_date": null,
+          "status": "in_progress",
+          "resolution": "Original resolution",
+          "verification": "Original verification",
+          "post_handover": false,
+          "version": 1,
+          "created_by": "22222222-2222-4222-8222-222222222222",
+          "created_at": "2026-12-24T01:00:00+00:00",
+          "updated_at": "2026-12-24T01:00:00+00:00"
+        },
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000d",
+          "selection": null
+        }
+      },
+      "receipt": {
+        "operation": "snag_ready_for_review",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000d",
+          "selection": null
+        },
+        "values": {
+          "status": "ready_for_review",
+          "resolution": "Original resolution",
+          "verification": "Original verification"
+        },
+        "ok": true,
+        "submissionId": "88888888-8888-4888-8888-888888888888",
+        "result": {
+          "entity": "project_snags",
+          "id": "44444444-4444-4444-8444-444444444444",
+          "version": 2,
+          "status": "ready_for_review",
+          "record": {
+            "id": "44444444-4444-4444-8444-444444444444",
+            "organization_id": "11111111-1111-4111-8111-111111111111",
+            "project_id": "33333333-3333-4333-8333-333333333333",
+            "area_id": null,
+            "task_id": null,
+            "inspection_id": null,
+            "number": "SNAG-0001",
+            "title": "Door gap",
+            "description": "Original detail",
+            "priority": "medium",
+            "assigned_to": null,
+            "vendor_id": null,
+            "due_date": null,
+            "status": "ready_for_review",
+            "resolution": "Original resolution",
+            "verification": "Original verification",
+            "post_handover": false,
+            "version": 2,
+            "created_by": "22222222-2222-4222-8222-222222222222",
+            "created_at": "2026-12-24T01:00:00+00:00",
+            "updated_at": "2026-12-24T02:00:00+00:00"
+          },
+          "postHandoverCommitment": null,
+          "postHandoverWitness": null
+        }
+      }
+    },
+    {
+      "tag": "snag_verified",
+      "context": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "access": {
+          "schemaVersion": 1,
+          "complete": true,
+          "view": true,
+          "submit": true
+        },
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "creation": {
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "canCreate": true,
+          "blockers": [],
+          "postHandoverCommitment": {
+            "version": 1,
+            "sha256": "e385a5c59379f2dbd06c955b4c4a5cad0147c7fd865ff9335cead556effc9fa3"
+          }
+        },
+        "assignmentContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+        "records": [
+          {
+            "record": {
+              "id": "44444444-4444-4444-8444-444444444444",
+              "organization_id": "11111111-1111-4111-8111-111111111111",
+              "project_id": "33333333-3333-4333-8333-333333333333",
+              "area_id": null,
+              "task_id": null,
+              "inspection_id": null,
+              "number": "SNAG-0001",
+              "title": "Door gap",
+              "description": "Original detail",
+              "priority": "medium",
+              "assigned_to": null,
+              "vendor_id": null,
+              "due_date": null,
+              "status": "ready_for_review",
+              "resolution": "Original resolution",
+              "verification": "Original verification",
+              "post_handover": false,
+              "version": 1,
+              "created_by": "22222222-2222-4222-8222-222222222222",
+              "created_at": "2026-12-24T01:00:00+00:00",
+              "updated_at": "2026-12-24T01:00:00+00:00"
+            },
+            "actions": [
+              {
+                "operation": "snag_assign",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000b",
+                  "selection": null
+                },
+                "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+                "keptReferences": {
+                  "member": null,
+                  "vendor": null
+                }
+              },
+              {
+                "operation": "snag_verified",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000e",
+                  "selection": null
+                }
+              },
+              {
+                "operation": "snag_reopened",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000010",
+                  "selection": null
+                }
+              }
+            ],
+            "blockers": []
+          }
+        ],
+        "choices": {
+          "members": [
+            {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "member",
+                "id": "22222222-2222-4222-8222-222222222222",
+                "version": null,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+                "origin": "directory",
+                "recordId": null,
+                "recordVersion": null
+              },
+              "eligible": true,
+              "body": {
+                "label": "Current member"
+              }
+            }
+          ],
+          "vendors": [
+            {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "vendor",
+                "id": "66666666-6666-4666-8666-666666666666",
+                "version": 1,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000004",
+                "origin": "directory",
+                "recordId": null,
+                "recordVersion": null
+              },
+              "eligible": true,
+              "body": {
+                "label": "Active vendor"
+              }
+            }
+          ]
+        },
+        "reason": null
+      },
+      "identity": {
+        "operation": "snag_verified",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "mode": "record",
+        "recordId": "44444444-4444-4444-8444-444444444444"
+      },
+      "values": {
+        "status": "verified",
+        "resolution": "Original resolution",
+        "verification": "Original verification"
+      },
+      "review": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_verified",
+        "record": {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "organization_id": "11111111-1111-4111-8111-111111111111",
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "area_id": null,
+          "task_id": null,
+          "inspection_id": null,
+          "number": "SNAG-0001",
+          "title": "Door gap",
+          "description": "Original detail",
+          "priority": "medium",
+          "assigned_to": null,
+          "vendor_id": null,
+          "due_date": null,
+          "status": "ready_for_review",
+          "resolution": "Original resolution",
+          "verification": "Original verification",
+          "post_handover": false,
+          "version": 1,
+          "created_by": "22222222-2222-4222-8222-222222222222",
+          "created_at": "2026-12-24T01:00:00+00:00",
+          "updated_at": "2026-12-24T01:00:00+00:00"
+        },
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000e",
+          "selection": null
+        }
+      },
+      "command": {
+        "operation": "snag_verified",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000e",
+          "selection": null
+        },
+        "values": {
+          "status": "verified",
+          "resolution": "Original resolution",
+          "verification": "Original verification"
+        }
+      },
+      "source": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_verified",
+        "record": {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "organization_id": "11111111-1111-4111-8111-111111111111",
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "area_id": null,
+          "task_id": null,
+          "inspection_id": null,
+          "number": "SNAG-0001",
+          "title": "Door gap",
+          "description": "Original detail",
+          "priority": "medium",
+          "assigned_to": null,
+          "vendor_id": null,
+          "due_date": null,
+          "status": "ready_for_review",
+          "resolution": "Original resolution",
+          "verification": "Original verification",
+          "post_handover": false,
+          "version": 1,
+          "created_by": "22222222-2222-4222-8222-222222222222",
+          "created_at": "2026-12-24T01:00:00+00:00",
+          "updated_at": "2026-12-24T01:00:00+00:00"
+        },
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000e",
+          "selection": null
+        }
+      },
+      "receipt": {
+        "operation": "snag_verified",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000e",
+          "selection": null
+        },
+        "values": {
+          "status": "verified",
+          "resolution": "Original resolution",
+          "verification": "Original verification"
+        },
+        "ok": true,
+        "submissionId": "88888888-8888-4888-8888-888888888888",
+        "result": {
+          "entity": "project_snags",
+          "id": "44444444-4444-4444-8444-444444444444",
+          "version": 2,
+          "status": "verified",
+          "record": {
+            "id": "44444444-4444-4444-8444-444444444444",
+            "organization_id": "11111111-1111-4111-8111-111111111111",
+            "project_id": "33333333-3333-4333-8333-333333333333",
+            "area_id": null,
+            "task_id": null,
+            "inspection_id": null,
+            "number": "SNAG-0001",
+            "title": "Door gap",
+            "description": "Original detail",
+            "priority": "medium",
+            "assigned_to": null,
+            "vendor_id": null,
+            "due_date": null,
+            "status": "verified",
+            "resolution": "Original resolution",
+            "verification": "Original verification",
+            "post_handover": false,
+            "version": 2,
+            "created_by": "22222222-2222-4222-8222-222222222222",
+            "created_at": "2026-12-24T01:00:00+00:00",
+            "updated_at": "2026-12-24T02:00:00+00:00"
+          },
+          "postHandoverCommitment": null,
+          "postHandoverWitness": null
+        }
+      }
+    },
+    {
+      "tag": "snag_closed",
+      "context": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "access": {
+          "schemaVersion": 1,
+          "complete": true,
+          "view": true,
+          "submit": true
+        },
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "creation": {
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "canCreate": true,
+          "blockers": [],
+          "postHandoverCommitment": {
+            "version": 1,
+            "sha256": "e385a5c59379f2dbd06c955b4c4a5cad0147c7fd865ff9335cead556effc9fa3"
+          }
+        },
+        "assignmentContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+        "records": [
+          {
+            "record": {
+              "id": "44444444-4444-4444-8444-444444444444",
+              "organization_id": "11111111-1111-4111-8111-111111111111",
+              "project_id": "33333333-3333-4333-8333-333333333333",
+              "area_id": null,
+              "task_id": null,
+              "inspection_id": null,
+              "number": "SNAG-0001",
+              "title": "Door gap",
+              "description": "Original detail",
+              "priority": "medium",
+              "assigned_to": null,
+              "vendor_id": null,
+              "due_date": null,
+              "status": "verified",
+              "resolution": "Original resolution",
+              "verification": "Original verification",
+              "post_handover": false,
+              "version": 1,
+              "created_by": "22222222-2222-4222-8222-222222222222",
+              "created_at": "2026-12-24T01:00:00+00:00",
+              "updated_at": "2026-12-24T01:00:00+00:00"
+            },
+            "actions": [
+              {
+                "operation": "snag_closed",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000f",
+                  "selection": null
+                }
+              },
+              {
+                "operation": "snag_reopened",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000010",
+                  "selection": null
+                }
+              }
+            ],
+            "blockers": []
+          }
+        ],
+        "choices": {
+          "members": [
+            {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "member",
+                "id": "22222222-2222-4222-8222-222222222222",
+                "version": null,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+                "origin": "directory",
+                "recordId": null,
+                "recordVersion": null
+              },
+              "eligible": true,
+              "body": {
+                "label": "Current member"
+              }
+            }
+          ],
+          "vendors": [
+            {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "vendor",
+                "id": "66666666-6666-4666-8666-666666666666",
+                "version": 1,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000004",
+                "origin": "directory",
+                "recordId": null,
+                "recordVersion": null
+              },
+              "eligible": true,
+              "body": {
+                "label": "Active vendor"
+              }
+            }
+          ]
+        },
+        "reason": null
+      },
+      "identity": {
+        "operation": "snag_closed",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "mode": "record",
+        "recordId": "44444444-4444-4444-8444-444444444444"
+      },
+      "values": {
+        "status": "closed",
+        "resolution": "Original resolution",
+        "verification": "Original verification"
+      },
+      "review": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_closed",
+        "record": {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "organization_id": "11111111-1111-4111-8111-111111111111",
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "area_id": null,
+          "task_id": null,
+          "inspection_id": null,
+          "number": "SNAG-0001",
+          "title": "Door gap",
+          "description": "Original detail",
+          "priority": "medium",
+          "assigned_to": null,
+          "vendor_id": null,
+          "due_date": null,
+          "status": "verified",
+          "resolution": "Original resolution",
+          "verification": "Original verification",
+          "post_handover": false,
+          "version": 1,
+          "created_by": "22222222-2222-4222-8222-222222222222",
+          "created_at": "2026-12-24T01:00:00+00:00",
+          "updated_at": "2026-12-24T01:00:00+00:00"
+        },
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000f",
+          "selection": null
+        }
+      },
+      "command": {
+        "operation": "snag_closed",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000f",
+          "selection": null
+        },
+        "values": {
+          "status": "closed",
+          "resolution": "Original resolution",
+          "verification": "Original verification"
+        }
+      },
+      "source": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_closed",
+        "record": {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "organization_id": "11111111-1111-4111-8111-111111111111",
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "area_id": null,
+          "task_id": null,
+          "inspection_id": null,
+          "number": "SNAG-0001",
+          "title": "Door gap",
+          "description": "Original detail",
+          "priority": "medium",
+          "assigned_to": null,
+          "vendor_id": null,
+          "due_date": null,
+          "status": "verified",
+          "resolution": "Original resolution",
+          "verification": "Original verification",
+          "post_handover": false,
+          "version": 1,
+          "created_by": "22222222-2222-4222-8222-222222222222",
+          "created_at": "2026-12-24T01:00:00+00:00",
+          "updated_at": "2026-12-24T01:00:00+00:00"
+        },
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000f",
+          "selection": null
+        }
+      },
+      "receipt": {
+        "operation": "snag_closed",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000f",
+          "selection": null
+        },
+        "values": {
+          "status": "closed",
+          "resolution": "Original resolution",
+          "verification": "Original verification"
+        },
+        "ok": true,
+        "submissionId": "88888888-8888-4888-8888-888888888888",
+        "result": {
+          "entity": "project_snags",
+          "id": "44444444-4444-4444-8444-444444444444",
+          "version": 2,
+          "status": "closed",
+          "record": {
+            "id": "44444444-4444-4444-8444-444444444444",
+            "organization_id": "11111111-1111-4111-8111-111111111111",
+            "project_id": "33333333-3333-4333-8333-333333333333",
+            "area_id": null,
+            "task_id": null,
+            "inspection_id": null,
+            "number": "SNAG-0001",
+            "title": "Door gap",
+            "description": "Original detail",
+            "priority": "medium",
+            "assigned_to": null,
+            "vendor_id": null,
+            "due_date": null,
+            "status": "closed",
+            "resolution": "Original resolution",
+            "verification": "Original verification",
+            "post_handover": false,
+            "version": 2,
+            "created_by": "22222222-2222-4222-8222-222222222222",
+            "created_at": "2026-12-24T01:00:00+00:00",
+            "updated_at": "2026-12-24T02:00:00+00:00"
+          },
+          "postHandoverCommitment": null,
+          "postHandoverWitness": null
+        }
+      }
+    },
+    {
+      "tag": "snag_reopened",
+      "context": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "access": {
+          "schemaVersion": 1,
+          "complete": true,
+          "view": true,
+          "submit": true
+        },
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "creation": {
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "canCreate": true,
+          "blockers": [],
+          "postHandoverCommitment": {
+            "version": 1,
+            "sha256": "e385a5c59379f2dbd06c955b4c4a5cad0147c7fd865ff9335cead556effc9fa3"
+          }
+        },
+        "assignmentContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+        "records": [
+          {
+            "record": {
+              "id": "44444444-4444-4444-8444-444444444444",
+              "organization_id": "11111111-1111-4111-8111-111111111111",
+              "project_id": "33333333-3333-4333-8333-333333333333",
+              "area_id": null,
+              "task_id": null,
+              "inspection_id": null,
+              "number": "SNAG-0001",
+              "title": "Door gap",
+              "description": "Original detail",
+              "priority": "medium",
+              "assigned_to": null,
+              "vendor_id": null,
+              "due_date": null,
+              "status": "closed",
+              "resolution": "Original resolution",
+              "verification": "Original verification",
+              "post_handover": false,
+              "version": 1,
+              "created_by": "22222222-2222-4222-8222-222222222222",
+              "created_at": "2026-12-24T01:00:00+00:00",
+              "updated_at": "2026-12-24T01:00:00+00:00"
+            },
+            "actions": [
+              {
+                "operation": "snag_reopened",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000010",
+                  "selection": null
+                }
+              }
+            ],
+            "blockers": []
+          }
+        ],
+        "choices": {
+          "members": [
+            {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "member",
+                "id": "22222222-2222-4222-8222-222222222222",
+                "version": null,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+                "origin": "directory",
+                "recordId": null,
+                "recordVersion": null
+              },
+              "eligible": true,
+              "body": {
+                "label": "Current member"
+              }
+            }
+          ],
+          "vendors": [
+            {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "vendor",
+                "id": "66666666-6666-4666-8666-666666666666",
+                "version": 1,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000004",
+                "origin": "directory",
+                "recordId": null,
+                "recordVersion": null
+              },
+              "eligible": true,
+              "body": {
+                "label": "Active vendor"
+              }
+            }
+          ]
+        },
+        "reason": null
+      },
+      "identity": {
+        "operation": "snag_reopened",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "mode": "record",
+        "recordId": "44444444-4444-4444-8444-444444444444"
+      },
+      "values": {
+        "status": "reopened",
+        "resolution": "Original resolution",
+        "verification": "Original verification"
+      },
+      "review": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_reopened",
+        "record": {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "organization_id": "11111111-1111-4111-8111-111111111111",
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "area_id": null,
+          "task_id": null,
+          "inspection_id": null,
+          "number": "SNAG-0001",
+          "title": "Door gap",
+          "description": "Original detail",
+          "priority": "medium",
+          "assigned_to": null,
+          "vendor_id": null,
+          "due_date": null,
+          "status": "closed",
+          "resolution": "Original resolution",
+          "verification": "Original verification",
+          "post_handover": false,
+          "version": 1,
+          "created_by": "22222222-2222-4222-8222-222222222222",
+          "created_at": "2026-12-24T01:00:00+00:00",
+          "updated_at": "2026-12-24T01:00:00+00:00"
+        },
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000010",
+          "selection": null
+        }
+      },
+      "command": {
+        "operation": "snag_reopened",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000010",
+          "selection": null
+        },
+        "values": {
+          "status": "reopened",
+          "resolution": "Original resolution",
+          "verification": "Original verification"
+        }
+      },
+      "source": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_reopened",
+        "record": {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "organization_id": "11111111-1111-4111-8111-111111111111",
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "area_id": null,
+          "task_id": null,
+          "inspection_id": null,
+          "number": "SNAG-0001",
+          "title": "Door gap",
+          "description": "Original detail",
+          "priority": "medium",
+          "assigned_to": null,
+          "vendor_id": null,
+          "due_date": null,
+          "status": "closed",
+          "resolution": "Original resolution",
+          "verification": "Original verification",
+          "post_handover": false,
+          "version": 1,
+          "created_by": "22222222-2222-4222-8222-222222222222",
+          "created_at": "2026-12-24T01:00:00+00:00",
+          "updated_at": "2026-12-24T01:00:00+00:00"
+        },
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000010",
+          "selection": null
+        }
+      },
+      "receipt": {
+        "operation": "snag_reopened",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000010",
+          "selection": null
+        },
+        "values": {
+          "status": "reopened",
+          "resolution": "Original resolution",
+          "verification": "Original verification"
+        },
+        "ok": true,
+        "submissionId": "88888888-8888-4888-8888-888888888888",
+        "result": {
+          "entity": "project_snags",
+          "id": "44444444-4444-4444-8444-444444444444",
+          "version": 2,
+          "status": "reopened",
+          "record": {
+            "id": "44444444-4444-4444-8444-444444444444",
+            "organization_id": "11111111-1111-4111-8111-111111111111",
+            "project_id": "33333333-3333-4333-8333-333333333333",
+            "area_id": null,
+            "task_id": null,
+            "inspection_id": null,
+            "number": "SNAG-0001",
+            "title": "Door gap",
+            "description": "Original detail",
+            "priority": "medium",
+            "assigned_to": null,
+            "vendor_id": null,
+            "due_date": null,
+            "status": "reopened",
+            "resolution": "Original resolution",
+            "verification": "Original verification",
+            "post_handover": false,
+            "version": 2,
+            "created_by": "22222222-2222-4222-8222-222222222222",
+            "created_at": "2026-12-24T01:00:00+00:00",
+            "updated_at": "2026-12-24T02:00:00+00:00"
+          },
+          "postHandoverCommitment": null,
+          "postHandoverWitness": null
+        }
+      }
+    },
+    {
+      "tag": "post_handover_true",
+      "context": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "access": {
+          "schemaVersion": 1,
+          "complete": true,
+          "view": true,
+          "submit": true
+        },
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "creation": {
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "canCreate": true,
+          "blockers": [],
+          "postHandoverCommitment": {
+            "version": 1,
+            "sha256": "47743b709acd3cc4cf3090825a9bc9c04cfa649cb98187595be36441162a7c01"
+          }
+        },
+        "assignmentContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+        "records": [
+          {
+            "record": {
+              "id": "44444444-4444-4444-8444-444444444444",
+              "organization_id": "11111111-1111-4111-8111-111111111111",
+              "project_id": "33333333-3333-4333-8333-333333333333",
+              "area_id": null,
+              "task_id": null,
+              "inspection_id": null,
+              "number": "SNAG-0001",
+              "title": "Door gap",
+              "description": "Original detail",
+              "priority": "medium",
+              "assigned_to": null,
+              "vendor_id": null,
+              "due_date": null,
+              "status": "open",
+              "resolution": "Original resolution",
+              "verification": "Original verification",
+              "post_handover": false,
+              "version": 1,
+              "created_by": "22222222-2222-4222-8222-222222222222",
+              "created_at": "2026-12-24T01:00:00+00:00",
+              "updated_at": "2026-12-24T01:00:00+00:00"
+            },
+            "actions": [
+              {
+                "operation": "snag_assign",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000b",
+                  "selection": null
+                },
+                "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+                "keptReferences": {
+                  "member": null,
+                  "vendor": null
+                }
+              },
+              {
+                "operation": "snag_in_progress",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000c",
+                  "selection": null
+                }
+              }
+            ],
+            "blockers": []
+          }
+        ],
+        "choices": {
+          "members": [
+            {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "member",
+                "id": "22222222-2222-4222-8222-222222222222",
+                "version": null,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+                "origin": "directory",
+                "recordId": null,
+                "recordVersion": null
+              },
+              "eligible": true,
+              "body": {
+                "label": "Current member"
+              }
+            }
+          ],
+          "vendors": [
+            {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "vendor",
+                "id": "66666666-6666-4666-8666-666666666666",
+                "version": 1,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000004",
+                "origin": "directory",
+                "recordId": null,
+                "recordVersion": null
+              },
+              "eligible": true,
+              "body": {
+                "label": "Active vendor"
+              }
+            }
+          ]
+        },
+        "reason": null
+      },
+      "identity": {
+        "operation": "snag_create",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "mode": "creation",
+        "recordId": "55555555-5555-4555-8555-555555555555"
+      },
+      "values": {
+        "project_id": "33333333-3333-4333-8333-333333333333",
+        "title": " \tDoor gap\n ",
+        "description": "Photo pending",
+        "priority": "low"
+      },
+      "review": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_create",
+        "target": {
+          "snagId": null,
+          "version": 0,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "selection": null
+        },
+        "base": {
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "canCreate": true,
+          "blockers": [],
+          "postHandoverCommitment": {
+            "version": 1,
+            "sha256": "47743b709acd3cc4cf3090825a9bc9c04cfa649cb98187595be36441162a7c01"
+          }
+        }
+      },
+      "command": {
+        "operation": "snag_create",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": null,
+          "version": 0,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "selection": null
+        },
+        "values": {
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "title": " \tDoor gap\n ",
+          "description": "Photo pending",
+          "priority": "low"
+        }
+      },
+      "source": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_create",
+        "target": {
+          "snagId": null,
+          "version": 0,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "selection": null
+        },
+        "base": {
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "canCreate": true,
+          "blockers": [],
+          "postHandoverCommitment": {
+            "version": 1,
+            "sha256": "47743b709acd3cc4cf3090825a9bc9c04cfa649cb98187595be36441162a7c01"
+          }
+        }
+      },
+      "receipt": {
+        "operation": "snag_create",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": null,
+          "version": 0,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "selection": null
+        },
+        "values": {
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "title": " \tDoor gap\n ",
+          "description": "Photo pending",
+          "priority": "low"
+        },
+        "ok": true,
+        "submissionId": "88888888-8888-4888-8888-888888888888",
+        "result": {
+          "entity": "project_snags",
+          "id": "abababab-abab-4bab-8bab-abababababab",
+          "version": 1,
+          "status": "open",
+          "record": {
+            "id": "abababab-abab-4bab-8bab-abababababab",
+            "organization_id": "11111111-1111-4111-8111-111111111111",
+            "project_id": "33333333-3333-4333-8333-333333333333",
+            "area_id": null,
+            "task_id": null,
+            "inspection_id": null,
+            "number": "SNAG-0002",
+            "title": "Door gap",
+            "description": "Photo pending",
+            "priority": "low",
+            "assigned_to": null,
+            "vendor_id": null,
+            "due_date": null,
+            "status": "open",
+            "resolution": "",
+            "verification": "",
+            "post_handover": true,
+            "version": 1,
+            "created_by": "22222222-2222-4222-8222-222222222222",
+            "created_at": "2026-12-24T01:00:00+00:00",
+            "updated_at": "2026-12-24T01:00:00+00:00"
+          },
+          "postHandoverCommitment": {
+            "version": 1,
+            "sha256": "47743b709acd3cc4cf3090825a9bc9c04cfa649cb98187595be36441162a7c01"
+          },
+          "postHandoverWitness": {
+            "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "inputsText": "{\"post_handover\":true}"
+          }
+        }
+      }
+    },
+    {
+      "tag": "kept_peer",
+      "context": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "access": {
+          "schemaVersion": 1,
+          "complete": true,
+          "view": true,
+          "submit": true
+        },
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "creation": {
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000001",
+          "canCreate": true,
+          "blockers": [],
+          "postHandoverCommitment": {
+            "version": 1,
+            "sha256": "e385a5c59379f2dbd06c955b4c4a5cad0147c7fd865ff9335cead556effc9fa3"
+          }
+        },
+        "assignmentContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+        "records": [
+          {
+            "record": {
+              "id": "44444444-4444-4444-8444-444444444444",
+              "organization_id": "11111111-1111-4111-8111-111111111111",
+              "project_id": "33333333-3333-4333-8333-333333333333",
+              "area_id": null,
+              "task_id": null,
+              "inspection_id": null,
+              "number": "SNAG-0001",
+              "title": "Door gap",
+              "description": "Original detail",
+              "priority": "medium",
+              "assigned_to": "77777777-7777-4777-8777-777777777777",
+              "vendor_id": null,
+              "due_date": null,
+              "status": "open",
+              "resolution": "Original resolution",
+              "verification": "Original verification",
+              "post_handover": false,
+              "version": 1,
+              "created_by": "22222222-2222-4222-8222-222222222222",
+              "created_at": "2026-12-24T01:00:00+00:00",
+              "updated_at": "2026-12-24T01:00:00+00:00"
+            },
+            "actions": [
+              {
+                "operation": "snag_assign",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000b",
+                  "selection": null
+                },
+                "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+                "keptReferences": {
+                  "member": {
+                    "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+                    "proof": {
+                      "kind": "member",
+                      "id": "77777777-7777-4777-8777-777777777777",
+                      "version": null,
+                      "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+                      "origin": "kept",
+                      "recordId": "44444444-4444-4444-8444-444444444444",
+                      "recordVersion": 1
+                    },
+                    "eligible": true,
+                    "body": {
+                      "label": null
+                    }
+                  },
+                  "vendor": null
+                }
+              },
+              {
+                "operation": "snag_in_progress",
+                "target": {
+                  "snagId": "44444444-4444-4444-8444-444444444444",
+                  "version": 1,
+                  "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000c",
+                  "selection": null
+                }
+              }
+            ],
+            "blockers": []
+          }
+        ],
+        "choices": {
+          "members": null,
+          "vendors": null
+        },
+        "reason": null
+      },
+      "identity": {
+        "operation": "snag_assign",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "mode": "record",
+        "recordId": "44444444-4444-4444-8444-444444444444"
+      },
+      "values": {
+        "assigned_to": "77777777-7777-4777-8777-777777777777",
+        "vendor_id": ""
+      },
+      "review": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_assign",
+        "record": {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "organization_id": "11111111-1111-4111-8111-111111111111",
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "area_id": null,
+          "task_id": null,
+          "inspection_id": null,
+          "number": "SNAG-0001",
+          "title": "Door gap",
+          "description": "Original detail",
+          "priority": "medium",
+          "assigned_to": "77777777-7777-4777-8777-777777777777",
+          "vendor_id": null,
+          "due_date": null,
+          "status": "open",
+          "resolution": "Original resolution",
+          "verification": "Original verification",
+          "post_handover": false,
+          "version": 1,
+          "created_by": "22222222-2222-4222-8222-222222222222",
+          "created_at": "2026-12-24T01:00:00+00:00",
+          "updated_at": "2026-12-24T01:00:00+00:00"
+        },
+        "base": {
+          "operation": "snag_assign",
+          "target": {
+            "snagId": "44444444-4444-4444-8444-444444444444",
+            "version": 1,
+            "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000b",
+            "selection": null
+          },
+          "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+          "keptReferences": {
+            "member": {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "member",
+                "id": "77777777-7777-4777-8777-777777777777",
+                "version": null,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+                "origin": "kept",
+                "recordId": "44444444-4444-4444-8444-444444444444",
+                "recordVersion": 1
+              },
+              "eligible": true,
+              "body": {
+                "label": null
+              }
+            },
+            "vendor": null
+          }
+        },
+        "fragments": {
+          "member": {
+            "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+            "proof": {
+              "kind": "member",
+              "id": "77777777-7777-4777-8777-777777777777",
+              "version": null,
+              "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+              "origin": "kept",
+              "recordId": "44444444-4444-4444-8444-444444444444",
+              "recordVersion": 1
+            },
+            "eligible": true,
+            "body": {
+              "label": null
+            }
+          },
+          "vendor": null
+        }
+      },
+      "command": {
+        "operation": "snag_assign",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000b",
+          "selection": {
+            "member": {
+              "kind": "member",
+              "id": "77777777-7777-4777-8777-777777777777",
+              "version": null,
+              "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+              "origin": "kept",
+              "recordId": "44444444-4444-4444-8444-444444444444",
+              "recordVersion": 1
+            },
+            "vendor": null
+          }
+        },
+        "values": {
+          "assigned_to": "77777777-7777-4777-8777-777777777777",
+          "vendor_id": ""
+        }
+      },
+      "source": {
+        "organizationId": "11111111-1111-4111-8111-111111111111",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "actorId": "22222222-2222-4222-8222-222222222222",
+        "fieldPolicy": {
+          "creationTitle": "javascript_trim",
+          "blankResolution": "keep_existing",
+          "blankVerification": "keep_existing",
+          "blankAssignment": "clear",
+          "canClearEvidence": false,
+          "canEditCreationReferences": false
+        },
+        "operation": "snag_assign",
+        "record": {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "organization_id": "11111111-1111-4111-8111-111111111111",
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "area_id": null,
+          "task_id": null,
+          "inspection_id": null,
+          "number": "SNAG-0001",
+          "title": "Door gap",
+          "description": "Original detail",
+          "priority": "medium",
+          "assigned_to": "77777777-7777-4777-8777-777777777777",
+          "vendor_id": null,
+          "due_date": null,
+          "status": "open",
+          "resolution": "Original resolution",
+          "verification": "Original verification",
+          "post_handover": false,
+          "version": 1,
+          "created_by": "22222222-2222-4222-8222-222222222222",
+          "created_at": "2026-12-24T01:00:00+00:00",
+          "updated_at": "2026-12-24T01:00:00+00:00"
+        },
+        "base": {
+          "operation": "snag_assign",
+          "target": {
+            "snagId": "44444444-4444-4444-8444-444444444444",
+            "version": 1,
+            "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000b",
+            "selection": null
+          },
+          "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+          "keptReferences": {
+            "member": {
+              "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+              "proof": {
+                "kind": "member",
+                "id": "77777777-7777-4777-8777-777777777777",
+                "version": null,
+                "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+                "origin": "kept",
+                "recordId": "44444444-4444-4444-8444-444444444444",
+                "recordVersion": 1
+              },
+              "eligible": true,
+              "body": {
+                "label": null
+              }
+            },
+            "vendor": null
+          }
+        },
+        "fragments": {
+          "member": {
+            "baseContext": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000002",
+            "proof": {
+              "kind": "member",
+              "id": "77777777-7777-4777-8777-777777777777",
+              "version": null,
+              "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+              "origin": "kept",
+              "recordId": "44444444-4444-4444-8444-444444444444",
+              "recordVersion": 1
+            },
+            "eligible": true,
+            "body": {
+              "label": null
+            }
+          },
+          "vendor": null
+        },
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000b",
+          "selection": {
+            "member": {
+              "kind": "member",
+              "id": "77777777-7777-4777-8777-777777777777",
+              "version": null,
+              "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+              "origin": "kept",
+              "recordId": "44444444-4444-4444-8444-444444444444",
+              "recordVersion": 1
+            },
+            "vendor": null
+          }
+        }
+      },
+      "receipt": {
+        "operation": "snag_assign",
+        "projectId": "33333333-3333-4333-8333-333333333333",
+        "target": {
+          "snagId": "44444444-4444-4444-8444-444444444444",
+          "version": 1,
+          "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0000000000000000000000000000000b",
+          "selection": {
+            "member": {
+              "kind": "member",
+              "id": "77777777-7777-4777-8777-777777777777",
+              "version": null,
+              "context": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:00000000000000000000000000000003",
+              "origin": "kept",
+              "recordId": "44444444-4444-4444-8444-444444444444",
+              "recordVersion": 1
+            },
+            "vendor": null
+          }
+        },
+        "values": {
+          "assigned_to": "77777777-7777-4777-8777-777777777777",
+          "vendor_id": ""
+        },
+        "ok": true,
+        "submissionId": "88888888-8888-4888-8888-888888888888",
+        "result": {
+          "entity": "project_snags",
+          "id": "44444444-4444-4444-8444-444444444444",
+          "version": 2,
+          "status": "assigned",
+          "record": {
+            "id": "44444444-4444-4444-8444-444444444444",
+            "organization_id": "11111111-1111-4111-8111-111111111111",
+            "project_id": "33333333-3333-4333-8333-333333333333",
+            "area_id": null,
+            "task_id": null,
+            "inspection_id": null,
+            "number": "SNAG-0001",
+            "title": "Door gap",
+            "description": "Original detail",
+            "priority": "medium",
+            "assigned_to": "77777777-7777-4777-8777-777777777777",
+            "vendor_id": null,
+            "due_date": null,
+            "status": "assigned",
+            "resolution": "Original resolution",
+            "verification": "Original verification",
+            "post_handover": false,
+            "version": 2,
+            "created_by": "22222222-2222-4222-8222-222222222222",
+            "created_at": "2026-12-24T01:00:00+00:00",
+            "updated_at": "2026-12-24T02:00:00+00:00"
+          },
+          "postHandoverCommitment": null,
+          "postHandoverWitness": null
+        }
+      }
+    }
+  ]
+}

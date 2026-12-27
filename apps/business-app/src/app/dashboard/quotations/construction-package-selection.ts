@@ -3,9 +3,15 @@
  * the existing quotation line before accepting a save. */
 export const SAVED_PACKAGE_OPTION = '__saved-quotation-package__';
 
-type PackageChoice = { id: string; code: string };
+type PackageChoice = { id: string; code: string; name?: string | undefined };
 type SavedSchedule = {
-  package?: { id?: string | undefined; code: string } | undefined;
+  package?:
+    | {
+        id?: string | undefined;
+        code: string;
+        name?: string | undefined;
+      }
+    | undefined;
 } | null;
 
 export function initialConstructionPackageSelection(
@@ -16,12 +22,14 @@ export function initialConstructionPackageSelection(
   requestedPackageId?: string,
 ): string {
   if (hasCustomQuote) return 'custom';
-  const matched = activePackages.find((pkg) =>
+  const matches = activePackages.filter((pkg) =>
     saved?.package?.id
       ? pkg.id === saved.package.id
-      : pkg.code === saved?.package?.code,
+      : Boolean(saved?.package?.name) &&
+        pkg.code === saved?.package?.code &&
+        pkg.name === saved?.package?.name,
   );
-  if (matched) return matched.id;
+  if (matches.length === 1) return matches[0]!.id;
   // Do not open an empty editor (or silently substitute a new package) for
   // quotations already containing measured floors and customer edits.
   if (saved) return SAVED_PACKAGE_OPTION;

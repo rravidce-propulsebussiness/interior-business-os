@@ -53,10 +53,12 @@ export function ClientAccess({
       setMessage(outcome.message);
       if (outcome.ok) {
         setAccess((current) => {
+          const normalizedEmail = targetEmail.toLowerCase();
           const filtered = current.filter(
             (item) =>
               !(
-                item.project_id === targetProject && item.email === targetEmail
+                item.project_id === targetProject &&
+                item.email.toLowerCase() === normalizedEmail
               ),
           );
           return [
@@ -65,7 +67,7 @@ export function ClientAccess({
               project_name:
                 projects.find((item) => item.id === targetProject)?.name ??
                 'Project',
-              email: targetEmail.toLowerCase(),
+              email: normalizedEmail,
               active,
               created_at: new Date().toISOString(),
             },

@@ -21,8 +21,8 @@ describe('Customer screenshot to verified Finance payment and receipt', () => {
     expect(clientUpload).toContain("db.rpc('client_payment_proof_submit'");
     expect(clientUpload).toContain('await deletePaymentProof(key)');
     expect(store).toContain('r2MediaEnabled()');
-    expect(store).toContain('public:false');
-    expect(clientForm).toContain("I've Paid");
+    expect(store).toMatch(/public:\s*false/);
+    expect(clientForm).toContain('I&apos;ve Paid');
   });
   it('does not mark money as received for an unverified screenshot', () => {
     expect(client).toContain('Bank verification pending');
@@ -35,7 +35,7 @@ describe('Customer screenshot to verified Finance payment and receipt', () => {
     expect(sql).toContain("lower(role.name) IN ('owner','accountant')");
     expect(sql).toContain('p_allow_partial AND NOT is_owner');
     expect(finance).toContain('PaymentProofReview');
-    expect(review).toContain('I verified this exact transaction reference');
+    expect(review).toMatch(/I\s+verified this exact transaction reference/);
     expect(staff).toContain("financeServices('payment.record')");
   });
   it('approval atomically reuses canonical Finance ledger and receipt', () => {

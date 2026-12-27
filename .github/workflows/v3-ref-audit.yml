@@ -1,0 +1,52 @@
+name: V3 repository ancestry inventory
+on:
+  push:
+    branches: [business-os-v3]
+    paths:
+      - '.github/workflows/v3-ref-audit.yml'
+      - 'v3/scripts/audit-refs.mjs'
+      - 'v3/scripts/audit-refs.test.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v3-repository-ancestry
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Test read-only ancestry classifier
+        run: node --test v3/scripts/audit-refs.test.mjs
+      - name: Record all remote branch ancestry without deletion
+        run: |
+          set -euo pipefail
+          mkdir -p v3-audit-output
+          node v3/scripts/audit-refs.mjs > v3-audit-output/ancestry.json
+          git for-each-ref --format='%(refname) %(objectname)' refs/tags > v3-audit-output/tags.txt
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const result=JSON.parse(fs.readFileSync("v3-audit-output/ancestry.json","utf8"));
+            if (result.branches.length < 2) throw Error("Missing remote branches");
+            const counts={};
+            for (const row of result.branches) {
+              const status=row.againstV3.status;
+              counts[status]=(counts[status]??0)+1;
+            }
+            const summary={main:result.main,v3:result.v3,branchCount:result.branches.length,counts};
+            fs.writeFileSync("v3-audit-output/summary.json",JSON.stringify(summary,null,2)+"\n");
+            console.log(summary);
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v3-repository-ancestry
+          path: v3-audit-output
+          if-no-files-found: error

@@ -64,8 +64,20 @@ function Glyph({ name, size = 24 }: { name: string; size?: number }) {
   );
 }
 
-export function SettingsHome({ sections }: { sections: SettingSection[] }) {
-  const [search, setSearch] = useState('');
+export function SettingsHome({
+  sections,
+  initialSearch = '',
+  remember,
+}: {
+  sections: SettingSection[];
+  initialSearch?: string;
+  remember?: (search: string) => void;
+}) {
+  const [search, setSearchText] = useState(initialSearch);
+  function setSearch(value: string) {
+    setSearchText(value);
+    remember?.(value);
+  }
   const query = search.trim().toLocaleLowerCase();
   const filtered = useMemo(
     () =>

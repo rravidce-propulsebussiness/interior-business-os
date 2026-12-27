@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { createOwnerProvisioningDatabase } from '@business-os/database/server';
+import { androidDeviceRegistration } from '../../../../../lib/android-device-registration';
 import { androidPushCredentials } from '@/lib/android-push-config';
 import {
   privateHeaders,
@@ -75,54 +75,16 @@ export async function POST(request: Request) {
         { status: 401, headers: privateHeaders },
       );
     const userId = data.user.id;
-    const mobileScope = userId + ':' + organizationId;
-    const database = createOwnerProvisioningDatabase();
-    const { action, token } = parsed.data;
-    if (action === 'unsubscribe') {
-      const result = await database
-        .from('android_push_devices')
-        .delete()
-        .eq('token', token)
-        .eq('user_id', userId);
-      if (result.error) throw new Error('ANDROID_PUSH_DELETE_FAILED');
-      return Response.json(
-        { subscribed: false, mobileScope },
-        { headers: privateHeaders },
-      );
-    }
-    if (!androidPushCredentials())
-      return Response.json(
-        { configured: false, subscribed: false },
-        { status: 503, headers: privateHeaders },
-      );
-    if (action === 'status') {
-      const result = await database
-        .from('android_push_devices')
-        .select('token')
-        .eq('token', token)
-        .eq('organization_id', organizationId)
-        .eq('user_id', userId)
-        .maybeSingle();
-      if (result.error) throw new Error('ANDROID_PUSH_STATUS_FAILED');
-      return Response.json(
-        { configured: true, subscribed: Boolean(result.data), mobileScope },
-        { headers: privateHeaders },
-      );
-    }
-    const result = await database.from('android_push_devices').upsert(
-      {
-        token,
-        organization_id: organizationId,
-        user_id: userId,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'token' },
+    const result = await androidDeviceRegistration(
+      parsed.data.action,
+      parsed.data.token,
+      { userId, organizationId },
+      'legacy',
     );
-    if (result.error) throw new Error('ANDROID_PUSH_SAVE_FAILED');
-    return Response.json(
-      { configured: true, subscribed: true, mobileScope },
-      { headers: privateHeaders },
-    );
+    return Response.json(result.body, {
+      status: result.status,
+      headers: privateHeaders,
+    });
   } catch (error) {
     const failure = whatsappFailure(error);
     return Response.json(failure.body, {

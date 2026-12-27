@@ -10,7 +10,9 @@ const migration = read(
 );
 describe('Owner-only transactional test data reset', () => {
   it('exists only inside Owner Settings Preferences', () => {
-    expect(page).toContain("tab==='preferences'&&isOwner&&canEdit");
+    expect(page).toMatch(
+      /tab\s*===\s*'preferences'\s*&&\s*isOwner\s*&&\s*canEdit/,
+    );
     expect(page).toContain('ResetTestDataPanel');
     expect(page).not.toContain('owner_test_data_reset_preview');
     expect(action).toContain('owner_test_data_reset_preview');
@@ -20,15 +22,19 @@ describe('Owner-only transactional test data reset', () => {
     expect(panel).toContain('ResetPreview');
   });
   it('requires preview, exact company phrase, and acknowledgement', () => {
-    expect(panel).toContain('confirmation===preview.required_phrase&&ack');
+    expect(panel).toMatch(
+      /confirmation\s*===\s*preview.required_phrase\s*&&\s*ack/,
+    );
     expect(panel).toContain('Preview test data reset');
     expect(panel).toContain('Permanently reset test data');
     expect(panel).toContain('not deleted');
-    expect(panel).toContain('signature:preview.signature,phrase:confirmation');
+    expect(panel).toMatch(
+      /signature:\s*preview.signature,\s*phrase:\s*confirmation/,
+    );
   });
   it('uses server-side owner authorization and resists stale confirmation', () => {
     expect(action).toContain('requirePermission(');
-    expect(action).toContain("name.toLowerCase()==='owner'");
+    expect(action).toMatch(/name\.toLowerCase\(\)\s*===\s*'owner'/);
     expect(action).toContain('owner_test_data_reset_execute');
     expect(migration).toContain('r.is_owner=true');
     expect(migration).toContain(

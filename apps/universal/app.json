@@ -1,0 +1,50 @@
+{
+  "expo": {
+    "name": "Business OS V3 Development",
+    "slug": "business-os-v3-development",
+    "scheme": "businessosv3dev",
+    "version": "0.0.1",
+    "android": {
+      "package": "in.sghomes.businessos.v3development",
+      "allowBackup": false
+    },
+    "ios": {
+      "bundleIdentifier": "in.sghomes.businessos.v3development",
+      "supportsTablet": true
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
+        }
+      ],
+      "expo-secure-store",
+      "./plugins/with-business-google.mjs",
+      "expo-notifications",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose photos to attach to your project records.",
+          "cameraPermission": "Take photos for project work, inspections and handover.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Confirm your identity before opening protected local work."
+        }
+      ]
+    ],
+    "updates": {
+      "enabled": false,
+      "checkAutomatically": "NEVER"
+    }
+  }
+}

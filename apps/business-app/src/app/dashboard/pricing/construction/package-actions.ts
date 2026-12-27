@@ -142,10 +142,12 @@ export async function installConstructionBrochurePackages(): Promise<{
     await authorization.requirePermission(org.organizationId, 'pricing.view', {
       moduleKey: 'pricing',
     });
-    const rpc = client.rpc.bind(client) as unknown as (
-      name: string,
-      args: Record<string, unknown>,
-    ) => Promise<{ data: number | null; error: { message?: string } | null }>;
+    const rpc = (
+      client.rpc as unknown as (
+        name: string,
+        args: Record<string, unknown>,
+      ) => Promise<{ data: number | null; error: { message?: string } | null }>
+    ).bind(client);
     const { data, error } = await rpc(
       'construction_package_install_three_starters',
       { p_org: org.organizationId },
@@ -246,10 +248,12 @@ export async function deleteConstructionPackage(
       .eq('organization_id', org.organizationId)
       .eq('package_id', parsed)
       .maybeSingle();
-    const rpc = client.rpc.bind(client) as unknown as (
-      name: string,
-      args: Record<string, unknown>,
-    ) => Promise<{ data: boolean | null; error: { message?: string } | null }>;
+    const rpc = (
+      client.rpc as unknown as (
+        name: string,
+        args: Record<string, unknown>,
+      ) => Promise<{ data: boolean | null; error: { message?: string } | null }>
+    ).bind(client);
     const { error } = await rpc('construction_package_delete', {
       p_org: org.organizationId,
       p_package_id: parsed,

@@ -51,10 +51,7 @@ export default async function DomainManagement() {
             </p>
           </div>
         </div>
-        <Link
-          className="os-action os-domain-top-action"
-          href="/dashboard/plans"
-        >
+        <Link className="os-action os-domain-top-action" href="/admin/plans">
           <OsIcon name="crown" size={18} />
           Membership plans
           <OsIcon name="arrow" size={17} />

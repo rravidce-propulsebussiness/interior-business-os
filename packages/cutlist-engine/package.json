@@ -1,0 +1,17 @@
+{
+  "name": "@business-os/cutlist-engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./interior-cutlist": "./src/interior-cutlist.ts",
+    "./wardrobe-cutlist": "./src/wardrobe-cutlist.ts",
+    "./manufacturing-rules": "./src/manufacturing-rules.ts",
+    "./board-optimizer": "./src/board-optimizer.ts",
+    "./cutlist-csv": "./src/cutlist-csv.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

@@ -1,26 +1,18 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { z } from 'zod';
 import { safeFailure } from '@business-os/shared';
 import { crmServices } from '../../service';
 import { leadServiceFromIndustryKey } from '../lead-service-options';
 import { isLegacyRequirementText } from '../lead-category';
-
-const selection = z
-  .object({
-    leadId: z.uuid(),
-    version: z.number().int().positive(),
-    category: z.enum(['construction', 'interior']),
-  })
-  .strict();
+import { leadCategoryCommand } from '../lead-category-command';
 
 /** Change only the service identity of an existing tenant-owned lead. */
 export async function classifyLead(
   input: unknown,
 ): Promise<{ ok: boolean; message: string }> {
   try {
-    const data = selection.parse(input);
+    const data = leadCategoryCommand.parse(input);
     const s = await crmServices('lead.manage');
     const [
       { data: memberships, error: membershipError },
@@ -45,6 +37,7 @@ export async function classifyLead(
     const industry = industries.find(
       (entry) =>
         enabled.has(entry.id) &&
+        entry.status === 'active' &&
         leadServiceFromIndustryKey(entry.key) === data.category,
     );
     if (!industry)
@@ -67,7 +60,7 @@ export async function classifyLead(
     // instead of silently deleting them when service_type becomes canonical.
     const preserveRequirement =
       !lead.project_size && isLegacyRequirementText(lead.service_type);
-    await s.crm.save('leads', {
+    const saved = await s.crm.save('leads', {
       id: data.leadId,
       version: data.version,
       industry_id: industry.id,
@@ -75,6 +68,8 @@ export async function classifyLead(
         data.category === 'construction' ? 'Construction' : 'Interiors',
       ...(preserveRequirement ? { project_size: lead.service_type } : {}),
     });
+    if (saved !== data.leadId)
+      return { ok: false, message: 'The service change was not confirmed.' };
     revalidatePath('/dashboard/crm/leads');
     revalidatePath('/dashboard/crm/leads/' + data.leadId);
     return { ok: true, message: 'Service category updated.' };

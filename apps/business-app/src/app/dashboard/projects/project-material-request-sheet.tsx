@@ -1,6 +1,7 @@
 'use client';
+import { useSitePreparation } from './use-site-preparation';
 import { phoneSite } from '../phone-site';
-import { useState, useTransition } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import { requestWorkItemMaterials } from './[id]/site/work-item-actions';
 import type { BoqItem } from './project-v2-data';
 
@@ -38,6 +39,26 @@ type Line = {
   unit: string;
   required_date: string;
 };
+function restoreLines(raw: string): Line[] | null {
+  try {
+    const lines: unknown = JSON.parse(raw);
+    if (!Array.isArray(lines) || !lines.length || lines.length > 12)
+      return null;
+    return lines.every(
+      (line) =>
+        line &&
+        (line.source === 'manual' || line.source === 'boq') &&
+        UNITS.includes(line.unit) &&
+        ['boq_item_id', 'item', 'quantity', 'required_date'].every(
+          (key) => typeof line[key] === 'string',
+        ),
+    )
+      ? lines
+      : null;
+  } catch {
+    return null;
+  }
+}
 const guessUnit = (label: string) =>
   UNITS.find((u) => label.toLowerCase().startsWith(u.slice(0, 3))) ?? 'nos';
 
@@ -68,13 +89,47 @@ export function MaterialRequestSheet({
     unit: 'bags',
     required_date: tomorrow,
   });
-  const [lines, setLines] = useState<Line[]>([fresh()]);
+  const draft = useSitePreparation({
+    operation: 'materials',
+    projectId,
+    stageId,
+    index,
+    workTitle,
+  });
+  const [edited, setLines] = useState<Line[] | null>(null);
+  const restored = draft.initial
+    ? restoreLines(draft.initial.lines ?? '')
+    : undefined;
+  const lines = edited ?? restored ?? [fresh()];
+  const invalid = restored === null;
+  const missing = lines.some(
+    (line) =>
+      line.source === 'boq' &&
+      (!boq.length ||
+        (line.boq_item_id &&
+          !boq.some((item) => item.id === line.boq_item_id))),
+  );
+  const change = (next: Line[]) => {
+    setLines(next);
+    draft.save({ lines: JSON.stringify(next) });
+  };
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
-  const update = (i: number, patch: Partial<Line>) =>
-    setLines((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  // Reuse one submission ID for exact retries; reset whenever input changes or commits.
+  const submissionRef = useRef<string | null>(null);
+  const resetSubmission = () => {
+    submissionRef.current = null;
+  };
+  const currentSubmission = () => {
+    submissionRef.current ??= crypto.randomUUID();
+    return submissionRef.current;
+  };
+  const update = (i: number, patch: Partial<Line>) => {
+    resetSubmission();
+    change(lines.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  };
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     const form = new FormData();
@@ -99,13 +154,24 @@ export function MaterialRequestSheet({
       ),
     );
     setMessage(null);
+    if (draft.bundled) {
+      if (!invalid && !missing) start(() => draft.submit(form));
+      return;
+    }
+    const submissionId = currentSubmission();
     start(async () => {
       const result = await (phoneSite('materials', projectId, form, {
         stageId,
         index,
-      }) ?? requestWorkItemMaterials({ projectId, stageId, index }, form));
+      }) ??
+        requestWorkItemMaterials(
+          { projectId, stageId, index },
+          form,
+          submissionId,
+        ));
       setMessage({ ok: result.saved, text: result.message });
       if (result.saved) {
+        resetSubmission();
         setLines([fresh()]);
         onDone();
       }
@@ -117,9 +183,13 @@ export function MaterialRequestSheet({
         Request material <small>for {workTitle}</small>
       </h4>
       {lines.map((line, i) => (
-        <fieldset key={i} className="pf-material-line">
+        <fieldset
+          key={i}
+          className="pf-material-line"
+          disabled={pending || draft.disabled || invalid}
+        >
           <legend className="pf-sr">Material {i + 1}</legend>
-          {boq.length > 0 && (
+          {(boq.length > 0 || line.source === 'boq') && (
             <div className="pf-seg" role="radiogroup" aria-label="Source">
               <button
                 type="button"
@@ -208,7 +278,10 @@ export function MaterialRequestSheet({
             <button
               type="button"
               className="pf-link"
-              onClick={() => setLines((rows) => rows.filter((_, j) => j !== i))}
+              onClick={() => {
+                resetSubmission();
+                change(lines.filter((_, j) => j !== i));
+              }}
             >
               Remove
             </button>
@@ -220,15 +293,34 @@ export function MaterialRequestSheet({
           <button
             type="button"
             className="pf-btn"
-            onClick={() => setLines((rows) => [...rows, fresh()])}
+            disabled={pending || draft.disabled || invalid}
+            onClick={() => {
+              resetSubmission();
+              change([...lines, fresh()]);
+            }}
           >
             ＋ Another item
           </button>
         )}
-        <button className="pf-btn pf-btn-primary" disabled={pending}>
+        <button
+          className="pf-btn pf-btn-primary"
+          disabled={pending || draft.disabled || invalid || missing}
+        >
           {pending ? 'Sending…' : 'Send request'}
         </button>
       </div>
+      {invalid && (
+        <p role="alert">
+          Saved lines could not be read. Review the original phone copy.
+        </p>
+      )}
+      {missing && (
+        <p role="alert">
+          A saved BOQ item is unavailable. Review the material source before
+          submitting.
+        </p>
+      )}
+      {draft.notice && <p role="status">{draft.notice}</p>}
       {message && (
         <p role="status" className={'pf-msg ' + (message.ok ? 'ok' : 'bad')}>
           {message.text}

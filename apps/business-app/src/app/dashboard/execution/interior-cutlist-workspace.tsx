@@ -1,15 +1,23 @@
 'use client';
 
+import { cutlistCsv } from './cutlist-csv';
 import { phoneOffline } from '../phone-editor';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import type { UnitControls } from './phone-cutlist-session';
 import type { InteriorDraft } from './interior-project';
 import { recoverInteriorDraft } from './interior-project-schema';
 import {
   InteriorNavigation,
   type InteriorTool,
 } from './interior-workspace-home';
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import {
   CUTLIST_ITEMS,
   createCutlistPanel,
@@ -141,6 +149,8 @@ export function InteriorCutlistWorkspace({
   initialDraft,
   companyDefaults,
   storageScope,
+  phoneDraft,
+  initialControls,
   projectId,
   tool: initialTool = 'cabinets',
   localProject = false,
@@ -150,7 +160,11 @@ export function InteriorCutlistWorkspace({
   projectChoices?: readonly InteriorProjectChoice[];
   initialDraft?: InteriorDraft;
   companyDefaults?: CutlistBuildOptions;
-  storageScope?: string;
+  storageScope?: string | undefined;
+  initialControls?: UnitControls | undefined;
+  phoneDraft?:
+    | ((draft: InteriorDraft, controls?: UnitControls) => Promise<void>)
+    | undefined;
   projectId?: string;
   tool?: InteriorTool;
   localProject?: boolean;
@@ -170,21 +184,48 @@ export function InteriorCutlistWorkspace({
   const [projectCode, setProjectCode] = useState('');
   const [contactPhone, setContactPhone] = useState('');
   const [siteAddress, setSiteAddress] = useState('');
-  const [itemKey, setItemKey] = useState<CutlistItemKey | ''>('');
-  const [unitPickerOpen, setUnitPickerOpen] = useState(false);
-  const [singlePanelOpen, setSinglePanelOpen] = useState(false);
-  const [width, setWidth] = useState(1200);
-  const [height, setHeight] = useState(2100);
-  const [depth, setDepth] = useState(600);
-  const [cabinetCount, setCabinetCount] = useState(1);
+  const [itemKey, setItemKey] = useState<CutlistItemKey | ''>(
+    initialControls?.itemKey ?? '',
+  );
+  const [unitPickerOpen, setUnitPickerOpen] = useState(
+    initialControls?.unitPickerOpen ?? false,
+  );
+  const [singlePanelOpen, setSinglePanelOpen] = useState(
+    initialControls?.singlePanelOpen ?? false,
+  );
+  const [singlePanel, setSinglePanel] = useState(
+    initialControls?.singlePanel ?? {
+      name: '',
+      length: '',
+      width: '',
+      quantity: '',
+    },
+  );
+  const [wardrobe, setWardrobe] = useState<UnitControls['wardrobe']>(
+    initialControls?.wardrobe,
+  );
+  const [width, setWidth] = useState(initialControls?.width ?? 1200);
+  const [height, setHeight] = useState(initialControls?.height ?? 2100);
+  const [depth, setDepth] = useState(initialControls?.depth ?? 600);
+  const [cabinetCount, setCabinetCount] = useState(
+    initialControls?.cabinetCount ?? 1,
+  );
   const [buildOptions, setBuildOptions] = useState<CutlistBuildOptions>(() =>
     resolveCutlistOptions(companyDefaults),
   );
   const [panels, setPanels] = useState<CutlistPanel[]>([]);
-  const [unitFinish, setUnitFinish] = useState<UnitFinish>({});
-  const [unitDraft, setUnitDraft] = useState<CutlistPanel[]>([]);
-  const [selectedDraftId, setSelectedDraftId] = useState('');
-  const [draftSource, setDraftSource] = useState('');
+  const [unitFinish, setUnitFinish] = useState<UnitFinish>(
+    initialControls?.unitFinish ?? {},
+  );
+  const [unitDraft, setUnitDraft] = useState<CutlistPanel[]>(
+    initialControls?.unitDraft ?? [],
+  );
+  const [selectedDraftId, setSelectedDraftId] = useState(
+    initialControls?.selectedDraftId ?? '',
+  );
+  const [draftSource, setDraftSource] = useState(
+    initialControls?.draftSource ?? '',
+  );
   const generationOptions = useMemo(
     () => withWorkshopDefaults(buildOptions, companyDefaults),
     [buildOptions, companyDefaults],
@@ -214,6 +255,7 @@ export function InteriorCutlistWorkspace({
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [boardKey, setBoardKey] = useState('2440x1220');
   const [allowRotation, setAllowRotation] = useState(true);
+  const [boardPrintMode, setBoardPrintMode] = useState(false);
   const [labelPrintMode, setLabelPrintMode] = useState(false);
   const [cutlistPrintMode, setCutlistPrintMode] = useState(false);
   const [showBoardLayouts, setShowBoardLayouts] = useState(false);
@@ -289,29 +331,86 @@ export function InteriorCutlistWorkspace({
   }, [storageKey, initialDraft, projectChoices]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
+  const editor = useMemo<UnitControls | undefined>(
+    () =>
+      itemKey ||
+      unitDraft.length ||
+      unitPickerOpen ||
+      singlePanelOpen ||
+      Object.values(singlePanel).some(Boolean)
+        ? {
+            itemKey,
+            width,
+            height,
+            depth,
+            cabinetCount,
+            unitFinish,
+            unitDraft,
+            selectedDraftId,
+            draftSource,
+            unitPickerOpen,
+            singlePanelOpen,
+            ...(wardrobe ? { wardrobe } : {}),
+            singlePanel,
+          }
+        : undefined,
+    [
+      itemKey,
+      width,
+      height,
+      depth,
+      cabinetCount,
+      unitFinish,
+      unitDraft,
+      selectedDraftId,
+      draftSource,
+      unitPickerOpen,
+      singlePanelOpen,
+      singlePanel,
+      wardrobe,
+    ],
+  );
+  const previousDraft = useRef<string | null>(null);
   useEffect(() => {
-    if (!draftLoaded || !storageKey) return;
+    if (!draftLoaded || (!storageKey && !phoneDraft)) return;
+    const document = {
+      projectName,
+      selectedProjectId,
+      customerName,
+      leadName,
+      projectCode,
+      contactPhone,
+      siteAddress,
+      panels,
+      buildOptions,
+      boardKey,
+      allowRotation,
+    };
+    if (phoneDraft) {
+      const serialized = JSON.stringify([document, editor]);
+      const previous = previousDraft.current;
+      previousDraft.current = serialized;
+      if (previous === null || previous === serialized) return;
+      let active = true;
+      void phoneDraft(document, editor).catch(() => {
+        if (active)
+          setSaveMessage(
+            'Draft not saved. Check the fields, available storage and other saved changes.',
+          );
+      });
+      return () => {
+        active = false;
+      };
+    }
+    if (!storageKey) return;
     try {
-      localStorage.setItem(
-        storageKey,
-        JSON.stringify({
-          projectName,
-          selectedProjectId,
-          customerName,
-          leadName,
-          projectCode,
-          contactPhone,
-          siteAddress,
-          panels,
-          buildOptions,
-          boardKey,
-          allowRotation,
-        }),
-      );
+      localStorage.setItem(storageKey, JSON.stringify(document));
     } catch {
       /* Saving to the company database remains available. */
     }
   }, [
+    phoneDraft,
+    editor,
     storageKey,
     boardKey,
     allowRotation,
@@ -357,7 +456,11 @@ export function InteriorCutlistWorkspace({
     setSaving(true);
     setSaveMessage('');
     try {
-      const result = await onSave(currentDraft());
+      const document = currentDraft();
+      // An explicit save also retries the current unfinished controls after a
+      // storage failure. Do not submit panels while the visible unit is unsaved.
+      if (phoneDraft) await phoneDraft(document, editor);
+      const result = await onSave(document);
       setSaveMessage(result.message);
       if (result.ok && storageKey) {
         try {
@@ -387,6 +490,7 @@ export function InteriorCutlistWorkspace({
     setSelectedDraftId('');
     setCabinetCount(1);
     setUnitFinish({});
+    setWardrobe(undefined);
     const next = CUTLIST_ITEMS.find((entry) => entry.key === key)!;
     setItemKey(key);
     setWidth(next.defaults.width);
@@ -440,6 +544,7 @@ export function InteriorCutlistWorkspace({
     setSelectedDraftId('');
     setItemKey('');
     setUnitFinish({});
+    setWardrobe(undefined);
     setUnitPickerOpen(false);
     setSinglePanelOpen(false);
   };
@@ -468,6 +573,7 @@ export function InteriorCutlistWorkspace({
     );
     setPanels((current) => [...current, { ...panel, panel: name }]);
     setSinglePanelOpen(false);
+    setSinglePanel({ name: '', length: '', width: '', quantity: '' });
   };
   const updatePanel = (
     id: string,
@@ -598,17 +704,40 @@ export function InteriorCutlistWorkspace({
         }),
       ),
     ];
-    const csv = rows
-      .map((row) =>
-        row.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(','),
-      )
-      .join('\n');
+    if (rows.length < 2) {
+      setSaveMessage('Generate board placements before exporting.');
+      return;
+    }
+    const csv = cutlistCsv(rows);
+    const phone = (
+      window as Window & {
+        BusinessCutlist?: { postMessage: (value: string) => void };
+      }
+    ).BusinessCutlist;
+    if (phone) {
+      phone.postMessage(csv);
+      return;
+    }
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.download = `${projectName.trim() || 'interior-cutlist'}.csv`;
     anchor.click();
     URL.revokeObjectURL(url);
+  };
+
+  const printBoards = () => {
+    const url = window.location.href;
+    const reset = () => setBoardPrintMode(false);
+    setBoardPrintMode(true);
+    window.setTimeout(() => {
+      if (window.location.href !== url) {
+        reset();
+        return;
+      }
+      window.addEventListener('afterprint', reset, { once: true });
+      window.print();
+    }, 180);
   };
 
   const printCutlist = () => {
@@ -667,7 +796,7 @@ export function InteriorCutlistWorkspace({
       }}
       className={`erp-page interior-cutlist-page${projectId && !linkedCutlist ? ` interior-tool-page interior-tool-${tool}` : ''}${
         labelPrintMode ? ' interior-cutlist-print-labels' : ''
-      }${cutlistPrintMode ? ' interior-cutlist-print-cutlist' : ''}`}
+      }${cutlistPrintMode ? ' interior-cutlist-print-cutlist' : ''}${boardPrintMode ? ' interior-cutlist-print-boards' : ''}`}
     >
       <header className="interior-cutlist-hero">
         <div className="interior-cutlist-hero-copy">
@@ -697,6 +826,16 @@ export function InteriorCutlistWorkspace({
             </div>
           )}
         </div>
+        {linkedCutlist && localProject && phoneDraft && onSave && (
+          <button
+            className="erp-button"
+            type="button"
+            disabled={!canCreate || saving || !draftLoaded}
+            onClick={() => void saveProject()}
+          >
+            Save phone draft
+          </button>
+        )}
         {!linkedCutlist && (
           <div className="interior-cutlist-actions">
             <button
@@ -898,19 +1037,67 @@ export function InteriorCutlistWorkspace({
                   <div className="unit-grid unit-panel-fields">
                     <label className="unit-field">
                       Name
-                      <input autoFocus name="name" required maxLength={160} />
+                      <input
+                        autoFocus
+                        name="name"
+                        required
+                        maxLength={160}
+                        value={singlePanel.name}
+                        onChange={(event) =>
+                          setSinglePanel((current) => ({
+                            ...current,
+                            name: event.target.value,
+                          }))
+                        }
+                      />
                     </label>
                     <label className="unit-field">
                       Length (mm)
-                      <input name="length" type="number" required min="1" />
+                      <input
+                        name="length"
+                        type="number"
+                        required
+                        min="1"
+                        value={singlePanel.length}
+                        onChange={(event) =>
+                          setSinglePanel((current) => ({
+                            ...current,
+                            length: event.target.value,
+                          }))
+                        }
+                      />
                     </label>
                     <label className="unit-field">
                       Width (mm)
-                      <input name="width" type="number" required min="1" />
+                      <input
+                        name="width"
+                        type="number"
+                        required
+                        min="1"
+                        value={singlePanel.width}
+                        onChange={(event) =>
+                          setSinglePanel((current) => ({
+                            ...current,
+                            width: event.target.value,
+                          }))
+                        }
+                      />
                     </label>
                     <label className="unit-field">
                       Qty
-                      <input name="quantity" type="number" required min="1" />
+                      <input
+                        name="quantity"
+                        type="number"
+                        required
+                        min="1"
+                        value={singlePanel.quantity}
+                        onChange={(event) =>
+                          setSinglePanel((current) => ({
+                            ...current,
+                            quantity: event.target.value,
+                          }))
+                        }
+                      />
                     </label>
                   </div>
                   <div className="unit-panel-actions">
@@ -951,6 +1138,8 @@ export function InteriorCutlistWorkspace({
                     options={generationOptions}
                     canCreate={canCreate}
                     hasDraft={unitDraft.length > 0}
+                    initialDraft={wardrobe}
+                    onDraft={setWardrobe}
                     onChange={() => setDraftSource('')}
                     onGenerate={setGeneratedPanels}
                   />
@@ -1403,6 +1592,9 @@ export function InteriorCutlistWorkspace({
                   Save cutlist
                 </button>
               )}
+              <button className="erp-button" type="button" onClick={exportCsv}>
+                Export CSV
+              </button>
               <button
                 className="erp-button"
                 type="button"
@@ -1754,6 +1946,14 @@ export function InteriorCutlistWorkspace({
               </p>
             </div>
           </div>
+          <button
+            type="button"
+            className="erp-button interior-board-print-action"
+            onClick={printBoards}
+            disabled={!layout.length || boardPrintMode}
+          >
+            Print board layout
+          </button>
           <div className="interior-cutlist-optimizer-toolbar">
             <label className="boq-stage-field">
               <span>Board size</span>
@@ -1815,6 +2015,9 @@ export function InteriorCutlistWorkspace({
                 <div className="interior-cutlist-board-card" key={entry.board}>
                   <div className="interior-cutlist-board-head">
                     <strong>Board {entry.board}</strong>
+                    <span className="interior-board-print-title">
+                      {projectName} · {board.length} × {board.width} mm
+                    </span>
                     <span>{entry.wastePercent.toFixed(1)}% waste</span>
                   </div>
                   <div className="interior-cutlist-board-meta">
@@ -1861,8 +2064,9 @@ export function InteriorCutlistWorkspace({
             </div>
           )}
           <small className="interior-cutlist-optimizer-note">
-            Layout includes a 10 mm trim allowance and 3 mm saw kerf. Confirm
-            the final nesting with the workshop saw/CNC operator before cutting.
+            Layout includes a {buildOptions.trimAllowance} mm trim allowance and{' '}
+            {buildOptions.sawKerf} mm saw kerf. Confirm the final nesting with
+            the workshop saw/CNC operator before cutting.
           </small>
         </section>
       )}

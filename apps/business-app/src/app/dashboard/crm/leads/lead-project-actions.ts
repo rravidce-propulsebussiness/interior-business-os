@@ -100,13 +100,15 @@ export async function openOrCreateWonLeadProject(
           .eq('id', converted.id)
           .maybeSingle();
         if (project.data?.customer_id) {
-          const rpc = s.client.rpc.bind(s.client) as unknown as (
-            name: string,
-            args: Record<string, unknown>,
-          ) => Promise<{
-            data: unknown;
-            error: { code?: string; message?: string } | null;
-          }>;
+          const rpc = (
+            s.client.rpc as unknown as (
+              name: string,
+              args: Record<string, unknown>,
+            ) => Promise<{
+              data: unknown;
+              error: { code?: string; message?: string } | null;
+            }>
+          ).bind(s.client);
           const choices = await rpc('quotation_final_choices', {
             p_org: s.org,
             p_customer_ids: [project.data.customer_id],

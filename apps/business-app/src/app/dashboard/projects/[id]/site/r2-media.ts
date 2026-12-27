@@ -152,6 +152,32 @@ export async function r2MediaPut(key: string, bytes: Buffer, mime: string) {
     throw error;
   }
 }
+
+/** A retained inspection uses one immutable submission-bound key. An
+ * uncertain PUT/HEAD can already refer to an acknowledged or retryable copy;
+ * deleting it here would destroy its original evidence. */
+export async function r2MediaPutRetained(
+  key: string,
+  bytes: Buffer,
+  mime: string,
+) {
+  validateR2MediaBytes(bytes, mime);
+  const response = await request('PUT', key, bytes, mime);
+  if (!response.ok)
+    throw new Error(
+      'R2 inspection upload was not confirmed: ' + response.status,
+    );
+  const check = await request('HEAD', key);
+  const type = check.headers.get('content-type')?.split(';')[0]?.trim();
+  if (
+    !check.ok ||
+    Number(check.headers.get('content-length')) !== bytes.length ||
+    (type && type !== mime)
+  )
+    throw new Error(
+      'R2 inspection verification was not confirmed. The original object remains retained.',
+    );
+}
 export async function r2MediaGet(key: string) {
   const response = await request('GET', key);
   if (response.status === 404) return null;

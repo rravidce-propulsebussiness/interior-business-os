@@ -34,10 +34,12 @@ export default async function AdminQuotationGovernance() {
       throw error;
   }
 
-  const rpc = client.rpc.bind(client) as unknown as (
-    name: string,
-    args: Record<string, unknown>,
-  ) => Promise<{ data: unknown; error: { message: string } | null }>;
+  const rpc = (
+    client.rpc as unknown as (
+      name: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { message: string } | null }>
+  ).bind(client);
   const [templateResult, industryRows] = await Promise.all([
     rpc('platform_master_quotation_list', {}),
     repository.industries(),

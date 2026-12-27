@@ -17,7 +17,7 @@ import {
   whatsappRelayConfigured,
 } from '@/lib/whatsapp-turn';
 import { metaCallingUpdatePayload } from '@/lib/whatsapp-calling-status';
-import { eventForConnection } from '@/lib/whatsapp-calling-events';
+import { recentWhatsAppCallEvents as recentCallEvents } from '../../../../lib/whatsapp-calling-read';
 import {
   canStartWhatsAppCall,
   type MetaCallPermission,
@@ -182,26 +182,6 @@ function optedOutResponse() {
         'This contact opted out. Do not request calls or start new calls until the customer opts back in.',
     },
     { status: 409, headers: privateHeaders },
-  );
-}
-
-async function recentCallEvents(
-  organizationId: string,
-  connection: { id: string; waba_id: string; phone_number_id: string },
-  minutes: number,
-) {
-  const cutoff = new Date(Date.now() - minutes * 60_000).toISOString();
-  const { data, error } = await createOwnerProvisioningDatabase()
-    .from('whatsapp_webhook_events')
-    .select('payload,received_at')
-    .eq('organization_id', organizationId)
-    .eq('waba_id', connection.waba_id)
-    .gte('received_at', cutoff)
-    .order('received_at', { ascending: false })
-    .limit(300);
-  if (error) throw new Error('WHATSAPP_CALL_EVENT_READ_FAILED');
-  return ((data ?? []) as Array<{ payload: unknown }>).flatMap((row) =>
-    eventForConnection(row.payload, connection.phone_number_id, connection.id),
   );
 }
 

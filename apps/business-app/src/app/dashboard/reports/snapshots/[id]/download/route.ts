@@ -1,5 +1,5 @@
 import { PdfServiceError } from '@business-os/shared/pdf';
-import { reportCsv } from '@business-os/core/automation';
+import { snapshotCsv } from '../../../snapshot-csv';
 import { reportHtml } from '@business-os/core/report-document';
 import { renderPdf } from '@business-os/shared/pdf';
 import { safeFailure } from '@business-os/shared';
@@ -21,24 +21,9 @@ export async function GET(
     const { id } = await params,
       s = await reportingServices('snapshot'),
       snapshot = await s.reports.snapshot(id);
-    const columns = [
-      ...new Set(snapshot.data.rows.flatMap((row) => Object.keys(row))),
-    ];
     const body =
       format === 'csv'
-        ? reportCsv(
-            columns,
-            snapshot.data.rows.map((row) =>
-              Object.fromEntries(
-                Object.entries(row).map(([key, value]) => [
-                  key,
-                  typeof value === 'object' && value !== null
-                    ? JSON.stringify(value)
-                    : value,
-                ]),
-              ),
-            ),
-          )
+        ? snapshotCsv(snapshot.data.rows)
         : new Uint8Array(
             await renderPdf(reportHtml(snapshot.data, snapshot.id)),
           );

@@ -10,7 +10,7 @@ insert into public.organization_entitlements(organization_id,module_id,enabled,s
 insert into public.organization_entitlements(organization_id,module_id,enabled,source) select 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',id,false,'manual' from public.modules where key='website' on conflict(organization_id,module_id,source) do update set enabled=false;
 select set_config('test.brochure_document',/*DOCUMENT*/::text,true);
 set local request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';set local role authenticated;
-do $$declare org uuid='dddddddd-dddd-4ddd-8ddd-dddddddddddd';b uuid;copy uuid;doc jsonb=current_setting('test.brochure_document')::jsonb;proof jsonb;r jsonb;v1 uuid;v2 uuid;v3 uuid;restored uuid;asset1 uuid;asset2 uuid;pdf text=encode(convert_to('%PDF-'||repeat('x',100),'UTF8'),'base64');next integer;begin
+do $$declare org uuid='dddddddd-dddd-4ddd-8ddd-dddddddddddd';b uuid;copy uuid;doc jsonb=current_setting('test.brochure_document')::jsonb;proof jsonb;r jsonb;v1 uuid;v2 uuid;v3 uuid;restored uuid;asset1 uuid;asset2 uuid;pdf text=encode(convert_to('%PDF-'||repeat('x',100),'UTF8'),'base64');next integer;mime_type text;media_proof jsonb;begin
  perform pg_temp.brochure_assert(not public.has_entitlement(org,'website') and public.has_entitlement(org,'brochure'),'Brochure enabled with Website disabled');
  proof=pg_temp.brochure_proof('brochure.save',null,0,doc);r=public.brochure_write(org,null,0,proof::text,pg_temp.brochure_signature(proof));b=(r->>'id')::uuid;perform set_config('test.brochure_id',b::text,true);
  perform pg_temp.brochure_assert(public.brochure_read(org,b)->>'name'='Brochure version one','brochure created without website');
@@ -39,6 +39,18 @@ do $$declare org uuid='dddddddd-dddd-4ddd-8ddd-dddddddddddd';b uuid;copy uuid;do
  proof=pg_temp.brochure_proof('brochure.publish',b,7,doc,v1);perform pg_temp.brochure_denied(format('select public.brochure_publish(%L,%L,7,%L,%L,'''',''bad restore'',%L)',org,b,proof::text,pg_temp.brochure_signature(proof),v1),'restore cannot substitute modified content');
  proof=jsonb_build_object('keyId','phase9-test','purpose','brochure.asset','organizationId',org,'expiresAt',now()+interval '5 minutes','name','Original logo','mime','image/webp','width',500,'height',500,'alt','Original logo','digest',pg_temp.brochure_hash('first-image'));
  asset1=(public.brochure_media(org,'upload',null,proof::text,pg_temp.brochure_signature(proof),encode(convert_to('first-image','UTF8'),'base64'))->>'id')::uuid;
+ -- The shared table accepts website MIME types; this canonical upload remains WebP-only.
+ foreach mime_type in array array['image/jpeg','image/png','image/avif','application/pdf','video/mp4'] loop
+  media_proof=jsonb_set(proof,'{mime}',to_jsonb(mime_type));
+  begin
+   perform public.brochure_media(org,'upload',null,media_proof::text,
+    pg_temp.brochure_signature(media_proof),encode(convert_to('first-image','UTF8'),'base64'));
+   raise exception 'FAIL: brochure upload accepted %',mime_type;
+  exception when insufficient_privilege then
+   perform pg_temp.brochure_assert(SQLERRM='Invalid media',
+    format('brochure upload retains WebP-only MIME rule for %s',mime_type));
+  end;
+ end loop;
  perform pg_temp.brochure_assert((public.brochure_media(org,'upload',null,proof::text,pg_temp.brochure_signature(proof),encode(convert_to('first-image','UTF8'),'base64'))->>'id')::uuid=asset1,'identical image reuses existing private storage');
  perform set_config('test.brochure_asset',asset1::text,true);
  doc=jsonb_set(doc,'{pages,0,components,0,asset}',to_jsonb(asset1::text));proof=pg_temp.brochure_proof('brochure.save',b,7,doc);perform public.brochure_write(org,b,7,proof::text,pg_temp.brochure_signature(proof));proof=pg_temp.brochure_proof('brochure.publish',b,8,doc);v2=public.brochure_publish(org,b,8,proof::text,pg_temp.brochure_signature(proof),pdf,'Original image');

@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
+import { isProjectAdvancePercent } from './project-advance-recovery-policy';
 
 type Result = { ok: boolean; message: string };
 const id = z.uuid();
@@ -72,10 +73,7 @@ export async function prepareProjectAdvanceInvoice(
       .number()
       .min(0.01)
       .max(100)
-      .refine(
-        (v) => Number.isInteger(v * 100),
-        'Use at most two decimal places',
-      )
+      .refine(isProjectAdvancePercent, 'Use at most two decimal places')
       .parse(form.get('percent'));
     const services = await serverServices();
     await services.authorization.requireAuthenticatedUser();

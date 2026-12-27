@@ -823,52 +823,43 @@ async function openAlerts(
   await expect.poll(() => incomingChecks).toBeGreaterThan(0);
 }
 
-test('dashboard alert targets full-screen settings and only clears after local permission refresh', async ({
+// Full-screen and quiet-channel warnings belong to explicit Calls settings.
+// Dashboard initialization and settings returns must never open a permission UI.
+async function expectNativeDashboard(page: Page) {
+  await expect
+    .poll(() => nativeActionCount(page, 'notification_prepare'))
+    .toBeGreaterThan(0);
+  await expect(page.getByRole('status')).toHaveCount(0);
+  await expect(
+    page.getByRole('button', {
+      name: /Enable alerts|Enable full-screen calls|Call notification settings/,
+    }),
+  ).toHaveCount(0);
+  expect(await nativeActionCount(page, 'notification_settings')).toBe(0);
+  expect(await nativeActionCount(page, 'notification_enable')).toBe(0);
+}
+test('dashboard rechecks full-screen access after Android settings without a second prompt', async ({
   page,
 }) => {
   await openAlerts(page, fullScreenBlocked);
-  await expect(page.getByRole('status')).toContainText(fullScreenWarning);
-  await expect(
-    page.getByRole('button', { name: 'Enable alerts', exact: true }),
-  ).toHaveCount(0);
-  expect(await nativeActionCount(page, 'notification_settings')).toBe(0);
-  await page
-    .getByRole('button', { name: 'Enable full-screen calls', exact: true })
-    .click();
-  expect(await nativeActionCount(page, 'notification_settings')).toBe(1);
-  expect(await nativeActionCount(page, 'notification_enable')).toBe(0);
-  await expect(page.getByRole('status')).toContainText(fullScreenWarning);
-
+  await expectNativeDashboard(page);
   await returnFromNotificationSettings(page);
-  await expect(page.getByRole('status')).toContainText(fullScreenWarning);
+  await expectNativeDashboard(page);
   await returnFromNotificationSettings(page, readyCapabilities);
-  await expect(page.getByRole('status')).toHaveCount(0);
-  expect(await nativeActionCount(page, 'notification_enable')).toBe(0);
+  await expectNativeDashboard(page);
 });
-
-test('dashboard android-enabled event rechecks capability warning instead of hiding it', async ({
+test('dashboard rechecks a quiet channel on android-enabled without requesting permission', async ({
   page,
 }) => {
   await openAlerts(page, channelQuiet);
-  await expect(page.getByRole('status')).toContainText(channelWarning);
-  await expect(
-    page.getByRole('button', {
-      name: 'Call notification settings',
-      exact: true,
-    }),
-  ).toBeVisible();
+  await expectNativeDashboard(page);
   const previousReads = await nativeActionCount(page, 'notification_status');
   await page.evaluate(() => window.dispatchEvent(new Event('android-enabled')));
   await expect
     .poll(() => nativeActionCount(page, 'notification_status'))
     .toBeGreaterThan(previousReads);
-  await expect(page.getByRole('status')).toContainText(channelWarning);
-  await expect(
-    page.getByRole('button', { name: 'Enable alerts', exact: true }),
-  ).toHaveCount(0);
-  expect(await nativeActionCount(page, 'notification_settings')).toBe(0);
+  await expectNativeDashboard(page);
 });
-
 test('dashboard without Android bridge does not display Android readiness warnings', async ({
   page,
 }) => {
@@ -951,23 +942,26 @@ test('first offline alert registration resumes automatically after the phone rec
   expect(await nativeActionCount(page, 'notification_enable')).toBe(0);
 });
 
-test('offline registration still shows a genuine server authorization failure', async ({
-  page,
-}) => {
-  await openAlerts(
-    page,
-    readyCapabilities,
-    {
-      error: 'Sign in again in the Android app (401)',
+for (const status of [401, 403])
+  test(
+    'offline registration still shows a genuine server authorization failure ' +
+      status,
+    async ({ page }) => {
+      await openAlerts(
+        page,
+        readyCapabilities,
+        {
+          error: 'Sign in again in the Android app (' + status + ')',
+        },
+        true,
+      );
+      await expect(page.getByRole('status')).toContainText(
+        'Sign in again in the Android app (' + status + ')',
+      );
     },
-    true,
   );
-  await expect(page.getByRole('status')).toContainText(
-    'Sign in again in the Android app (401)',
-  );
-});
 
-test('pending registration preserves the separate Android permission warning', async ({
+test('pending registration leaves Android permissions in Calls settings', async ({
   page,
 }) => {
   await openAlerts(
@@ -980,11 +974,7 @@ test('pending registration preserves the separate Android permission warning', a
     },
     true,
   );
-  await expect(page.getByRole('status')).toContainText(fullScreenWarning);
-  await expect(
-    page.getByRole('button', { name: 'Enable full-screen calls', exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Enable alerts', exact: true }),
-  ).toHaveCount(0);
+  await expectNativeDashboard(page);
+  await returnFromNotificationSettings(page);
+  await expectNativeDashboard(page);
 });

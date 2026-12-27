@@ -18,10 +18,12 @@ export type SalaryRow = {
 export function salaryLedger(
   client: Awaited<ReturnType<typeof createServerDatabase>>,
 ) {
-  const rpc = client.rpc.bind(client) as unknown as (
-    name: string,
-    args: Record<string, unknown>,
-  ) => Promise<{ data: unknown; error: { code?: string } | null }>;
+  const rpc = (
+    client.rpc as unknown as (
+      name: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { code?: string } | null }>
+  ).bind(client);
   async function invoke<T>(
     name: string,
     args: Record<string, unknown>,

@@ -1,0 +1,1063 @@
+[
+  {
+    "context": {
+      "access": {
+        "view": true,
+        "submit": true,
+        "complete": true,
+        "schemaVersion": 1,
+        "locationIdentityEditable": true
+      },
+      "record": null,
+      "target": {
+        "source": "a4c70a0babb3d2ddeae5215652934da89c99989abeebc93d2cb7632351c86386",
+        "version": 0,
+        "recordId": null
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "choices": {
+        "members": [
+          {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Organization member"
+          },
+          {
+            "id": "114d9eb9-ee17-484a-8001-fde49df25120",
+            "label": "Organization member"
+          },
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "label": "Organization member"
+          },
+          {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "label": "Organization member"
+          },
+          {
+            "id": "44444444-4444-4444-8444-444444444444",
+            "label": "Organization member"
+          },
+          {
+            "id": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+            "label": "Organization member"
+          }
+        ],
+        "vendors": [],
+        "projects": [
+          {
+            "id": "3b450e3f-b14b-3048-a9ff-e9c95af39ade",
+            "label": "Demo Residence"
+          },
+          {
+            "id": "4dc0f77d-58d5-3dda-a02d-dbaa2154bad5",
+            "label": "3BHK Interior - Demo"
+          },
+          {
+            "id": "c0eb55a3-0812-49a6-b6de-433118806292",
+            "label": "Execution concurrency fixture"
+          }
+        ]
+      },
+      "operation": "save_project_execution_members",
+      "projectId": null,
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    },
+    "command": {
+      "operation": "save_project_execution_members",
+      "projectId": null,
+      "target": {
+        "source": "a4c70a0babb3d2ddeae5215652934da89c99989abeebc93d2cb7632351c86386",
+        "version": 0,
+        "recordId": null
+      },
+      "values": {
+        "project_id": "c0eb55a3-0812-49a6-b6de-433118806292",
+        "user_id": "114d9eb9-ee17-484a-8001-fde49df25120",
+        "active": true
+      }
+    },
+    "id": "2462d8e9-d7a4-4a21-a6f6-cd09ae7f100c",
+    "receipt": {
+      "ok": true,
+      "result": {
+        "id": "98bae665-d23a-4ea6-b0b6-3cc3aac697de",
+        "entity": "project_execution_members",
+        "record": {
+          "id": "98bae665-d23a-4ea6-b0b6-3cc3aac697de",
+          "active": true,
+          "user_id": "114d9eb9-ee17-484a-8001-fde49df25120",
+          "version": 1,
+          "created_at": "2026-12-24T08:36:03.220886+00:00",
+          "created_by": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+          "project_id": "c0eb55a3-0812-49a6-b6de-433118806292",
+          "updated_at": "2026-12-24T08:36:03.220886+00:00",
+          "organization_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        },
+        "version": 1
+      },
+      "target": {
+        "source": "a4c70a0babb3d2ddeae5215652934da89c99989abeebc93d2cb7632351c86386",
+        "version": 0,
+        "recordId": null
+      },
+      "values": {
+        "active": true,
+        "user_id": "114d9eb9-ee17-484a-8001-fde49df25120",
+        "project_id": "c0eb55a3-0812-49a6-b6de-433118806292"
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "operation": "save_project_execution_members",
+      "projectId": null,
+      "submissionId": "2462d8e9-d7a4-4a21-a6f6-cd09ae7f100c",
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    }
+  },
+  {
+    "context": {
+      "access": {
+        "view": true,
+        "submit": true,
+        "complete": true,
+        "schemaVersion": 1,
+        "locationIdentityEditable": true
+      },
+      "record": {
+        "id": "98bae665-d23a-4ea6-b0b6-3cc3aac697de",
+        "active": true,
+        "user_id": "114d9eb9-ee17-484a-8001-fde49df25120",
+        "version": 1,
+        "created_at": "2026-12-24T08:36:03.220886+00:00",
+        "created_by": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+        "project_id": "c0eb55a3-0812-49a6-b6de-433118806292",
+        "updated_at": "2026-12-24T08:36:03.220886+00:00",
+        "organization_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+      },
+      "target": {
+        "source": "26b249a7e6eb286932da751acea957316ea4fb78b9a1b41a9c69b3a35c941802",
+        "version": 1,
+        "recordId": "98bae665-d23a-4ea6-b0b6-3cc3aac697de"
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "choices": {
+        "members": [
+          {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Organization member"
+          },
+          {
+            "id": "114d9eb9-ee17-484a-8001-fde49df25120",
+            "label": "Organization member"
+          },
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "label": "Organization member"
+          },
+          {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "label": "Organization member"
+          },
+          {
+            "id": "44444444-4444-4444-8444-444444444444",
+            "label": "Organization member"
+          },
+          {
+            "id": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+            "label": "Organization member"
+          }
+        ],
+        "vendors": [],
+        "projects": [
+          {
+            "id": "c0eb55a3-0812-49a6-b6de-433118806292",
+            "label": "Execution concurrency fixture"
+          }
+        ]
+      },
+      "operation": "save_project_execution_members",
+      "projectId": "c0eb55a3-0812-49a6-b6de-433118806292",
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    },
+    "command": {
+      "operation": "save_project_execution_members",
+      "projectId": "c0eb55a3-0812-49a6-b6de-433118806292",
+      "target": {
+        "source": "26b249a7e6eb286932da751acea957316ea4fb78b9a1b41a9c69b3a35c941802",
+        "version": 1,
+        "recordId": "98bae665-d23a-4ea6-b0b6-3cc3aac697de"
+      },
+      "values": {
+        "project_id": "c0eb55a3-0812-49a6-b6de-433118806292",
+        "user_id": "114d9eb9-ee17-484a-8001-fde49df25120",
+        "active": false
+      }
+    },
+    "id": "bb4b24e9-48bf-4d13-9270-23f627446d2b",
+    "receipt": {
+      "ok": true,
+      "result": {
+        "id": "98bae665-d23a-4ea6-b0b6-3cc3aac697de",
+        "entity": "project_execution_members",
+        "record": {
+          "id": "98bae665-d23a-4ea6-b0b6-3cc3aac697de",
+          "active": false,
+          "user_id": "114d9eb9-ee17-484a-8001-fde49df25120",
+          "version": 2,
+          "created_at": "2026-12-24T08:36:03.220886+00:00",
+          "created_by": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+          "project_id": "c0eb55a3-0812-49a6-b6de-433118806292",
+          "updated_at": "2026-12-24T08:36:07.158719+00:00",
+          "organization_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        },
+        "version": 2
+      },
+      "target": {
+        "source": "26b249a7e6eb286932da751acea957316ea4fb78b9a1b41a9c69b3a35c941802",
+        "version": 1,
+        "recordId": "98bae665-d23a-4ea6-b0b6-3cc3aac697de"
+      },
+      "values": {
+        "active": false,
+        "user_id": "114d9eb9-ee17-484a-8001-fde49df25120",
+        "project_id": "c0eb55a3-0812-49a6-b6de-433118806292"
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "operation": "save_project_execution_members",
+      "projectId": "c0eb55a3-0812-49a6-b6de-433118806292",
+      "submissionId": "bb4b24e9-48bf-4d13-9270-23f627446d2b",
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    }
+  },
+  {
+    "context": {
+      "access": {
+        "view": true,
+        "submit": true,
+        "complete": true,
+        "schemaVersion": 1,
+        "locationIdentityEditable": true
+      },
+      "record": null,
+      "target": {
+        "source": "be5fd7ebd3c4c9cd300c13911cfc8f218d5daea81d4629a1f39fedb2026637a6",
+        "version": 0,
+        "recordId": null
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "choices": {
+        "members": [],
+        "vendors": [],
+        "projects": [
+          {
+            "id": "3b450e3f-b14b-3048-a9ff-e9c95af39ade",
+            "label": "Demo Residence"
+          },
+          {
+            "id": "4dc0f77d-58d5-3dda-a02d-dbaa2154bad5",
+            "label": "3BHK Interior - Demo"
+          },
+          {
+            "id": "c0eb55a3-0812-49a6-b6de-433118806292",
+            "label": "Execution concurrency fixture"
+          }
+        ]
+      },
+      "operation": "save_inventory_locations",
+      "projectId": null,
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    },
+    "command": {
+      "operation": "save_inventory_locations",
+      "projectId": null,
+      "target": {
+        "source": "be5fd7ebd3c4c9cd300c13911cfc8f218d5daea81d4629a1f39fedb2026637a6",
+        "version": 0,
+        "recordId": null
+      },
+      "values": {
+        "name": "Retained store",
+        "kind": "project_site",
+        "site_project_id": "c0eb55a3-0812-49a6-b6de-433118806292",
+        "active": true,
+        "notes": "Original site notes"
+      }
+    },
+    "id": "f6472bcd-c0ac-42ea-a3bf-7c03765e490c",
+    "receipt": {
+      "ok": true,
+      "result": {
+        "id": "bda2e67b-bc11-4617-ae33-e4cda76c0a2b",
+        "entity": "inventory_locations",
+        "record": {
+          "id": "bda2e67b-bc11-4617-ae33-e4cda76c0a2b",
+          "kind": "project_site",
+          "name": "Retained store",
+          "notes": "Original site notes",
+          "active": true,
+          "version": 1,
+          "created_at": "2026-12-24T08:36:12.330511+00:00",
+          "created_by": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+          "updated_at": "2026-12-24T08:36:12.330511+00:00",
+          "organization_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          "site_project_id": "c0eb55a3-0812-49a6-b6de-433118806292"
+        },
+        "version": 1
+      },
+      "target": {
+        "source": "be5fd7ebd3c4c9cd300c13911cfc8f218d5daea81d4629a1f39fedb2026637a6",
+        "version": 0,
+        "recordId": null
+      },
+      "values": {
+        "kind": "project_site",
+        "name": "Retained store",
+        "notes": "Original site notes",
+        "active": true,
+        "site_project_id": "c0eb55a3-0812-49a6-b6de-433118806292"
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "operation": "save_inventory_locations",
+      "projectId": null,
+      "submissionId": "f6472bcd-c0ac-42ea-a3bf-7c03765e490c",
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    }
+  },
+  {
+    "context": {
+      "access": {
+        "view": true,
+        "submit": true,
+        "complete": true,
+        "schemaVersion": 1,
+        "locationIdentityEditable": true
+      },
+      "record": {
+        "id": "bda2e67b-bc11-4617-ae33-e4cda76c0a2b",
+        "kind": "project_site",
+        "name": "Retained store",
+        "notes": "Original site notes",
+        "active": true,
+        "version": 1,
+        "created_at": "2026-12-24T08:36:12.330511+00:00",
+        "created_by": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+        "updated_at": "2026-12-24T08:36:12.330511+00:00",
+        "organization_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        "site_project_id": "c0eb55a3-0812-49a6-b6de-433118806292"
+      },
+      "target": {
+        "source": "e8f1c24404d6761c081ec866533abf21f7b60aa131e1c486830f22abae837943",
+        "version": 1,
+        "recordId": "bda2e67b-bc11-4617-ae33-e4cda76c0a2b"
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "choices": {
+        "members": [],
+        "vendors": [],
+        "projects": [
+          {
+            "id": "3b450e3f-b14b-3048-a9ff-e9c95af39ade",
+            "label": "Demo Residence"
+          },
+          {
+            "id": "4dc0f77d-58d5-3dda-a02d-dbaa2154bad5",
+            "label": "3BHK Interior - Demo"
+          },
+          {
+            "id": "c0eb55a3-0812-49a6-b6de-433118806292",
+            "label": "Execution concurrency fixture"
+          }
+        ]
+      },
+      "operation": "save_inventory_locations",
+      "projectId": null,
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    },
+    "command": {
+      "operation": "save_inventory_locations",
+      "projectId": null,
+      "target": {
+        "source": "e8f1c24404d6761c081ec866533abf21f7b60aa131e1c486830f22abae837943",
+        "version": 1,
+        "recordId": "bda2e67b-bc11-4617-ae33-e4cda76c0a2b"
+      },
+      "values": {
+        "name": "Retained store revised",
+        "kind": "project_site",
+        "site_project_id": "c0eb55a3-0812-49a6-b6de-433118806292",
+        "active": false,
+        "notes": ""
+      }
+    },
+    "id": "a250c6f9-9ccb-41f3-8fdf-d40e1bf35e21",
+    "receipt": {
+      "ok": true,
+      "result": {
+        "id": "bda2e67b-bc11-4617-ae33-e4cda76c0a2b",
+        "entity": "inventory_locations",
+        "record": {
+          "id": "bda2e67b-bc11-4617-ae33-e4cda76c0a2b",
+          "kind": "project_site",
+          "name": "Retained store revised",
+          "notes": "",
+          "active": false,
+          "version": 2,
+          "created_at": "2026-12-24T08:36:12.330511+00:00",
+          "created_by": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+          "updated_at": "2026-12-24T08:36:15.138522+00:00",
+          "organization_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          "site_project_id": "c0eb55a3-0812-49a6-b6de-433118806292"
+        },
+        "version": 2
+      },
+      "target": {
+        "source": "e8f1c24404d6761c081ec866533abf21f7b60aa131e1c486830f22abae837943",
+        "version": 1,
+        "recordId": "bda2e67b-bc11-4617-ae33-e4cda76c0a2b"
+      },
+      "values": {
+        "kind": "project_site",
+        "name": "Retained store revised",
+        "notes": "",
+        "active": false,
+        "site_project_id": "c0eb55a3-0812-49a6-b6de-433118806292"
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "operation": "save_inventory_locations",
+      "projectId": null,
+      "submissionId": "a250c6f9-9ccb-41f3-8fdf-d40e1bf35e21",
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    }
+  },
+  {
+    "context": {
+      "access": {
+        "view": true,
+        "submit": true,
+        "complete": true,
+        "schemaVersion": 1,
+        "locationIdentityEditable": true
+      },
+      "record": null,
+      "target": {
+        "source": "497eff8a56d3cdfce3e616cbc3c59a7f63c1e3f2bf2d28420df6d17df31dbbc8",
+        "version": 0,
+        "recordId": null
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "choices": {
+        "members": [],
+        "vendors": [
+          {
+            "id": "33ac1250-ea2f-33ce-a901-2b4ff98de94f",
+            "label": "Demo Supplier 2"
+          },
+          {
+            "id": "4be4f558-3a62-4e85-9a86-d61465bb675e",
+            "label": "Renamed supplier"
+          },
+          {
+            "id": "4fabc990-7914-371c-8811-3b1dffc021fa",
+            "label": "Demo Supplier 1"
+          },
+          {
+            "id": "af13ec18-b0cb-3db0-beba-5c81233a0282",
+            "label": "Demo Supplier 3"
+          }
+        ],
+        "projects": []
+      },
+      "operation": "save_vendor_execution_profiles",
+      "projectId": null,
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    },
+    "command": {
+      "operation": "save_vendor_execution_profiles",
+      "projectId": null,
+      "target": {
+        "source": "497eff8a56d3cdfce3e616cbc3c59a7f63c1e3f2bf2d28420df6d17df31dbbc8",
+        "version": 0,
+        "recordId": null
+      },
+      "values": {
+        "vendor_id": "33ac1250-ea2f-33ce-a901-2b4ff98de94f",
+        "specialization": "Retained execution",
+        "service_areas": "Local",
+        "active": true,
+        "notes": "Original vendor notes"
+      }
+    },
+    "id": "60ebf002-f687-4ed0-b926-978aa0ebe41d",
+    "receipt": {
+      "ok": true,
+      "result": {
+        "id": "7d3cf4aa-5ebc-4cf2-8b54-ef91ec7d6450",
+        "entity": "vendor_execution_profiles",
+        "record": {
+          "id": "7d3cf4aa-5ebc-4cf2-8b54-ef91ec7d6450",
+          "notes": "Original vendor notes",
+          "active": true,
+          "version": 1,
+          "vendor_id": "33ac1250-ea2f-33ce-a901-2b4ff98de94f",
+          "created_at": "2026-12-24T08:36:18.11513+00:00",
+          "created_by": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+          "updated_at": "2026-12-24T08:36:18.11513+00:00",
+          "service_areas": "Local",
+          "specialization": "Retained execution",
+          "organization_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        },
+        "version": 1
+      },
+      "target": {
+        "source": "497eff8a56d3cdfce3e616cbc3c59a7f63c1e3f2bf2d28420df6d17df31dbbc8",
+        "version": 0,
+        "recordId": null
+      },
+      "values": {
+        "notes": "Original vendor notes",
+        "active": true,
+        "vendor_id": "33ac1250-ea2f-33ce-a901-2b4ff98de94f",
+        "service_areas": "Local",
+        "specialization": "Retained execution"
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "operation": "save_vendor_execution_profiles",
+      "projectId": null,
+      "submissionId": "60ebf002-f687-4ed0-b926-978aa0ebe41d",
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    }
+  },
+  {
+    "context": {
+      "access": {
+        "view": true,
+        "submit": true,
+        "complete": true,
+        "schemaVersion": 1,
+        "locationIdentityEditable": true
+      },
+      "record": {
+        "id": "7d3cf4aa-5ebc-4cf2-8b54-ef91ec7d6450",
+        "notes": "Original vendor notes",
+        "active": true,
+        "version": 1,
+        "vendor_id": "33ac1250-ea2f-33ce-a901-2b4ff98de94f",
+        "created_at": "2026-12-24T08:36:18.11513+00:00",
+        "created_by": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+        "updated_at": "2026-12-24T08:36:18.11513+00:00",
+        "service_areas": "Local",
+        "specialization": "Retained execution",
+        "organization_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+      },
+      "target": {
+        "source": "f91425cf3c05a8f304a4371d082380914609f732c36d32ec4bee86c9b7addc99",
+        "version": 1,
+        "recordId": "7d3cf4aa-5ebc-4cf2-8b54-ef91ec7d6450"
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "choices": {
+        "members": [],
+        "vendors": [
+          {
+            "id": "33ac1250-ea2f-33ce-a901-2b4ff98de94f",
+            "label": "Demo Supplier 2"
+          },
+          {
+            "id": "4be4f558-3a62-4e85-9a86-d61465bb675e",
+            "label": "Renamed supplier"
+          },
+          {
+            "id": "4fabc990-7914-371c-8811-3b1dffc021fa",
+            "label": "Demo Supplier 1"
+          },
+          {
+            "id": "af13ec18-b0cb-3db0-beba-5c81233a0282",
+            "label": "Demo Supplier 3"
+          }
+        ],
+        "projects": []
+      },
+      "operation": "save_vendor_execution_profiles",
+      "projectId": null,
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    },
+    "command": {
+      "operation": "save_vendor_execution_profiles",
+      "projectId": null,
+      "target": {
+        "source": "f91425cf3c05a8f304a4371d082380914609f732c36d32ec4bee86c9b7addc99",
+        "version": 1,
+        "recordId": "7d3cf4aa-5ebc-4cf2-8b54-ef91ec7d6450"
+      },
+      "values": {
+        "vendor_id": "33ac1250-ea2f-33ce-a901-2b4ff98de94f",
+        "specialization": "Retained execution",
+        "service_areas": "Local",
+        "active": false,
+        "notes": ""
+      }
+    },
+    "id": "5eff078d-c266-4fff-8022-7ae30ae27bdb",
+    "receipt": {
+      "ok": true,
+      "result": {
+        "id": "7d3cf4aa-5ebc-4cf2-8b54-ef91ec7d6450",
+        "entity": "vendor_execution_profiles",
+        "record": {
+          "id": "7d3cf4aa-5ebc-4cf2-8b54-ef91ec7d6450",
+          "notes": "",
+          "active": false,
+          "version": 2,
+          "vendor_id": "33ac1250-ea2f-33ce-a901-2b4ff98de94f",
+          "created_at": "2026-12-24T08:36:18.11513+00:00",
+          "created_by": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+          "updated_at": "2026-12-24T08:36:19.347202+00:00",
+          "service_areas": "Local",
+          "specialization": "Retained execution",
+          "organization_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        },
+        "version": 2
+      },
+      "target": {
+        "source": "f91425cf3c05a8f304a4371d082380914609f732c36d32ec4bee86c9b7addc99",
+        "version": 1,
+        "recordId": "7d3cf4aa-5ebc-4cf2-8b54-ef91ec7d6450"
+      },
+      "values": {
+        "notes": "",
+        "active": false,
+        "vendor_id": "33ac1250-ea2f-33ce-a901-2b4ff98de94f",
+        "service_areas": "Local",
+        "specialization": "Retained execution"
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "operation": "save_vendor_execution_profiles",
+      "projectId": null,
+      "submissionId": "5eff078d-c266-4fff-8022-7ae30ae27bdb",
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    }
+  },
+  {
+    "context": {
+      "access": {
+        "view": true,
+        "submit": true,
+        "complete": true,
+        "schemaVersion": 1,
+        "locationIdentityEditable": true
+      },
+      "record": null,
+      "target": {
+        "source": "9a98a16bcb83487dc26cf0253245f3202131dfd2b438a57b294c869539bc84ac",
+        "version": 0,
+        "recordId": null
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "choices": {
+        "members": [],
+        "vendors": [],
+        "projects": []
+      },
+      "operation": "save_inspection_templates",
+      "projectId": null,
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    },
+    "command": {
+      "operation": "save_inspection_templates",
+      "projectId": null,
+      "target": {
+        "source": "9a98a16bcb83487dc26cf0253245f3202131dfd2b438a57b294c869539bc84ac",
+        "version": 0,
+        "recordId": null
+      },
+      "values": {
+        "name": "Retained inspection",
+        "kind": "site",
+        "is_final": false,
+        "mandatory": true,
+        "active": true,
+        "checklist": [
+          {
+            "key": "site_ready",
+            "label": "Ready 😀",
+            "required": true
+          }
+        ]
+      }
+    },
+    "id": "2d34da3f-d16d-4c78-af69-1aee005c99f4",
+    "receipt": {
+      "ok": true,
+      "result": {
+        "id": "09401010-df7c-4d82-a0a8-67fadbe5f0ec",
+        "entity": "inspection_templates",
+        "record": {
+          "id": "09401010-df7c-4d82-a0a8-67fadbe5f0ec",
+          "kind": "site",
+          "name": "Retained inspection",
+          "active": true,
+          "version": 1,
+          "is_final": false,
+          "checklist": [
+            {
+              "key": "site_ready",
+              "label": "Ready 😀",
+              "required": true
+            }
+          ],
+          "mandatory": true,
+          "created_at": "2026-12-24T08:36:21.406179+00:00",
+          "created_by": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+          "updated_at": "2026-12-24T08:36:21.406179+00:00",
+          "organization_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        },
+        "version": 1
+      },
+      "target": {
+        "source": "9a98a16bcb83487dc26cf0253245f3202131dfd2b438a57b294c869539bc84ac",
+        "version": 0,
+        "recordId": null
+      },
+      "values": {
+        "kind": "site",
+        "name": "Retained inspection",
+        "active": true,
+        "is_final": false,
+        "checklist": [
+          {
+            "key": "site_ready",
+            "label": "Ready 😀",
+            "required": true
+          }
+        ],
+        "mandatory": true
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "operation": "save_inspection_templates",
+      "projectId": null,
+      "submissionId": "2d34da3f-d16d-4c78-af69-1aee005c99f4",
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    }
+  },
+  {
+    "context": {
+      "access": {
+        "view": true,
+        "submit": true,
+        "complete": true,
+        "schemaVersion": 1,
+        "locationIdentityEditable": true
+      },
+      "record": {
+        "id": "09401010-df7c-4d82-a0a8-67fadbe5f0ec",
+        "kind": "site",
+        "name": "Retained inspection",
+        "active": true,
+        "version": 1,
+        "is_final": false,
+        "checklist": [
+          {
+            "key": "site_ready",
+            "label": "Ready 😀",
+            "required": true
+          }
+        ],
+        "mandatory": true,
+        "created_at": "2026-12-24T08:36:21.406179+00:00",
+        "created_by": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+        "updated_at": "2026-12-24T08:36:21.406179+00:00",
+        "organization_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+      },
+      "target": {
+        "source": "547163a8ee77e4aca1b72b916a1d4ff07758d8eec1590ac8fbe4fcb959ed4f3d",
+        "version": 1,
+        "recordId": "09401010-df7c-4d82-a0a8-67fadbe5f0ec"
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "choices": {
+        "members": [],
+        "vendors": [],
+        "projects": []
+      },
+      "operation": "save_inspection_templates",
+      "projectId": null,
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    },
+    "command": {
+      "operation": "save_inspection_templates",
+      "projectId": null,
+      "target": {
+        "source": "547163a8ee77e4aca1b72b916a1d4ff07758d8eec1590ac8fbe4fcb959ed4f3d",
+        "version": 1,
+        "recordId": "09401010-df7c-4d82-a0a8-67fadbe5f0ec"
+      },
+      "values": {
+        "name": "Retained inspection revised",
+        "kind": "site",
+        "is_final": false,
+        "mandatory": true,
+        "active": false,
+        "checklist": [
+          {
+            "key": "site_ready",
+            "label": "Ready 😀",
+            "required": true
+          }
+        ]
+      }
+    },
+    "id": "66ca126c-2679-4c0b-8a20-13a08240c788",
+    "receipt": {
+      "ok": true,
+      "result": {
+        "id": "09401010-df7c-4d82-a0a8-67fadbe5f0ec",
+        "entity": "inspection_templates",
+        "record": {
+          "id": "09401010-df7c-4d82-a0a8-67fadbe5f0ec",
+          "kind": "site",
+          "name": "Retained inspection revised",
+          "active": false,
+          "version": 2,
+          "is_final": false,
+          "checklist": [
+            {
+              "key": "site_ready",
+              "label": "Ready 😀",
+              "required": true
+            }
+          ],
+          "mandatory": true,
+          "created_at": "2026-12-24T08:36:21.406179+00:00",
+          "created_by": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+          "updated_at": "2026-12-24T08:36:22.42563+00:00",
+          "organization_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        },
+        "version": 2
+      },
+      "target": {
+        "source": "547163a8ee77e4aca1b72b916a1d4ff07758d8eec1590ac8fbe4fcb959ed4f3d",
+        "version": 1,
+        "recordId": "09401010-df7c-4d82-a0a8-67fadbe5f0ec"
+      },
+      "values": {
+        "kind": "site",
+        "name": "Retained inspection revised",
+        "active": false,
+        "is_final": false,
+        "checklist": [
+          {
+            "key": "site_ready",
+            "label": "Ready 😀",
+            "required": true
+          }
+        ],
+        "mandatory": true
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "operation": "save_inspection_templates",
+      "projectId": null,
+      "submissionId": "66ca126c-2679-4c0b-8a20-13a08240c788",
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    }
+  },
+  {
+    "context": {
+      "access": {
+        "view": true,
+        "submit": true,
+        "complete": true,
+        "schemaVersion": 1,
+        "locationIdentityEditable": true
+      },
+      "record": null,
+      "target": {
+        "source": "fd348d70e3cccd08a3988d41fbd952c76e22bbbf09402c1fb81e5693e1497c8c",
+        "version": 0,
+        "recordId": null
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "choices": {
+        "members": [],
+        "vendors": [],
+        "projects": []
+      },
+      "operation": "save_handover_templates",
+      "projectId": null,
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    },
+    "command": {
+      "operation": "save_handover_templates",
+      "projectId": null,
+      "target": {
+        "source": "fd348d70e3cccd08a3988d41fbd952c76e22bbbf09402c1fb81e5693e1497c8c",
+        "version": 0,
+        "recordId": null
+      },
+      "values": {
+        "name": "Retained handover",
+        "active": true,
+        "checklist": [
+          {
+            "key": "keys",
+            "label": "Keys received",
+            "required": true
+          }
+        ]
+      }
+    },
+    "id": "12b89bfa-1893-4ab7-9628-9c42ab7eb91b",
+    "receipt": {
+      "ok": true,
+      "result": {
+        "id": "83a339a6-b255-48b4-9b85-617c991d89c0",
+        "entity": "handover_templates",
+        "record": {
+          "id": "83a339a6-b255-48b4-9b85-617c991d89c0",
+          "name": "Retained handover",
+          "active": true,
+          "version": 1,
+          "checklist": [
+            {
+              "key": "keys",
+              "label": "Keys received",
+              "required": true
+            }
+          ],
+          "created_at": "2026-12-24T08:36:25.225253+00:00",
+          "created_by": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+          "updated_at": "2026-12-24T08:36:25.225253+00:00",
+          "organization_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        },
+        "version": 1
+      },
+      "target": {
+        "source": "fd348d70e3cccd08a3988d41fbd952c76e22bbbf09402c1fb81e5693e1497c8c",
+        "version": 0,
+        "recordId": null
+      },
+      "values": {
+        "name": "Retained handover",
+        "active": true,
+        "checklist": [
+          {
+            "key": "keys",
+            "label": "Keys received",
+            "required": true
+          }
+        ]
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "operation": "save_handover_templates",
+      "projectId": null,
+      "submissionId": "12b89bfa-1893-4ab7-9628-9c42ab7eb91b",
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    }
+  },
+  {
+    "context": {
+      "access": {
+        "view": true,
+        "submit": true,
+        "complete": true,
+        "schemaVersion": 1,
+        "locationIdentityEditable": true
+      },
+      "record": {
+        "id": "83a339a6-b255-48b4-9b85-617c991d89c0",
+        "name": "Retained handover",
+        "active": true,
+        "version": 1,
+        "checklist": [
+          {
+            "key": "keys",
+            "label": "Keys received",
+            "required": true
+          }
+        ],
+        "created_at": "2026-12-24T08:36:25.225253+00:00",
+        "created_by": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+        "updated_at": "2026-12-24T08:36:25.225253+00:00",
+        "organization_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+      },
+      "target": {
+        "source": "939b1a2e5df8b4333aaa32f0f471c0778adbb506b7b6c29562cbee6167dac038",
+        "version": 1,
+        "recordId": "83a339a6-b255-48b4-9b85-617c991d89c0"
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "choices": {
+        "members": [],
+        "vendors": [],
+        "projects": []
+      },
+      "operation": "save_handover_templates",
+      "projectId": null,
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    },
+    "command": {
+      "operation": "save_handover_templates",
+      "projectId": null,
+      "target": {
+        "source": "939b1a2e5df8b4333aaa32f0f471c0778adbb506b7b6c29562cbee6167dac038",
+        "version": 1,
+        "recordId": "83a339a6-b255-48b4-9b85-617c991d89c0"
+      },
+      "values": {
+        "name": "Retained handover revised",
+        "active": false,
+        "checklist": [
+          {
+            "key": "keys",
+            "label": "Keys received",
+            "required": true
+          }
+        ]
+      }
+    },
+    "id": "a475df06-9245-4687-a3fa-711d569305db",
+    "receipt": {
+      "ok": true,
+      "result": {
+        "id": "83a339a6-b255-48b4-9b85-617c991d89c0",
+        "entity": "handover_templates",
+        "record": {
+          "id": "83a339a6-b255-48b4-9b85-617c991d89c0",
+          "name": "Retained handover revised",
+          "active": false,
+          "version": 2,
+          "checklist": [
+            {
+              "key": "keys",
+              "label": "Keys received",
+              "required": true
+            }
+          ],
+          "created_at": "2026-12-24T08:36:25.225253+00:00",
+          "created_by": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+          "updated_at": "2026-12-24T08:36:26.347399+00:00",
+          "organization_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        },
+        "version": 2
+      },
+      "target": {
+        "source": "939b1a2e5df8b4333aaa32f0f471c0778adbb506b7b6c29562cbee6167dac038",
+        "version": 1,
+        "recordId": "83a339a6-b255-48b4-9b85-617c991d89c0"
+      },
+      "values": {
+        "name": "Retained handover revised",
+        "active": false,
+        "checklist": [
+          {
+            "key": "keys",
+            "label": "Keys received",
+            "required": true
+          }
+        ]
+      },
+      "actorId": "cbeb1c4a-053b-4600-9ac3-218e11883067",
+      "operation": "save_handover_templates",
+      "projectId": null,
+      "submissionId": "a475df06-9245-4687-a3fa-711d569305db",
+      "organizationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    }
+  }
+]

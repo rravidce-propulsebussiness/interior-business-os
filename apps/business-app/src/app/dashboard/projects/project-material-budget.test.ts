@@ -91,7 +91,9 @@ describe('material spend against the BOQ', () => {
   it('an outside order placed or received earlier can still get its amount', () => {
     const read = (path: string) =>
       readFileSync(new URL(path, import.meta.url), 'utf8');
-    expect(read('./project-v2-view.tsx')).toContain('<MaterialOrderAmountForm');
+    expect(read('./project-workspace-view.tsx')).toContain(
+      '<MaterialOrderAmountForm',
+    );
     expect(read('./project-material-delivery.tsx')).toContain(
       'export function MaterialOrderAmountForm',
     );

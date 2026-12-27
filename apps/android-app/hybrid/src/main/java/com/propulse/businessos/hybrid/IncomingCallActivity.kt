@@ -141,13 +141,12 @@ class IncomingCallActivity : Activity() {
 
     private fun answer() {
         if (!visible || ending || microphonePrompt || !available()) return
-        val missing = mutableListOf(Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= 33) missing.add(Manifest.permission.POST_NOTIFICATIONS)
-        val permissions = missing.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        val permissions = CallPermissions.missingToRequest(this)
         if (permissions.isNotEmpty()) {
             microphonePrompt = true
             promptGeneration = offerGeneration
             message = "Allow microphone access to answer this call."
+            CallPermissions.markPromptedIfNeeded(this, permissions)
             requestPermissions(permissions.toTypedArray(), MICROPHONE_REQUEST + promptGeneration % 1000)
         } else startAnswer()
     }
@@ -209,7 +208,7 @@ class IncomingCallActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, results)
         if (requestCode != MICROPHONE_REQUEST + promptGeneration % 1000 || promptGeneration != offerGeneration) return
         microphonePrompt = false
-        if (results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) {
+        if (CallPermissions.requiredGranted(permissions, results) { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
             if (visible) startAnswer() else if (available()) answerOnResume = true
         } else message = "Microphone access is needed to answer. You can still decline."
     }

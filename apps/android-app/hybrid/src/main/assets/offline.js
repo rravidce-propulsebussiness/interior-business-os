@@ -3,11 +3,12 @@
   window.__businessOffline = true;
   // Older phone queues accept text but discard its parent message ID.
   window.businessQuotedReplies = true;
+  window.businessComposerDrafts = true;
   // Android validates Internet access separately from navigator.onLine.
   // An unvalidated Wi-Fi connection can still report onLine=true.
   let validated;
   let dirty = false;
-  const online = () => validated !== false && navigator.onLine;
+  const online = () => enabled && validated !== false && navigator.onLine;
   window.businessPhoneOffline = () => !online();
   window.__businessNetwork = (value) => {
     const previous = online();
@@ -37,6 +38,7 @@
     // Before the native handshake, never let navigator.onLine release an outbox.
     validated = false;
     let updateVersion = '',
+      updateStage = '',
       availableVersion = '',
       updating = false;
     let paintedAction = '';
@@ -60,7 +62,7 @@
         root.append(button);
       }
       const label = updating
-        ? 'Checking / downloading update…'
+        ? updateStage || 'Checking / downloading update…'
         : 'Update available · ' + availableVersion;
       if (button.textContent !== label) button.textContent = label;
       button.disabled = updating;
@@ -112,15 +114,17 @@
       if (button.textContent !== label) button.textContent = label;
       button.onclick = () => settings.postMessage(action);
     };
-    window.__businessUpdate = (current, latest, busy) => {
+    window.__businessUpdate = (current, latest, busy, stage) => {
+      updateStage = typeof stage === 'string' ? stage : '';
       updateVersion = typeof current === 'string' ? current : '';
       availableVersion = typeof latest === 'string' ? latest : '';
       updating = busy === true;
       paint();
     };
     window.__businessSync = (value, connected) => {
+      if (!value) window.__businessNetwork(false);
       enabled = value === true;
-      window.__businessNetwork(enabled && connected);
+      if (enabled) window.__businessNetwork(connected);
       paint();
     };
     new MutationObserver(paint).observe(document, {
@@ -234,7 +238,8 @@
     window.businessPendingLeads = (owner) =>
       window.businessPhoneEdit({ kind: 'phone_leads', owner });
     window.businessPhoneEdit = (change) => {
-      if (online() && change.kind !== 'phone_leads') return null;
+      if (!window.businessPhoneOffline() && change.kind !== 'phone_leads')
+        return null;
       const atSave = generation;
       const id = page + '-' + ++sequence;
       return new Promise((resolve) => {
@@ -444,8 +449,11 @@
       }
       if (
         settings &&
+        sameOrigin &&
+        url.pathname !== '/api/mobile/logout' &&
         !online() &&
-        method !== 'GET' &&
+        (method !== 'GET' ||
+          /^\/api\/(whatsapp|mobile)(?:\/|$)/.test(url.pathname)) &&
         /^\/dashboard(?:\/|$)/.test(location.pathname)
       )
         return Promise.reject(

@@ -1,0 +1,1375 @@
+{
+  "baseline": "63a98e194595b4f1194a90f97ecbf9553ab0707f",
+  "scope": "Static Next.js dashboard, client portal and API page/route files only. Dynamic entities, actions, server permissions, entry routes outside these trees and feature behavior still require individual review.",
+  "sources": [
+    {
+      "root": "dashboard",
+      "sha": "46f22e4567b3fc2d08275663ba42e2a45fa5d7cb",
+      "routes": [
+        {
+          "file": "apps/business-app/src/app/dashboard/automations/[id]/page.tsx",
+          "sha": "a4fb7d304e87e030d29ce669fda1088662b35756",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/automations/new/page.tsx",
+          "sha": "53b5e7e08cfe59538a9d79070461bdaeddde698c",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/automations/page.tsx",
+          "sha": "9cf73a1ec52bdb747065bfaa560afbd4e3c96da8",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/billing/[id]/attachment/route.ts",
+          "sha": "0e95a624b9f9eabea6e1b24779bddfcea48e85df",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/billing/[id]/page.tsx",
+          "sha": "b33616e3d747ed32495904b9cd4106f90bf1af0a",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/billing/[id]/pdf/route.ts",
+          "sha": "39442ada6b1fbc15822bd1818d27d0786ae14f4c",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/billing/gst-reports/export/route.ts",
+          "sha": "1e350d7eab9b2f97d75de082cc1924ad9a74e537",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/billing/gst-reports/gstr1-json/route.ts",
+          "sha": "a9e748f2de209765faa2597abd6a1128a8261495",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/billing/gst-reports/page.tsx",
+          "sha": "87b697be27917ee8fcc1d20036e354bfbaa578b1",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/billing/labour/export/route.ts",
+          "sha": "0ca0636440f236b4d21ef46b16f0099fa8fbd6b3",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/billing/labour/page.tsx",
+          "sha": "b22f8b3354b2efcae419714de1467bd2a0e93725",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/billing/new/page.tsx",
+          "sha": "f4e15d47a4b123dd054e9257863fbf918494916f",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/billing/page.tsx",
+          "sha": "b186c340b0bb4af398540ffe5ebd803c6fdd4e75",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/brochures/[id]/[format]/route.ts",
+          "sha": "9a484027857b1881190d5afe6e3f5b62673941e4",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/brochures/[id]/analytics/page.tsx",
+          "sha": "afbcc5211af84b23803cdc5322179101ca002fd4",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/brochures/[id]/assets/[asset]/route.ts",
+          "sha": "8c53a6c1a31cc7741b67f5d8d50adf60a5418d06",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/brochures/[id]/editor/page.tsx",
+          "sha": "952ff748fa4cdbb0fa37d0bcb656fbc3a374192e",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/brochures/[id]/page.tsx",
+          "sha": "86814bab43601d2c8ff8acb78746208dc6287bc9",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/brochures/brand/page.tsx",
+          "sha": "16a816634915c88c5ef5860e551e8cf2b2053bee",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/brochures/media/[asset]/route.ts",
+          "sha": "719042f4e442da6034da4e41da84a065f1ea25a5",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/brochures/media/page.tsx",
+          "sha": "5c946181c399314f1e471a33492099f07998c58e",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/brochures/media/upload/route.ts",
+          "sha": "f5108468f212d7fcdee0abbcb354827dcbe4ff81",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/brochures/page.tsx",
+          "sha": "fd227bb98fd9ebf90eb6ded389151bf51e596874",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/catalog/[id]/page.tsx",
+          "sha": "3981cfdedeb37639d7d6f9321601e521427494bf",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/catalog/page.tsx",
+          "sha": "6bf9d4b531b17e31d9ed4222789bce8b440ebabd",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/company/apply/page.tsx",
+          "sha": "579c65a5b8aa2194a45a852dabfdef207142c13c",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/company/invitations/page.tsx",
+          "sha": "25bc6da77e7475e42fedcbc3e43c727afecac6e1",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/company/settings/page.tsx",
+          "sha": "2d962813b0566c129e529f430e18e7d92b5516e6",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/company/team/page.tsx",
+          "sha": "ee9697c8c508867afa20a1107587c051b9bbd60c",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/crm/commercial/page.tsx",
+          "sha": "3be93d41bdbb239f27142efe2571f56e5ce254b2",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/crm/followups/page.tsx",
+          "sha": "4b2321ce6c66e407174fdc93f10fcc99ebfb9439",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/crm/leads/[id]/convert/page.tsx",
+          "sha": "d0a005b1df8ed3144efe43b2a186d2cd3944d815",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/crm/leads/[id]/page.tsx",
+          "sha": "03ac4118cca5377a66d9906f91d830001064c6dc",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/crm/leads/google-sheets/page.tsx",
+          "sha": "1ec13847816417fd6981c1b2a878903900e856f9",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/crm/leads/import/page.tsx",
+          "sha": "347af1ab16a861d40dbdfc5ee8a7b90a6e44e290",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/crm/leads/new/page.tsx",
+          "sha": "15f6c8cab20b72d8c98f5d9710fcb1c3daf9310c",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/crm/leads/page.tsx",
+          "sha": "3a16a99af6b560c375dd675ce898d4c1c06cfbbf",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/crm/leads/propulse/page.tsx",
+          "sha": "801a74c616614fcf614ee6fcb8589cafda46454c",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/crm/leads/upload/page.tsx",
+          "sha": "0f64d120f577c4ed7e55ae1235ace096a5310936",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/crm/page.tsx",
+          "sha": "040b439b4ee7fe2a57b35720727cbe6db8124e34",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/crm/pipeline/page.tsx",
+          "sha": "3644fb3469ad2b4d9987ef43d8943b821066ad31",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/crm/settings/page.tsx",
+          "sha": "e60d415d62b7e177e7a76a2ae7f255a5acf6d60d",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/crm/site-visits/page.tsx",
+          "sha": "28a43648b6b0143178eedfa465ad73a184f3341d",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/customers/[id]/activity/page.tsx",
+          "sha": "6ea803a397b4851297f5e0edaa6acca4fd7a0cdd",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/customers/[id]/page.tsx",
+          "sha": "6006180442a1211fec341a4558f9802abe5a26bf",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/customers/page.tsx",
+          "sha": "6bd7ba786dd0b5967d9bcd988964d26f021c31bf",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/employees/documents/[id]/route.ts",
+          "sha": "df665f829a591ebc0dab7c7aafe8b5c8466eb663",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/employees/page.tsx",
+          "sha": "f9c39b146ba230cdddb81ac38ca4a3179864f29f",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/execution/[entity]/[id]/[format]/route.ts",
+          "sha": "d1798b9a4da541ad11743aa0e5034fd87eb8a53c",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/execution/[entity]/[id]/page.tsx",
+          "sha": "361d1b71448f04071fbf568cf791048af150aa53",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/execution/[entity]/new/page.tsx",
+          "sha": "5a657d1d995750f16e7e0676903b7b4144c23bc9",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/execution/[entity]/page.tsx",
+          "sha": "2a73774aaf252514cd6a932c742d9b94d7872584",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/execution/boq/new/page.tsx",
+          "sha": "a5d286fc6eff208fb51b26fc414858869899acc8",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/execution/boq/page.tsx",
+          "sha": "e98326d39ac90bd4ea2c4e39e036eadf9d532502",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/execution/boq/pricing/page.tsx",
+          "sha": "bcbc509a931cc72d529dadde9f6745e71d0d182d",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/execution/costs/page.tsx",
+          "sha": "9d3048bfc5c6a93b72a743d4ce6f2594e6073191",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/execution/cutlist/[projectId]/[tool]/page.tsx",
+          "sha": "ef3525ff8cd687189b58e95e08f9a67fb0e687b3",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/execution/cutlist/[projectId]/page.tsx",
+          "sha": "6965646c2887a08b15a8ac42466b063a8a68ca3a",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/execution/cutlist/new/page.tsx",
+          "sha": "a369d28f5104879a1bfe02eba1227e407e1b60a1",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/execution/cutlist/page.tsx",
+          "sha": "4469936b4973dfb60ec41ca9c1bcad46dd4e930d",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/execution/cutlist/recycle-bin/page.tsx",
+          "sha": "7cfff44fbc46ebcdae899323871e4f32903b59a8",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/execution/cutlist/settings/page.tsx",
+          "sha": "93d5df602be5812d9e57522e07e1f9b0db7edab0",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/execution/interior/new/page.tsx",
+          "sha": "017adff590b8231216689dae2fa9a11f05576f81",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/execution/interior/page.tsx",
+          "sha": "21df67b33b3a4b922f46ded0d40ec7cf471d42e3",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/execution/page.tsx",
+          "sha": "6dbd95a3933934d409687dde1a338accbf0c1d81",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/finance/[entity]/[id]/[format]/route.ts",
+          "sha": "e731e5f714c9fd8e8f612275f8b9883df24e9891",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/finance/[entity]/[id]/page.tsx",
+          "sha": "4b65333c0dc6b871fa1c1c06eb4b0887d836f52b",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/finance/[entity]/new/page.tsx",
+          "sha": "5a25cfc5c5d95ba170bd4a39d9fb1a2f8c3e3de2",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/finance/[entity]/page.tsx",
+          "sha": "58d5d4f98649a211e4846a7bb2963dabe5ba5020",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/finance/change_orders/catalog/page.tsx",
+          "sha": "23eed054653f12d6e1ec7871488acf3048b258a4",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/finance/page.tsx",
+          "sha": "0551acdaf6bbaa664f6b87b4707925e812bed190",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/finance/payment-proofs/[id]/file/route.ts",
+          "sha": "a25f36179be720ac503d5ae3270c866b3055f99b",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/finance/requests/[id]/pdf/route.ts",
+          "sha": "b42f3db02770abcfc17959c0066ccffd2f4a3526",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/finance/statements/[id]/page.tsx",
+          "sha": "e518d7f2a121d7143d7167fa1d707e068f9a6454",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/marketplace/orders/page.tsx",
+          "sha": "fbe315c63b60d87b64e247a1837e92053465d955",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/marketplace/page.tsx",
+          "sha": "d9d3025a9b0a0013af79f354e22a84f812ab2f1a",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/marketplace/seller/page.tsx",
+          "sha": "d545191fa0ee5c38a6cce58cd5bfab7791ec582b",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/meta-leads/page.tsx",
+          "sha": "3480f8ec47f7bf3adeb0540563b9c0b7d7be5def",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/mobile-drafts/page.tsx",
+          "sha": "252ff50cc0b3aecd2b5d59848da05823b50b24f1",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/modules/[key]/page.tsx",
+          "sha": "32040126b3d62478bdfae18c9252c333237d1e11",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/notifications/[id]/page.tsx",
+          "sha": "e4ba52ffc10b2f9527e03e2a7c650ccce8e58269",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/notifications/page.tsx",
+          "sha": "3a6f9a0c23c3eab1d6fe8c1d0dd81644904f3437",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/notifications/preferences/page.tsx",
+          "sha": "86b5e1bfc262dca1fa95d46e1d4cfe9d6a2d7285",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/operations/[entity]/[id]/page.tsx",
+          "sha": "96cd727e734babda6145ff2303fb44f8b57c0513",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/operations/[entity]/page.tsx",
+          "sha": "7a42bcb34fb519bc7467fc4a2b052e216f2ee25b",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/operations/administration-saved/page.tsx",
+          "sha": "941f9ccd273daac8243fb7fc1b2057b9abce917e",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/operations/closure/page.tsx",
+          "sha": "f7054bd37183af27a81bea469ca761c823df5bff",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/operations/command/[action]/page.tsx",
+          "sha": "40e657087d62fdc5763529e2f1a5cd111492ed89",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/operations/documents/[kind]/[id]/[format]/route.ts",
+          "sha": "1b6174fc993ea311d1259328a3a2fb8646006cd3",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/operations/documents/page.tsx",
+          "sha": "92d2e207ca34e9356060357198232829398570c2",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/operations/materials/page.tsx",
+          "sha": "19c72dbdf73231b531c4ca62cb4768fb1d8318e7",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/operations/page.tsx",
+          "sha": "ff45990860aedc7e2c04e3691933898357f2aedf",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/operations/scope/page.tsx",
+          "sha": "ef8389ea2c2f9f802d62eca7667cee09a56673b1",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/operations/stock/page.tsx",
+          "sha": "9b2badb4d7205e788fc7fce593cdfd644361795e",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/operations/timeline/page.tsx",
+          "sha": "e26673f87a3410ff7cd04823cb88b02fd8588a34",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/page.tsx",
+          "sha": "640b6c344eb77ac7d2ca6e53debe096878c948e2",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/pricing/construction/packages/[id]/attachment/route.ts",
+          "sha": "03c69fe50365a5868ec23684846a845569d8f645",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/pricing/construction/packages/[id]/preview/route.ts",
+          "sha": "ea007360da65aaaf54d445a016713c3727d294f4",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/pricing/construction/page.tsx",
+          "sha": "36fde83c1ad4384c95e4224bf49b344735c02d49",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/pricing/page.tsx",
+          "sha": "37855d5041a842513cef876b9cecde0094ace774",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/project-management/page.tsx",
+          "sha": "ae46ab4f2688ac037e5832bb9e713ec1eb699cf5",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/project-management/tasks/page.tsx",
+          "sha": "3c179e6ae1fb4d019a619df3e2e15fab9f88fbd5",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/projects/[id]/[section]/page.tsx",
+          "sha": "6660a5e50056a7d869827f1bda4c23ca7c23ef9f",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/projects/[id]/page.tsx",
+          "sha": "621f9a41ace4948f4603610401629ec5c2d9d92c",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/projects/[id]/site/media/[mediaId]/route.ts",
+          "sha": "142feb98ca261b11104755ee8d7262d5f4cb1f89",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/projects/[id]/site/page.tsx",
+          "sha": "fb672f97ccc1ebd2faca1c928e6d412c2d20ba53",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/projects/page.tsx",
+          "sha": "0d171e977b741c061911848198694e8bc0de1f33",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/quotations/[id]/conditions/route.ts",
+          "sha": "8416451d9790aa22e400ede7dbcfc45abc1ccbbe",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/quotations/[id]/page.tsx",
+          "sha": "fe935ca2654cbb8c6d0d0f28d085ef5765090af0",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/quotations/[id]/pdf/route.ts",
+          "sha": "0992a9859619e0cb94b105057623506764f895f0",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/quotations/[id]/preview/route.ts",
+          "sha": "48c10e8ea1fd7b4428f5f77448e14f06320ccadc",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/quotations/[id]/sft-save/route.ts",
+          "sha": "33f98e8ca287e805ed5503f60f9e401ef56453d0",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/quotations/[id]/studio/attachments/[attachmentId]/route.ts",
+          "sha": "1bca63381f0e6864707cd89327eda1ebd9545785",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/quotations/[id]/studio/attachments/route.ts",
+          "sha": "38c66546e5b5f779d9a57339ecaf368aa327a6e6",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/quotations/[id]/studio/page.tsx",
+          "sha": "5ead9da2ec902a9f450734aba1d3ec7f4e190897",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/quotations/new/page.tsx",
+          "sha": "b927a3e103f58104421a8702ceb532b0ec182fac",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/quotations/packages/custom/preview/route.ts",
+          "sha": "a1a55659882a3d3e0790324c196ef32a82cdc07e",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/quotations/packages/page.tsx",
+          "sha": "88e919d10272a05b249bb85ea9639d57939f641c",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/quotations/page.tsx",
+          "sha": "cc4db19a577b6c048eddf337ad33f32e69fd66d2",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/quotations/settings/page.tsx",
+          "sha": "1473b2bbb9f4e8fe84342b9a6e2d624192689f89",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/reports/[kind]/page.tsx",
+          "sha": "a70e8f727b57357f40ef540809ab4e899fe6c19e",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/reports/overview/page.tsx",
+          "sha": "156c4f639b2e89844c27f0b5914dd04fe28a1651",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/reports/page.tsx",
+          "sha": "00cf65f352c815d685fbaa1f449a84520760419f",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/reports/snapshots/[id]/download/route.ts",
+          "sha": "b1b41da1038d69af92ae101587c0d8459634b9ed",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/reports/snapshots/[id]/page.tsx",
+          "sha": "636ea1b7a94cbb479a82f0884c8e1e99931b6bc9",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/settings/page.tsx",
+          "sha": "b5208026dfd66733b7bc0c6a7901ca7126221138",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/site-projects/page.tsx",
+          "sha": "e9905bcc4b6f3952e0894f7f4e6e2a08fda2dd69",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/website/[id]/[tab]/page.tsx",
+          "sha": "6fb9c5958bdaf579648c34b94380951466161fb1",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/website/[id]/media/[asset]/route.ts",
+          "sha": "21a3d0856915fe5e64b9ad8dcde033c12be78d91",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/website/[id]/page.tsx",
+          "sha": "76c7efbe97c4f083a16ed744a39520ae4f0417f6",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/website/[id]/uploads/media/route.ts",
+          "sha": "d0dbf0d246c8fd537021c781130732174c9c6ca1",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/website/page.tsx",
+          "sha": "ae16a33d9571b50aaa025559dfe6f416022698d9",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/whatsapp/page.tsx",
+          "sha": "c72bc8130a47006bace125b228596a70a9cfee0e",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/dashboard/work/page.tsx",
+          "sha": "dd914679ca8a9b9efaf1135581c507aba2a4f785",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        }
+      ]
+    },
+    {
+      "root": "api",
+      "sha": "a14b01f6ed12b38f4670f19e4eaa4a1db82e7633",
+      "routes": [
+        {
+          "file": "apps/business-app/src/app/api/admin-access/route.ts",
+          "sha": "c46fda9e8daa22846e78406945763bbf9687e1f0",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/execution/[entity]/route.ts",
+          "sha": "607ce2bab8f27cfcc8be091a27288e4e9060263b",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/finance/[entity]/route.ts",
+          "sha": "20348e11e8f22ad7d2f1d8e8e34ca200f999d155",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/health/route.ts",
+          "sha": "151d854348574c6c3ae7bbe168752b6f13ed870b",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/meta-leads/oauth/callback/route.ts",
+          "sha": "5b046a37283e4c231335c46f3eceb5d3cb521464",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/meta-leads/oauth/start/route.ts",
+          "sha": "cb96d1ffd7b0666f6da80fcf9018afc1e439d4b1",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/mobile/attachment/route.ts",
+          "sha": "10571e4033c7cca76648c926477e67b2996e9d78",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/mobile/changes/route.ts",
+          "sha": "cb90cb20acec575efe39a52498ea34645f30a167",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/mobile/client-access/route.ts",
+          "sha": "21dd3881332f6987140ea4a2612bfe84c3114f13",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/mobile/editor/route.ts",
+          "sha": "d76a3bcf452485594413e848b9496d55042a4368",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/mobile/history/route.ts",
+          "sha": "292d0283997d9a0f031e77a8d8469c8d00730445",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/mobile/lead-alerts/route.ts",
+          "sha": "f8947244d9d3011156a7606fcf6eb1200cd0c308",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/mobile/logout/route.ts",
+          "sha": "07319ce55d0136cdc40b5f5f6f45a6829ffa53ef",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/mobile/modules/route.ts",
+          "sha": "5ec58302a721faee243d281a960559437d62ba78",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/mobile/quotation-options/route.ts",
+          "sha": "3022fdebfd82d7a91f82ed42acfc637f8174521b",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/mobile/sync/route.ts",
+          "sha": "fe95a53e86c3ce001afdd12ca280390d2a7ae606",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/mobile/workspace/route.ts",
+          "sha": "8084b894bdb3f9ad70f3d643b51ef8cbb8a2a434",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/modules/[key]/route.ts",
+          "sha": "37e16e1aa82b1018f896a7637342cc27120dff57",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/pricing/preview/route.ts",
+          "sha": "7bffb9ee90f30749fda969f11797499e70a98b29",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/ready/route.ts",
+          "sha": "b6c17869e7eb8c868eb9d4deda0b3a978b92b863",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/webhooks/meta-leads/route.ts",
+          "sha": "e7dac4c6c6975a61c24deb19cbb0960fe9ea911f",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/webhooks/whatsapp/route.ts",
+          "sha": "a62761f85612e2b0d3c13230c6f1cf74f2eda80f",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/access/route.ts",
+          "sha": "89ed555ff41f580b87c0106156c657f24be2cdc7",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/apk/route.ts",
+          "sha": "f85f2c37678451d8535d70a647f40eeb5d2e0737",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/automations/route.ts",
+          "sha": "36345e2d3891e801a07de1662b508d8431e596ca",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/broadcasts/import/route.ts",
+          "sha": "59f26ca881d3b2847b1c1eb4eef73321a8a227ae",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/broadcasts/route.ts",
+          "sha": "245866921885c3adefa2978031656a1fbd197d9b",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/broadcasts/send/route.ts",
+          "sha": "4d5fa99b48eef34de322fc06ef2b5e3e663dc383",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/calling/android-push/route.ts",
+          "sha": "842a3de943901e59850dc41105e04b45cc8f4365",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/calling/incoming/route.ts",
+          "sha": "49fffd5650d74014da0d43f5aa095d2f6ce478a6",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/calling/push/route.ts",
+          "sha": "6559eeda0c4c35b061ec0a7e6d794c417f070db1",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/calling/route.ts",
+          "sha": "978b05aada5aff60480c1302da66300c94db15e8",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/connections/route.ts",
+          "sha": "26da97913b2db74ad5be14e0fa4cee0468104e75",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/embedded-signup/route.ts",
+          "sha": "acd59e19d94afc7e60e536c7a2f6bdd4631925f1",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/inbox/route.ts",
+          "sha": "d3fcea4880b3a1c2eceddc3aeeee6baf1751440c",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/labels/route.ts",
+          "sha": "21e950cc52a0205757c9107cf000ae60b67f207f",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/lead-brochure/route.ts",
+          "sha": "256bb26ec0dba85fd8b0e7b231c75709ffbaa882",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/media/route.ts",
+          "sha": "1e32c78f1b6e3d57e60b52745e6f3ef72e3e2221",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/messages/route.ts",
+          "sha": "4dbf62cdcc83cde9736e47a55f7943184f156090",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/notification-preview/route.ts",
+          "sha": "74e7763fb2b1065e9b5c46d4be0f2712f77cbc69",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/phonebook/route.ts",
+          "sha": "55cb0e55af6c2d39201ddbae1c45b177e0e00745",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/quick-replies/route.ts",
+          "sha": "01ffc43f0e57251f415f55e32bd6d234d6add43c",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/receipts/route.ts",
+          "sha": "60fc398ae345708cb2a6e148868c37dd7588e609",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/templates/route.ts",
+          "sha": "37dd88b509521028fc7428d6fa744b45e2c3951d",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/test-message/route.ts",
+          "sha": "06f9bb88feb66210f13e924784d2835b343523bd",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/voice/business/incoming/route.ts",
+          "sha": "78412d78fc3e061d534a37bbe13731de163ce09f",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/voice/business/notice/route.ts",
+          "sha": "667b2985540cc74d93dc98c0fee8b2545a97c18a",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/voice/business/route.ts",
+          "sha": "c14d08f0d8b6d52432e6ed153cd50eadfe35f872",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/api/whatsapp/voice/route.ts",
+          "sha": "6798a81af95dac171bec448d251f65c15b24811f",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        }
+      ]
+    },
+    {
+      "root": "client",
+      "sha": "fa2e9fb7f3a2a85abc2358453a20ec8f4437b543",
+      "routes": [
+        {
+          "file": "apps/business-app/src/app/client/invoices/[id]/pdf/route.ts",
+          "sha": "f1d4cbe9de85b67439d596322dc568cac60515d5",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/client/login/page.tsx",
+          "sha": "c0ecd457e8cfba52486325bb14599816b69d0d90",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/client/media/[id]/route.ts",
+          "sha": "d83a3d99579d32ecb4fb79f4511832b17968f382",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/client/page.tsx",
+          "sha": "e270650615060c888d10de8f055979bcc3e23a8f",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/client/payment-proofs/[id]/file/route.ts",
+          "sha": "c8d0d35a6f21b9c93c89b26ecd84f6d5d6015c8b",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/client/payment-proofs/[id]/receipt/route.ts",
+          "sha": "1653eefe507bc468d456296493c02d11e01b84d4",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/client/payment-proofs/route.ts",
+          "sha": "5900765449d696854c278a95b3f93b6b03e858e6",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/client/payment-requests/[id]/pdf/route.ts",
+          "sha": "078c6b28a4bbd08113be8db8a4b5943da7d45bee",
+          "kind": "handler",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/client/projects/[id]/page.tsx",
+          "sha": "c177a804ed32d0f32a07afdfc6341cc40ab469ed",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        },
+        {
+          "file": "apps/business-app/src/app/client/register/page.tsx",
+          "sha": "4b991921561e54265a66b77c83d1953508ae2b8f",
+          "kind": "screen",
+          "migration": "unverified",
+          "actionParity": "pending"
+        }
+      ]
+    }
+  ]
+}

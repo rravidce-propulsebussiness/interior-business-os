@@ -49,8 +49,12 @@ export async function selectInvoiceTemplate(
       id,
       style,
     );
-    revalidatePath('/dashboard/settings');
-    revalidatePath('/dashboard/finance');
+    try {
+      revalidatePath('/dashboard/settings');
+      revalidatePath('/dashboard/finance');
+    } catch {
+      /* The selected appearance is already saved for future invoices. */
+    }
     return { message: 'Invoice template updated for future invoices.' };
   } catch (error) {
     return { message: safeFailure(error).message };

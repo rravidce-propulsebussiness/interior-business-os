@@ -11,6 +11,7 @@ import type {
 import type { GstTaxTreatment } from '@business-os/database/gst-compliance';
 
 type Props = {
+  bundledDraft?: string;
   existing?: GstDocument | null;
   profile: GstBusinessProfile | null;
   standard: GstInvoiceAppearance;
@@ -39,6 +40,7 @@ const n = (x: number) => (Number.isFinite(x) ? x : 0);
 export function DocumentEditor({
   existing,
   profile,
+  bundledDraft,
   order,
   standard,
   existingLayout,
@@ -141,12 +143,13 @@ export function DocumentEditor({
       setPlace(v.place);
       setLines(v.lines);
     },
+    bundledDraft,
   );
   return (
     <form
       ref={billForm}
       onSubmit={submitDraft}
-      action={saveGstDocument}
+      action={bundledDraft === undefined ? saveGstDocument : undefined}
       className="space-y-6"
     >
       {draftMessage && <p role="status">{draftMessage}</p>}
@@ -245,7 +248,7 @@ export function DocumentEditor({
                 setReverseCharge(false);
                 setItcBlocked(false);
               }}
-              disabled={!!existing || !!order}
+              disabled={bundledDraft !== undefined || !!existing || !!order}
             >
               <option value="sales_invoice">Sales invoice (outgoing)</option>
               <option value="purchase_bill">Supplier bill (received)</option>

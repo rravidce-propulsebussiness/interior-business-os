@@ -1,13 +1,17 @@
 name: Foundation checks
 on:
   push:
+    branches-ignore: [business-os-v3]
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Run 51580854207 reached recovery after 43 minutes. Keep all database,
+    # browser and recovery assertions in this required job.
+    timeout-minutes: 65
     services:
       postgres:
         image: postgres:17
@@ -29,22 +33,41 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Check formatting and lint before long database and build gates
+        id: early_check
+        run: pnpm format:check && pnpm lint
       - run: node --test scripts/automation-email.test.mjs scripts/hostinger-deployment.test.mjs scripts/client-asset-integrity.test.mjs scripts/crm-unified-workspace.test.mjs scripts/lead-date-range.test.mjs
       - run: node --test infra/cloudflare/public-company-sites/worker.test.mjs
       - run: pnpm test:acceptance
+      - run: node --test packages/database/scripts/check-migration-filenames.test.mjs
       - run: pnpm security:dependency
       - run: pnpm exec vitest run packages/core/src/quotation-document.test.ts packages/core/src/quotation-stage-requirements.test.ts packages/core/src/quotation-milestone-flow.test.ts packages/core/src/company-construction-defaults.test.ts apps/business-app/src/app/dashboard/projects/project-stage-unified.test.ts apps/business-app/src/app/dashboard/projects/project-item-schedule.test.ts packages/core/src/quotation-payment-plan.test.ts packages/core/src/construction-payment-schedule.test.ts packages/core/src/quote-construction-handoff.test.ts packages/core/src/sft-quotation.test.ts packages/shared/src/quotation-pdf-fallback.test.ts packages/shared/src/pdf.test.ts apps/business-app/src/app/dashboard/pricing/construction/floor-rate-rules.test.ts apps/business-app/src/app/dashboard/quotations/studio-ui.test.ts apps/business-app/src/app/dashboard/crm/settings/requirement-fields.test.ts apps/business-app/src/app/dashboard/quotations/quotation-terms-format.test.ts apps/business-app/src/app/dashboard/quotations/construction-floor-inheritance.test.ts apps/business-app/src/app/dashboard/quotations/penthouse-floor-selection.test.ts apps/business-app/src/app/dashboard/quotations/pdf-renderer.test.ts
-      - run: pnpm exec vitest run apps/business-app/src/app/dashboard/website/github-static-import-paths.test.ts apps/business-app/src/app/dashboard/website/media-upload-error.test.ts apps/business-app/src/app/dashboard/website/website-publication-links.test.ts apps/business-app/src/app/dashboard/website/github-source-inspection.test.ts apps/business-app/src/app/dashboard/website/fixed-template-guard.test.ts apps/business-app/src/app/dashboard/website/editor-entry.test.ts
+      - run: pnpm exec vitest run apps/business-app/src/app/dashboard/website/github-static-import-paths.test.ts apps/business-app/src/app/dashboard/website/media-upload-error.test.ts apps/business-app/src/app/dashboard/website/upload-media-type.test.ts apps/business-app/src/app/dashboard/website/media-upload-route.test.ts packages/shared/src/media-signature.test.ts packages/ui/src/platform-admin-controls.test.ts apps/business-app/src/app/dashboard/website/website-publication-links.test.ts apps/business-app/src/app/dashboard/website/github-source-inspection.test.ts apps/business-app/src/app/dashboard/website/fixed-template-guard.test.ts apps/business-app/src/app/dashboard/website/editor-entry.test.ts
       - run: pnpm db:verify && pnpm db:types:check && pnpm db:seed:check && pnpm exec vitest run packages/database/src/catalog.integration.test.ts
         env:
           TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/business_os_test
           ALLOW_TEST_DATABASE_RESET: 'yes'
+      - name: Verify concurrent attendance and site register submissions
+        run: node packages/database/scripts/test-project-site-gate-receipts.mjs --concurrency
+        env:
+          TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/business_os_test
       - run: pnpm --filter ./apps/business-app build
       - run: pnpm typecheck && pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm check
+        id: full_check
         env:
           TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/business_os_test
+      - name: Report exact formatting corrections after a failed check
+        if: failure() && (steps.early_check.outcome == 'failure' || steps.full_check.outcome == 'failure')
+        shell: bash
+        run: |
+          mapfile -t files < <(pnpm exec prettier --list-different .)
+          if (( ${#files[@]} )); then
+            pnpm exec prettier --write -- "${files[@]}"
+            git diff --no-ext-diff -- "${files[@]}"
+            git restore --worktree -- "${files[@]}"
+          fi
       - run: pnpm security:audit
       - run: pnpm test:recovery
 

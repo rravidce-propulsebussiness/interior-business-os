@@ -1,10 +1,6 @@
 import Link from 'next/link';
-import {
-  pretty,
-  shortDate,
-  stringValue,
-  type WorkspaceData,
-} from './project-v2-data';
+import { pretty, shortDate, stringValue } from './project-format';
+import type { WorkspaceData } from './project-v2-data';
 import type { QuotedTimelineStep } from './project-quote-milestone-projection';
 import { quotedStageStatus } from './project-quote-milestone-projection';
 

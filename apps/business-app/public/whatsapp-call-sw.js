@@ -8,15 +8,6 @@ self.addEventListener('push', (event) => {
   }
   if (!data || typeof data !== 'object' || !data.title) return;
   const call = !String(data.tag).startsWith('whatsapp-message-');
-  if (call)
-    event.waitUntil(
-      self.clients
-        .matchAll({ type: 'window', includeUncontrolled: true })
-        .then((windows) => {
-          for (const client of windows)
-            client.postMessage({ type: 'whatsapp-call-check' });
-        }),
-    );
   event.waitUntil(
     (async () => {
       const url = new URL(
@@ -44,19 +35,34 @@ self.addEventListener('push', (event) => {
             signal: controller.signal,
           },
         );
-        // A revoked browser session must never display a notification.
-        if (result.status === 401 || result.status === 403) return;
-        if (result.ok) {
-          const preview = await result.json();
-          if (preview.title && preview.body) {
-            data.title = preview.title;
-            data.body = preview.body;
-            if (!call && preview.contactId)
-              url.searchParams.set('contactId', preview.contactId);
-          }
+        // A signed-out browser must never display the generic fallback.
+        // Redirects, missing events and network failures are not authorization.
+        if (result.status === 401 || result.status === 403) {
+          const subscription = await self.registration.pushManager
+            .getSubscription()
+            .catch(() => null);
+          await subscription?.unsubscribe().catch(() => undefined);
+          for (const notification of await self.registration.getNotifications())
+            notification.close();
+          return;
+        }
+        if (!result.ok || result.redirected) return;
+        const preview = await result.json();
+        if (!preview.title || !preview.body) return;
+        data.title = preview.title;
+        data.body = preview.body;
+        if (!call && preview.contactId)
+          url.searchParams.set('contactId', preview.contactId);
+        if (call) {
+          const windows = await self.clients.matchAll({
+            type: 'window',
+            includeUncontrolled: true,
+          });
+          for (const client of windows)
+            client.postMessage({ type: 'whatsapp-call-check' });
         }
       } catch {
-        /* Generic alert during a temporary network interruption. */
+        return;
       } finally {
         clearTimeout(timeout);
       }

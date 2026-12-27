@@ -18,7 +18,13 @@ function checked<T>(result: {
 }): T {
   if (result.error || result.data === null)
     throw new DomainError(
-      result.error?.code === '42501' ? 'FORBIDDEN' : 'VALIDATION_FAILED',
+      result.error?.code === '42501'
+        ? 'FORBIDDEN'
+        : result.error?.code === '40001'
+          ? 'CONFLICT'
+          : /^(22|23)[0-9A-Z]{3}$/.test(result.error?.code ?? '')
+            ? 'VALIDATION_FAILED'
+            : 'INTERNAL_ERROR',
     );
   return result.data;
 }
@@ -28,6 +34,26 @@ export function createOperationsRepository(
 ) {
   const org = idSchema.parse(organizationId);
   return {
+    async taskProgress(taskId: string) {
+      return operationsRowSchema.parse(
+        checked(
+          await client.rpc('operations_task_progress_read', {
+            p_organization_id: org,
+            p_task_id: idSchema.parse(taskId),
+          }),
+        ),
+      );
+    },
+    async taskNote(taskId: string) {
+      return operationsRowSchema.parse(
+        checked(
+          await client.rpc('operations_task_note_read', {
+            p_organization_id: org,
+            p_task_id: idSchema.parse(taskId),
+          }),
+        ),
+      );
+    },
     async scope(projectId: string, page = 1) {
       return operationsResultsSchema.parse(
         checked(

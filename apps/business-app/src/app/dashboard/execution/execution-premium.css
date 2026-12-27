@@ -2148,7 +2148,7 @@
 
 /* Print / Save as PDF: only the BOQ, with every floor open. */
 @media print {
-  body * {
+  body:where(:has(.manual-boq .boq-editor)) * {
     visibility: hidden;
   }
   .manual-boq .boq-editor,

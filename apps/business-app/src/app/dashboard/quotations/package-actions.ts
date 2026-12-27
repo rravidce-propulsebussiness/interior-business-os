@@ -134,10 +134,12 @@ export async function deleteQuotationPackage(
     await authorization.requirePermission(org.organizationId, 'pricing.view', {
       moduleKey: 'pricing',
     });
-    const rpc = client.rpc.bind(client) as unknown as (
-      name: string,
-      args: Record<string, unknown>,
-    ) => Promise<{ data: boolean | null; error: { message?: string } | null }>;
+    const rpc = (
+      client.rpc as unknown as (
+        name: string,
+        args: Record<string, unknown>,
+      ) => Promise<{ data: boolean | null; error: { message?: string } | null }>
+    ).bind(client);
     const { error } = await rpc('quotation_package_delete', {
       p_org: org.organizationId,
       p_package_id: z.uuid().parse(id),

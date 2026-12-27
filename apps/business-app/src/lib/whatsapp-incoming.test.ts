@@ -1,3 +1,4 @@
+vi.mock('server-only', () => ({}));
 import { expect, it, vi, afterEach } from 'vitest';
 import { GET } from '../app/api/whatsapp/calling/incoming/route';
 const query = vi.hoisted(() => ({

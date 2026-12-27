@@ -532,6 +532,41 @@ export async function ensureMetaLeadForm(input: {
   return inserted.data.id;
 }
 
+/** Persist the signed webhook receipt before acknowledging it to Meta.
+ * An existing imported/duplicate event must never be reset by a replay.
+ */
+export async function recordMetaLeadDelivery(input: {
+  pageId: string;
+  formId: string;
+  leadgenId: string;
+}): Promise<boolean> {
+  if (!/^\d{5,32}$/.test(input.leadgenId)) return false;
+  const database = createOwnerProvisioningDatabase();
+  const formRowId = await ensureMetaLeadForm({ ...input, database });
+  if (!formRowId) return false;
+  const form = await database
+    .from('meta_lead_forms')
+    .select('organization_id')
+    .eq('id', formRowId)
+    .eq('page_id', input.pageId)
+    .eq('form_id', input.formId)
+    .eq('status', 'active')
+    .maybeSingle();
+  if (form.error) throw new Error('META_LEAD_RECEIPT_FORM_LOOKUP_FAILED');
+  if (!form.data) return false;
+  const saved = await database.from('meta_lead_events').upsert(
+    {
+      leadgen_id: input.leadgenId,
+      organization_id: form.data.organization_id,
+      form_row_id: formRowId,
+      status: 'received',
+    },
+    { onConflict: 'leadgen_id', ignoreDuplicates: true },
+  );
+  if (saved.error) throw new Error('META_LEAD_RECEIPT_SAVE_FAILED');
+  return true;
+}
+
 type FormRow = {
   id: string;
   organization_id: string;
@@ -631,13 +666,23 @@ export async function processMetaLead(input: {
           ? error
           : new MetaLeadError('Meta request failed.');
       if (failure.options.transient) throw failure;
-      await noteFormError(
-        database,
-        form.id,
-        failure.options.needsReconnect
-          ? 'Reconnect Meta: access to this Page was revoked or expired.'
-          : failure.message,
-      );
+      const message = failure.options.needsReconnect
+        ? 'Reconnect Meta: access to this Page was revoked or expired.'
+        : failure.message;
+      await noteFormError(database, form.id, message);
+      // Retain the receipt for the owner's recovery action. Never overwrite a
+      // successful import completed by a concurrent delivery.
+      const recorded = await database
+        .from('meta_lead_events')
+        .update({
+          status: 'failed',
+          error: message.slice(0, 500),
+          processed_at: new Date().toISOString(),
+        })
+        .eq('organization_id', form.organization_id)
+        .eq('leadgen_id', input.leadgenId)
+        .eq('status', 'received');
+      if (recorded.error) throw new Error('META_LEAD_FAILURE_SAVE_FAILED');
       return { status: 'failed' };
     }
   }

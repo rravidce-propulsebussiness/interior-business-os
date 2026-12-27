@@ -14,6 +14,7 @@ const labels = {
   checks: 'Stage inspection',
   delivery: 'Material delivery',
   order_amount: 'Order amount',
+  material_permission: 'Material ordering permission',
   cash: 'Direct supplier payment',
   agreement: 'Signed agreement',
   prepare: 'Agreement preparation',
@@ -109,7 +110,7 @@ export function phoneSite(
         onPhone: true,
         message: automatic
           ? 'Saved on phone. Pending sync.'
-          : 'Saved on phone. Review and submit from Projects when online.',
+          : 'Saved on this phone for review. This preparation has not been submitted.',
       };
     } catch (e) {
       return {

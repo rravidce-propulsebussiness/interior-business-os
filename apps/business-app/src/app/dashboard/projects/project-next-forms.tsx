@@ -70,9 +70,11 @@ export function ProjectSiteSurvey({
 export function ProjectAdvanceAction({
   projectId,
   defaultPercent = 10,
+  fixedPercent = false,
 }: {
   projectId: string;
   defaultPercent?: number;
+  fixedPercent?: boolean;
 }) {
   const router = useRouter();
   const [state, run, pending] = useActionState(
@@ -98,6 +100,7 @@ export function ProjectAdvanceAction({
             max="100"
             step="0.01"
             defaultValue={defaultPercent}
+            readOnly={fixedPercent}
           />
           <span>%</span>
         </span>

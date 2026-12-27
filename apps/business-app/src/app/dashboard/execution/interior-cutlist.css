@@ -1855,3 +1855,31 @@
   margin-bottom: 3px;
   color: var(--cutlist-burgundy);
 }
+
+.interior-board-print-title {
+  display: none;
+}
+@media print {
+  .interior-board-print-action,
+  .interior-cutlist-print-boards > :not(#interior-step-layout),
+  .interior-cutlist-print-boards
+    #interior-step-layout
+    > :not(.interior-cutlist-board-grid, .interior-cutlist-optimizer-note) {
+    display: none !important;
+  }
+  .interior-cutlist-print-boards .interior-cutlist-board-grid,
+  .interior-cutlist-print-boards .interior-board-print-title,
+  .interior-cutlist-print-boards .interior-cutlist-optimizer-note {
+    display: block !important;
+  }
+  .interior-cutlist-print-boards .interior-cutlist-board-card {
+    break-inside: avoid;
+    margin-bottom: 5mm;
+    background: white;
+  }
+  .interior-cutlist-print-boards .interior-cutlist-board {
+    width: 100%;
+    min-height: 0;
+    box-sizing: border-box;
+  }
+}

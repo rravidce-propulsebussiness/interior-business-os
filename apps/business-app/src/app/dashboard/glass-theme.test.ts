@@ -111,8 +111,6 @@ describe('ProPulse premium glass layer', () => {
     expect(navigation).not.toContain("label: 'Brochures'");
     for (const [label, icon] of [
       ['BOQ & Estimating', 'calculator'],
-      ['Billing & Plans', 'crown'],
-      ['Automations', 'zap'],
       ['Employees', 'idcard'],
     ]) {
       expect(navigation).toMatch(
@@ -124,6 +122,10 @@ describe('ProPulse premium glass layer', () => {
         ),
       );
     }
+    const settings = file('./settings/sections.ts');
+    expect(settings).toMatch(
+      /title:\s*'Subscription & Billing',[\s\S]*?href:\s*'\/dashboard\/billing'/,
+    );
     const layout = file('./brochures/layout.tsx');
     expect(layout).toContain("redirect('/dashboard')");
   });

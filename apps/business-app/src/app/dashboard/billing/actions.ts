@@ -110,7 +110,11 @@ export async function saveGstProfile(_state: State, form: FormData) {
       ...input,
       gstin: input.gstin || null,
     });
-    revalidatePath('/dashboard/billing');
+    try {
+      revalidatePath('/dashboard/billing');
+    } catch {
+      /* The billing profile has already committed. */
+    }
     return {
       message:
         'Billing profile saved. Review details before issuing tax invoices.',

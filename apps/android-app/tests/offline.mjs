@@ -415,6 +415,8 @@ test('Sync is off on connected Wi-Fi until enabled and can be paused again', asy
     window.fetch('/api/mobile/editor', { method: 'POST' }),
     /requires Sync/,
   );
+  window.__businessNetwork(true);
+  await assert.rejects(window.fetch('/api/whatsapp/labels'), /requires Sync/);
   assert.equal(requests.length, 0);
   window.__businessSync(true, true);
   assert.equal(button.textContent, 'Sync · On');

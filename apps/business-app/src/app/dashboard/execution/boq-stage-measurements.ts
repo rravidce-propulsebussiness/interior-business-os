@@ -1,6 +1,8 @@
 import {
   M20_SITE_MIX_PER_M3,
   cutPlan,
+  steelKgPerMetre,
+  type SteelPiece,
   type StructuralSettings,
 } from '@business-os/core/construction-boq';
 
@@ -60,6 +62,9 @@ export type MeasuredOutput = {
   diameter?: number;
   rods?: number;
   weightKg?: number;
+  installedWeightKg?: number;
+  steelCuts?: SteelPiece[];
+  stockLengthMm?: number;
 };
 const round = (n: number, digits = 3) => Number(n.toFixed(digits));
 export const CUBIC_METRES_PER_CFT = 0.028316846592;
@@ -405,6 +410,7 @@ export function measuredOutputs(
       const pieceCount = Math.round(values.count) * Math.round(steel.count);
       const plan = cutPlan(steel.cutLengthFeet, pieceCount, stock, 0);
       const kg = plan.bars * stock * 0.3048 * (steel.dia ** 2 / 162);
+      const lengthMm = steel.cutLengthFeet * 304.8;
       return [
         {
           name: `${steel.dia} mm TMT (${kind === 'sajjas' ? 'sajjas' : 'shelves'})`,
@@ -414,6 +420,12 @@ export function measuredOutputs(
           diameter: steel.dia,
           rods: plan.bars,
           weightKg: round(kg, 2),
+          installedWeightKg: round(
+            (pieceCount * lengthMm * steelKgPerMetre(steel.dia)) / 1000,
+            2,
+          ),
+          steelCuts: pieceCount > 0 ? [{ count: pieceCount, lengthMm }] : [],
+          stockLengthMm: stock * 304.8,
           source: `${pieceCount} pieces × ${steel.cutLengthFeet} ft; ${stock} ft stock bars`,
         },
       ];

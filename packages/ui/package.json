@@ -8,7 +8,11 @@
     "./styles.css": "./src/styles.css",
     "./auth-form": "./src/auth-form.tsx",
     "./action-form": "./src/action-form.tsx",
-    "./recovery-form": "./src/recovery-form.tsx"
+    "./recovery-form": "./src/recovery-form.tsx",
+    "./platform-brochure-controls": "./src/platform-brochure-controls.tsx",
+    "./platform-website-controls": "./src/platform-website-controls.tsx",
+    "./platform-domain-management.css": "./src/platform-domain-management.css",
+    "./platform-owner-theme.css": "./src/platform-owner-theme.css"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

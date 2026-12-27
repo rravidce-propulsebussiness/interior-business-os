@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import {
   financeEntitySchema,
   financeFilterSchema,
@@ -8,6 +8,7 @@ import {
 import { OwnerMobileNav } from '../../owner-mobile-nav';
 import { OwnerIcon, OwnerShell, type OwnerNavItem } from '../../owner-shell';
 import { financeServices } from '../service';
+import { legacyReceiptListHref } from '../legacy-receipt-route';
 import { recordFields, text, titles } from '../presentation';
 
 const financeLinks = [
@@ -378,6 +379,12 @@ export default async function FinanceList({
   const entity = parsed.data;
   const query = await searchParams;
   const s = await financeServices(financePermissions[entity], true);
+  const receiptHref = legacyReceiptListHref(
+    entity,
+    s.allowed('invoice.view'),
+    query,
+  );
+  if (receiptHref) redirect(receiptHref);
   const filter = financeFilterSchema.parse(
     Object.fromEntries(
       Object.entries(query).filter(

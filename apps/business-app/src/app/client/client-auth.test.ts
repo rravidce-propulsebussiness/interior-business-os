@@ -18,15 +18,15 @@ const landing = load('../../../../../packages/auth/src/login-destination.ts');
 
 describe('Client auth uses one readable, mobile friendly design', () => {
   it('uses one matching card and high contrast fields for both entry pages', () => {
-    expect(login).toContain('<ClientAuthShell mode="login"');
-    expect(register).toContain('<ClientAuthShell mode="register"');
-    expect(login).toContain('<ClientAuthForm mode="login"');
-    expect(register).toContain('<ClientAuthForm mode="register"');
+    expect(login).toMatch(/<ClientAuthShell\s+mode="login"/);
+    expect(register).toMatch(/<ClientAuthShell\s+mode="register"/);
+    expect(login).toMatch(/<ClientAuthForm\s+mode="login"/);
+    expect(register).toMatch(/<ClientAuthForm\s+mode="register"/);
     expect(shell).toContain('Your Project. Your Updates.');
     expect(shell).toContain('Continue with Google');
-    expect(css).toContain('color:#19293c!important');
-    expect(css).toContain('-webkit-text-fill-color:#19293c!important');
-    expect(css).toContain('@media(max-width:540px)');
+    expect(css).toMatch(/color:\s*#19293c\s*!important/);
+    expect(css).toMatch(/-webkit-text-fill-color:\s*#19293c\s*!important/);
+    expect(css).toMatch(/@media\s*\(max-width:\s*540px\)/);
     expect(
       existsSync(
         new URL('../../../public/client-auth-room.webp', import.meta.url),
@@ -34,13 +34,15 @@ describe('Client auth uses one readable, mobile friendly design', () => {
     ).toBe(true);
   });
   it('preserves password handling and specific project navigation', () => {
-    expect(form).toContain(
-      "autoComplete={register?'new-password':'current-password'}",
+    expect(form).toMatch(
+      /autoComplete=\{register\s*\?\s*'new-password'\s*:\s*'current-password'\}/,
     );
     expect(form).toContain('state.authenticated');
-    expect(form).toContain("'/client/projects/'+projectId:'/client'");
+    expect(form).toMatch(
+      /'\/client\/projects\/'\s*\+\s*projectId\s*:\s*'\/client'/,
+    );
     expect(login).toContain('z.uuid().safeParse(query.project)');
-    expect(action).toContain('emailRedirectTo:confirm.toString()');
+    expect(action).toMatch(/emailRedirectTo:\s*confirm\.toString\(\)/);
     expect(action).not.toContain('createOrganization');
   });
   it('uses the trusted public URL after initial login and workspace routing on Hostinger', () => {
@@ -53,21 +55,32 @@ describe('Client auth uses one readable, mobile friendly design', () => {
     expect(proxy).toContain(
       'new URL(routing.redirect, publicAuthOrigin(request.url))',
     );
-    expect(proxy).not.toContain('request.nextUrl.clone()');
+    // Public-site routing can clone a URL for an internal rewrite. The auth
+    // redirect must independently use the validated public origin.
+    const redirect = proxy.slice(
+      proxy.indexOf('if (routing.redirect)'),
+      proxy.indexOf('if (routing.scope)'),
+    );
+    expect(redirect).toContain('publicAuthOrigin(request.url)');
+    expect(redirect).toContain('NextResponse.redirect(url, 307)');
+    expect(redirect).not.toContain('request.nextUrl.clone()');
+    expect(redirect).not.toContain(
+      'new URL(routing.redirect, request.nextUrl.origin)',
+    );
     expect(callback).toContain('const origin = publicAuthOrigin(request.url)');
   });
   it('returns client Google sign in and email verification to /client only', () => {
     expect(shell).toContain('/auth/google?audience=client');
-    expect(google).toContain("providerStart(request,'google',audience)");
+    expect(google).toMatch(/providerStart\(request,\s*'google',\s*audience\)/);
     expect(start).toContain("callback.searchParams.set('audience', 'client')");
-    expect(callback).toContain(
-      'resolveLoginDestination(client, data.session.user.id, {',
+    expect(callback).toMatch(
+      /resolveLoginDestination\(\s*client,\s*data\.session\.user\.id,\s*\{/,
     );
     expect(callback).toContain('preferClient: clientAudience');
     expect(callback).toContain('new URL(destination, origin)');
     expect(ownerLogin).toContain('resolveLoginDestination(db, data.user.id)');
-    expect(login).toContain(
-      'resolveLoginDestination(db,data.user.id,{preferClient:true})',
+    expect(login).toMatch(
+      /resolveLoginDestination\(db,\s*data\.user\.id,\s*\{\s*preferClient:\s*true,?\s*\}\)/,
     );
     expect(signIn).toContain("form.get('loginAudience') === 'client'");
     expect(landing).toContain("'client_portal_projects'");

@@ -5,6 +5,13 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
 import { uploadProjectSiteMedia } from './actions';
+import { verifyProjectStageQcEvidence } from './qc-evidence';
+import {
+  projectMarketplaceRequestCommandSchema,
+  projectMarketplaceRequestDatabaseReceiptSchema,
+  projectMarketplaceRequestTotal,
+} from '../../project-marketplace-request-schema';
+import type { ProjectMarketplaceRequestReceipt } from '../../project-marketplace-request-types';
 
 type Result = { saved: boolean; message: string };
 const uuid = z.uuid();
@@ -38,11 +45,15 @@ const checklistSchema = z.object({
 });
 async function context(projectId: string) {
   const services = await serverServices();
-  await services.authorization.requireAuthenticatedUser();
+  const actor = await services.authorization.requireAuthenticatedUser();
   const org = await activeOrganization();
   if (!org) throw new Error('Select an active company');
   uuid.parse(projectId);
-  return { client: services.client, org: org.organizationId };
+  return {
+    client: services.client,
+    org: org.organizationId,
+    actorId: actor.id,
+  };
 }
 const refresh = (id: string) => {
   revalidatePath('/dashboard/projects/' + id);
@@ -204,7 +215,15 @@ export async function saveProjectStageItem(
       throw new Error(
         'Upload or choose an inspection photo before marking this check passed',
       );
-    const { client, org } = await context(parsed.projectId);
+    const { client, org, actorId } = await context(parsed.projectId);
+    if (photoId)
+      await verifyProjectStageQcEvidence(
+        client,
+        org,
+        parsed.projectId,
+        actorId,
+        photoId,
+      );
     const response = await client.rpc(
       'project_stage_checklist_command' as never,
       {
@@ -220,7 +239,11 @@ export async function saveProjectStageItem(
       } as never,
     );
     if (response.error) throw new Error(response.error.message);
-    refresh(parsed.projectId);
+    try {
+      refresh(parsed.projectId);
+    } catch {
+      /* The canonical check and evidence already committed. */
+    }
     return {
       saved: true,
       message:
@@ -296,7 +319,17 @@ export async function passProjectStageChecks(
     }));
     if (items.some((item) => !item.photo_id))
       throw new Error('Choose relevant photo evidence for each selected check');
-    const { client, org } = await context(projectId);
+    const { client, org, actorId } = await context(projectId);
+    for (const mediaId of new Set(items.map((item) => item.photo_id))) {
+      if (mediaId)
+        await verifyProjectStageQcEvidence(
+          client,
+          org,
+          projectId,
+          actorId,
+          mediaId,
+        );
+    }
     const response = await client.rpc(
       'project_stage_checklist_batch_command' as never,
       {
@@ -308,8 +341,12 @@ export async function passProjectStageChecks(
       } as never,
     );
     if (response.error) throw new Error(response.error.message);
-    refresh(projectId);
-    revalidatePath('/dashboard/projects/' + projectId + '/execution');
+    try {
+      refresh(projectId);
+      revalidatePath('/dashboard/projects/' + projectId + '/execution');
+    } catch {
+      /* Accepted canonical checks retain their evidence. */
+    }
     return {
       saved: true,
       message: finish
@@ -353,8 +390,16 @@ export async function requestMaterialFromMarketplace(
       } as never,
     );
     if (result.error) throw new Error(result.error.message);
-    refresh(projectId);
-    revalidatePath('/dashboard/marketplace/orders');
+    if (!uuid.safeParse(result.data).success)
+      throw new Error(
+        'This supplier request could not be confirmed. Check the material register before trying again.',
+      );
+    try {
+      refresh(projectId);
+      revalidatePath('/dashboard/marketplace/orders');
+    } catch {
+      // A committed supplier request remains accepted if cache refresh fails.
+    }
     return {
       saved: true,
       message:
@@ -369,4 +414,102 @@ export async function requestMaterialFromMarketplace(
           : 'Unable to send marketplace request',
     };
   }
+}
+
+type MarketplaceRequestResult =
+  ProjectMarketplaceRequestReceipt | { ok: false; message: string };
+
+async function marketplaceRequestReceipt(
+  input: unknown,
+  submissionId: string,
+  readOnly: boolean,
+): Promise<MarketplaceRequestResult> {
+  try {
+    const command = projectMarketplaceRequestCommandSchema.parse(input);
+    const submission = uuid.parse(submissionId);
+    const { client, org } = await context(command.projectId);
+    const response = await client.rpc(
+      readOnly
+        ? 'project_marketplace_request_receipt_read'
+        : 'project_marketplace_request_commit',
+      {
+        p_org: org,
+        p_project: command.projectId,
+        p_target: command.target,
+        p_offer: command.values.offer,
+        p_submission: submission,
+      },
+    );
+    if (response.error) throw new Error(response.error.message);
+    if (readOnly && response.data === null)
+      return {
+        ok: false,
+        message:
+          'No receipt has been confirmed for this original supplier request. Its saved copy remains held.',
+      };
+    const parsed = projectMarketplaceRequestDatabaseReceiptSchema.safeParse(
+      response.data,
+    );
+    if (
+      !parsed.success ||
+      parsed.data.organization_id !== org ||
+      parsed.data.project_id !== command.projectId ||
+      parsed.data.material_id !== command.target.materialId ||
+      parsed.data.submission_id !== submission ||
+      JSON.stringify(parsed.data.target) !== JSON.stringify(command.target) ||
+      JSON.stringify(parsed.data.offer) !==
+        JSON.stringify(command.values.offer) ||
+      parsed.data.total !==
+        projectMarketplaceRequestTotal(
+          command.target.quantity,
+          command.values.offer.price,
+        )
+    )
+      return {
+        ok: false,
+        message:
+          'This exact supplier request could not be confirmed. Its saved copy remains held.',
+      };
+    try {
+      refresh(command.projectId);
+      revalidatePath('/dashboard/marketplace/orders');
+    } catch {
+      // Durable original receipt, independent of current seller decision/cache.
+    }
+    return {
+      ok: true,
+      operation: 'marketplace_request',
+      projectId: command.projectId,
+      materialId: command.target.materialId,
+      orderId: parsed.data.order_id,
+      submissionId: submission,
+      target: command.target,
+      offer: command.values.offer,
+      total: parsed.data.total,
+      status: 'requested',
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      message:
+        error instanceof z.ZodError
+          ? 'Check the exact approved material and supplier offer.'
+          : error instanceof Error
+            ? error.message.slice(0, 220)
+            : 'The supplier request could not be confirmed.',
+    };
+  }
+}
+
+export async function submitProjectMarketplaceRequest(
+  input: unknown,
+  submissionId: string,
+): Promise<MarketplaceRequestResult> {
+  return marketplaceRequestReceipt(input, submissionId, false);
+}
+export async function lookupProjectMarketplaceRequest(
+  input: unknown,
+  submissionId: string,
+): Promise<MarketplaceRequestResult> {
+  return marketplaceRequestReceipt(input, submissionId, true);
 }

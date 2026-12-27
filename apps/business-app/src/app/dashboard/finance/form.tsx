@@ -75,6 +75,7 @@ export function FinanceForm({
   maxItems = 100,
   successHref,
   fullPaymentAmount,
+  saveDraft,
   ownerCanEnablePartial = false,
 }: {
   initial: Values;
@@ -86,6 +87,7 @@ export function FinanceForm({
   maxItems?: number;
   successHref?: string;
   fullPaymentAmount?: string;
+  saveDraft?: (values: Values) => Promise<void>;
   ownerCanEnablePartial?: boolean;
 }) {
   const input =
@@ -151,6 +153,15 @@ export function FinanceForm({
           : values;
         start(async () => {
           try {
+            if (saveDraft) {
+              try {
+                await saveDraft(values);
+                setMessage('Draft saved on this phone. No payment posted.');
+              } catch {
+                setMessage('Draft not saved. Reopen Payments.');
+              }
+              return;
+            }
             if (hasPhone() && phoneOffline()) {
               try {
                 await saveWork({

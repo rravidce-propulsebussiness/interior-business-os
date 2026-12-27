@@ -22,9 +22,11 @@ export default async function ClientHome() {
   const db = await createServerDatabase();
   const { data: auth } = await db.auth.getUser();
   if (!auth.user) redirect('/client/login');
-  const rpc = db.rpc.bind(db) as unknown as (
-    name: string,
-  ) => Promise<{ data: unknown; error: { message: string } | null }>;
+  const rpc = (
+    db.rpc as unknown as (
+      name: string,
+    ) => Promise<{ data: unknown; error: { message: string } | null }>
+  ).bind(db);
   const result = await rpc('client_portal_projects');
   const parsed = projectsSchema.safeParse(result.data);
   const projects = !result.error && parsed.success ? parsed.data : [];

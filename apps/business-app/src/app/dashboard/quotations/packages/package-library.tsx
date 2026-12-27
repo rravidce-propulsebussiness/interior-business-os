@@ -63,6 +63,12 @@ function quoteLink(entry: CatalogItem): string {
   return '/dashboard/quotations/new?' + params.toString();
 }
 
+type PackageView = {
+  tab: 'construction' | 'other';
+  filter: 'all' | 'active' | 'inactive';
+  search: string;
+};
+
 export function PackageLibrary({
   construction,
   rates,
@@ -70,7 +76,11 @@ export function PackageLibrary({
   industries,
   canManage,
   currency,
+  initialView,
+  onViewChange,
 }: {
+  initialView?: PackageView;
+  onViewChange?: (view: PackageView) => void;
   construction: ConstructionPackage[];
   rates: ConstructionRate[];
   other: QuotationPackage[] | null;
@@ -78,10 +88,15 @@ export function PackageLibrary({
   canManage: boolean;
   currency: string;
 }) {
-  const [tab, setTab] = useState<'construction' | 'other'>('construction');
+  const [view, setView] = useState<PackageView>(
+    initialView ?? { tab: 'construction', filter: 'all', search: '' },
+  );
+  const { tab, filter, search } = view;
   const [showCustomManagement, setShowCustomManagement] = useState(false);
-  const [filter, setFilter] = useState<'all' | 'active' | 'inactive'>('all');
-  const [search, setSearch] = useState('');
+  function changeView(next: PackageView) {
+    setView(next);
+    onViewChange?.(next);
+  }
   const [editing, setEditing] = useState<EditorState>(null);
   const [detail, setDetail] = useState<CatalogItem | null>(null);
   const [remove, setRemove] = useState<CatalogItem | null>(null);
@@ -244,10 +259,8 @@ export function PackageLibrary({
           aria-selected={tab === 'construction'}
           className={tab === 'construction' ? 'is-active' : ''}
           onClick={() => {
-            setTab('construction');
+            changeView({ tab: 'construction', filter: 'all', search: '' });
             setShowCustomManagement(false);
-            setFilter('all');
-            setSearch('');
           }}
         >
           <span className="qpl-tab-symbol" aria-hidden="true">
@@ -262,10 +275,8 @@ export function PackageLibrary({
           aria-selected={tab === 'other'}
           className={tab === 'other' ? 'is-active' : ''}
           onClick={() => {
-            setTab('other');
+            changeView({ tab: 'other', filter: 'all', search: '' });
             setShowCustomManagement(false);
-            setFilter('all');
-            setSearch('');
           }}
         >
           <span className="qpl-tab-symbol" aria-hidden="true">
@@ -291,7 +302,9 @@ export function PackageLibrary({
               <input
                 type="search"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) =>
+                  changeView({ ...view, search: event.target.value })
+                }
                 placeholder="Search packages..."
                 aria-label="Search packages"
               />
@@ -301,7 +314,10 @@ export function PackageLibrary({
               <select
                 value={filter}
                 onChange={(event) =>
-                  setFilter(event.target.value as typeof filter)
+                  changeView({
+                    ...view,
+                    filter: event.target.value as typeof filter,
+                  })
                 }
               >
                 <option value="all">All Packages</option>

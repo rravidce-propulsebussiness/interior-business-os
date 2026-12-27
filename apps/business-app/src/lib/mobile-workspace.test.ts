@@ -3,6 +3,8 @@ import { GET } from '../app/api/mobile/workspace/route';
 import { POST } from '../app/api/whatsapp/messages/route';
 const state = vi.hoisted(() => ({
   context: vi.fn(),
+  nav: vi.fn(),
+  access: vi.fn(),
   from: vi.fn(),
   eq: vi.fn(),
   getConnection: vi.fn(),
@@ -13,13 +15,12 @@ vi.mock('@business-os/auth/server', () => ({
   serverServices: async () => ({ client: { from: state.from } }),
 }));
 vi.mock('../app/dashboard/owner-workspace-navigation', () => ({
-  ownerWorkspaceNavigation: () => [
-    { label: 'Leads', href: '/dashboard/crm/leads' },
-  ],
+  ownerWorkspaceNavigation: state.nav,
 }));
 vi.mock('@business-os/database/marketplace', () => ({}));
 vi.mock('../app/dashboard/employees/service', () => ({}));
 vi.mock('@business-os/database/server', () => ({}));
+vi.mock('@/lib/whatsapp-access', () => ({ whatsappAccess: state.access }));
 vi.mock('@/lib/whatsapp-cloud', () => ({
   privateHeaders: { 'Cache-Control': 'private, no-store' },
   validSameOrigin: () => true,
@@ -36,6 +37,7 @@ vi.mock('@/lib/whatsapp-rich-messages', () => ({
 }));
 beforeEach(() => {
   vi.clearAllMocks();
+  state.nav.mockReturnValue([{ label: 'Leads', href: '/dashboard/crm/leads' }]);
   state.context.mockResolvedValue({ organizationId: 'org', userId: 'user' });
   state.from.mockReturnValue({
     select() {
@@ -87,3 +89,22 @@ it.each(['other:org', 'user:other', ''])(
     expect(state.getConnection).not.toHaveBeenCalled();
   },
 );
+
+it('only synchronizes an employee’s assigned business number', async () => {
+  state.nav.mockReturnValue([
+    { label: 'WhatsApp', href: '/dashboard/whatsapp' },
+  ]);
+  state.access.mockResolvedValue({ manager: false, line: 'assigned' });
+  expect((await GET()).status).toBe(200);
+  expect(state.access).toHaveBeenCalledWith('org');
+  expect(state.eq).toHaveBeenCalledWith('id', 'assigned');
+});
+it('does not request any connections for an unassigned employee', async () => {
+  state.nav.mockReturnValue([
+    { label: 'WhatsApp', href: '/dashboard/whatsapp' },
+  ]);
+  state.access.mockResolvedValue({ manager: false, line: null });
+  const result = await (await GET()).json();
+  expect(result.records.WhatsApp).toEqual([]);
+  expect(state.from).not.toHaveBeenCalledWith('whatsapp_business_connections');
+});

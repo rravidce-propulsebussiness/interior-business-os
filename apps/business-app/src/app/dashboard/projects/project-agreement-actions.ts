@@ -24,13 +24,15 @@ export async function prepareAgreementFromProjectQuote(
     await services.authorization.requireAuthenticatedUser();
     // The new RPC is deployed by the accompanying migration; existing
     // generated database types will be regenerated in a later schema sync.
-    const rpc = services.client.rpc.bind(services.client) as unknown as (
-      name: string,
-      args: { p_org: string; p_project: string; p_revision: string },
-    ) => Promise<{
-      data: unknown;
-      error: { code?: string; message: string } | null;
-    }>;
+    const rpc = (
+      services.client.rpc as unknown as (
+        name: string,
+        args: { p_org: string; p_project: string; p_revision: string },
+      ) => Promise<{
+        data: unknown;
+        error: { code?: string; message: string } | null;
+      }>
+    ).bind(services.client);
     const result = await rpc('contract_create_for_project_quote', {
       p_org: org.organizationId,
       p_project: projectId,

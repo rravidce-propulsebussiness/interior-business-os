@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { siteCommandSchema } from './operations';
 export type OperationField = {
   key: string;
   label: string;
@@ -282,6 +283,26 @@ add(
     text('reason', 'Block reason'),
   ],
 );
+add(
+  'task_progress',
+  'Update task progress',
+  'task.manage',
+  'task',
+  'task',
+  'project_tasks',
+  [
+    ...identity,
+    select('status', 'Status', [
+      'todo',
+      'in_progress',
+      'blocked',
+      'done',
+      'cancelled',
+    ]),
+    decimal('completion_percentage', 'Progress %'),
+    text('reason', 'Reason'),
+  ],
+);
 for (const operation of ['dependency_add', 'dependency_remove'])
   add(
     operation,
@@ -497,6 +518,22 @@ for (const op of ['save', 'approve'])
       notes,
     ],
   );
+// Retained snag creation shares the existing SiteForm fields. Its dedicated
+// form applies the original title/description limits and the low priority default.
+add(
+  'snag_create',
+  'Create snag',
+  'snag.create',
+  'snag',
+  'create',
+  'project_snags',
+  [
+    project,
+    text('title', 'Title', true),
+    f('description', 'Description', { type: 'textarea' }),
+    select('priority', 'Priority', ['low', 'medium', 'high', 'critical']),
+  ],
+);
 add(
   'snag_assign',
   'Assign snag',
@@ -643,6 +680,12 @@ function fieldSchema(field: OperationField): z.ZodType {
       .min(1)
       .max(100);
   else if (field.type === 'boolean') schema = z.boolean();
+  else if (field.key === 'version')
+    schema = z
+      .number()
+      .int()
+      .positive()
+      .max(Number.MAX_SAFE_INTEGER - 1);
   else if (field.type === 'integer')
     schema = z.number().int().nonnegative().max(1000000);
   else if (field.reference || field.key === 'id' || field.key === 'source_id')
@@ -663,6 +706,44 @@ function fieldSchema(field: OperationField): z.ZodType {
       .refine((v) => !field.required || v.trim().length > 0);
   return field.required ? schema : schema.optional();
 }
+// The creation entry also exists in the command directory. Any direct command
+// must retain the original site form's exact limits and title normalization.
+const snagCreationInputSchema = siteCommandSchema.options[1]
+  .omit({ kind: true })
+  // HTML maxLength, retained native text and SQL use UTF-16 code units. Keep
+  // that explicit: the pinned Zod string max check counts Unicode code points.
+  .refine(
+    (value) => value.title.length <= 200 && value.description.length <= 3000,
+  );
+/** Preserve the existing site task form's string contract. The canonical
+ * transaction owns final status/percentage normalization and dependencies. */
+export const taskProgressInputSchema = siteCommandSchema.options[0]
+  .omit({ kind: true })
+  .extend({
+    version: z
+      .number()
+      .int()
+      .positive()
+      .max(Number.MAX_SAFE_INTEGER - 1),
+  })
+  .refine((value) => Number(value.completion_percentage) <= 100)
+  .refine(
+    (value) =>
+      value.status !== 'cancelled' ||
+      Number(value.completion_percentage) !== 100,
+  )
+  .refine(
+    (value) =>
+      value.status !== 'blocked' ||
+      Number(value.completion_percentage) === 100 ||
+      value.reason.trim().length >= 3,
+  )
+  // Five fixed fields add nine separator spaces in PostgreSQL jsonb::text.
+  .refine(
+    (value) =>
+      new TextEncoder().encode(JSON.stringify(value)).length + 9 <= 15000,
+  );
+
 export function parseOperationCommand(value: unknown) {
   const envelope = z
     .object({ action: z.string(), input: z.record(z.string(), z.unknown()) })
@@ -678,7 +759,12 @@ export function parseOperationCommand(value: unknown) {
     shape.id = z.string().uuid().optional();
     shape.version = z.number().int().positive().optional();
   }
-  const input = z.object(shape).strict().parse(envelope.input);
+  const input =
+    envelope.action === 'task_progress'
+      ? taskProgressInputSchema.parse(envelope.input)
+      : envelope.action === 'snag_create'
+        ? snagCreationInputSchema.parse(envelope.input)
+        : z.object(shape).strict().parse(envelope.input);
   return {
     action: envelope.action,
     definition,

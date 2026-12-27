@@ -74,6 +74,10 @@ export async function signUp(_state: { message: string }, form: FormData) {
   }
 }
 export async function signOut() {
+  await endSession();
+  redirect('/login');
+}
+export async function endSession() {
   const client = await createServerDatabase();
   const { data } = await client.auth.getUser();
   const { error } = await client.auth.signOut({ scope: 'global' });
@@ -106,7 +110,6 @@ export async function signOut() {
   }
   (await cookies()).delete('business-os-organization');
   (await cookies()).delete('business-os-workspace-route');
-  redirect('/login');
 }
 export async function switchOrganization(form: FormData) {
   const { authorization, repository } = await serverServices();

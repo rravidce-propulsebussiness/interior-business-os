@@ -1,3 +1,4 @@
+vi.mock('server-only', () => ({}));
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DomainError } from '@business-os/shared';
 import { GET, POST } from '../app/api/whatsapp/calling/route';
@@ -52,7 +53,7 @@ vi.mock('@/lib/whatsapp-turn', () => ({
 vi.mock('@/lib/whatsapp-calling-status', () => ({
   metaCallingUpdatePayload: vi.fn(),
 }));
-vi.mock('@/lib/whatsapp-calling-events', () => ({
+vi.mock('./whatsapp-calling-events', () => ({
   eventForConnection: mocks.events,
 }));
 

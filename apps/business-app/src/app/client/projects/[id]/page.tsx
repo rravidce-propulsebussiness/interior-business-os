@@ -181,10 +181,12 @@ export default async function ClientProjectPage({
 
   // Every client-facing RPC independently checks the same verified email,
   // exact project ID, active invitation and customer/project relationship.
-  const rpc = db.rpc.bind(db) as unknown as (
-    name: string,
-    args: Record<string, string>,
-  ) => Promise<{ data: unknown; error: { message: string } | null }>;
+  const rpc = (
+    db.rpc as unknown as (
+      name: string,
+      args: Record<string, string>,
+    ) => Promise<{ data: unknown; error: { message: string } | null }>
+  ).bind(db);
   const [
     projectResult,
     timelineResult,

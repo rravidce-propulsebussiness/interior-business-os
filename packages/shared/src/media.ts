@@ -5,7 +5,7 @@ function detectImage(input: Buffer): SupportedImageMime | null {
   if (
     input.length >= 8 &&
     input[0] === 0x89 &&
-    input.subarray(1, 4).toString('ascii') === 'PNG'
+    input.subarray(1, 4).toString('latin1') === 'PNG'
   )
     return 'image/png';
   if (
@@ -17,14 +17,14 @@ function detectImage(input: Buffer): SupportedImageMime | null {
     return 'image/jpeg';
   if (
     input.length >= 12 &&
-    input.subarray(0, 4).toString('ascii') === 'RIFF' &&
-    input.subarray(8, 12).toString('ascii') === 'WEBP'
+    input.subarray(0, 4).toString('latin1') === 'RIFF' &&
+    input.subarray(8, 12).toString('latin1') === 'WEBP'
   )
     return 'image/webp';
   if (
     input.length >= 16 &&
-    input.subarray(4, 8).toString('ascii') === 'ftyp' &&
-    ['avif', 'avis'].includes(input.subarray(8, 12).toString('ascii'))
+    input.subarray(4, 8).toString('latin1') === 'ftyp' &&
+    ['avif', 'avis'].includes(input.subarray(8, 12).toString('latin1'))
   )
     return 'image/avif';
   return null;
