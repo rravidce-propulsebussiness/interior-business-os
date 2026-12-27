@@ -45,6 +45,7 @@ before(async () => {
       export const useWorkspace=()=>useContext(window.fixture.Context);
     `,
     'fixture-client': `
+      export const authController={get scope(){throw Error('WhatsApp access is outside this lead fixture');}};
       export const createLeadEditAdmissionTransport=parent=>window.fixture.createAdmissions(parent);
       export const createLeadEditTransport=authorize=>window.fixture.createTransport(authorize);
       export const createProjectGateAdmissionTransport=()=>{throw Error('Gate admission is outside this lead fixture');};
