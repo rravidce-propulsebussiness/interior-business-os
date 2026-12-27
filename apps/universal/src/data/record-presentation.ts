@@ -76,12 +76,16 @@ export function registerPresentation(
   switch (module) {
     case 'leads': {
       const followUp = leadFollowUpDate(data.local_follow_up_date);
+      const followUpLabel =
+        followUp === data.local_follow_up_completed_for
+          ? 'Completed follow-up '
+          : 'Follow-up ';
       subtitle = join([
         first(data, ['lead_number', 'number']),
         text(data.phone),
         text(data.location),
         text(data.stageName),
-        followUp ? 'Follow-up ' + followUp : '',
+        followUp ? followUpLabel + followUp : '',
       ]);
       break;
     }

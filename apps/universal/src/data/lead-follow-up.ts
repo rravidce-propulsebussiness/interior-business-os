@@ -6,7 +6,11 @@ export function leadFollowUpDate(value: unknown): string | null {
   return calendarDate(date) ? date : null;
 }
 
-export function leadFollowUpDue(value: unknown, through: string): boolean {
+export function leadFollowUpDue(
+  value: unknown,
+  through: string,
+  completedFor?: unknown,
+): boolean {
   const date = leadFollowUpDate(value);
-  return date !== null && date <= through;
+  return date !== null && date <= through && completedFor !== date;
 }

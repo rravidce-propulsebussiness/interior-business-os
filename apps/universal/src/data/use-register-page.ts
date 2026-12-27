@@ -82,7 +82,11 @@ export function useRegisterPage(
               ...(through
                 ? {
                     onlyDraftsMatching: (row: WorkspaceDraft) =>
-                      leadFollowUpDue(row.data.local_follow_up_date, through),
+                      leadFollowUpDue(
+                        row.data.local_follow_up_date,
+                        through,
+                        row.data.local_follow_up_completed_for,
+                      ),
                   }
                 : {}),
             },

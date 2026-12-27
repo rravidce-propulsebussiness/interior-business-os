@@ -130,6 +130,24 @@ test('lead drafts survive reload and offline navigation', async ({
   );
   await expect(followUp).toHaveValue('2028-02-29');
   await expect(note).toHaveValue('Confirm the site visit');
+  await page.getByRole('button', { name: 'Complete follow-up' }).click();
+  await saved(page);
+  await page.goto('/modules/leads');
+  await expect(
+    page.getByText('Completed follow-up 2028-02-29', { exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Due follow-ups' }).click();
+  await through.fill('2028-02-29');
+  await expect(page.getByText('No follow-ups due')).toBeVisible();
+  await page.goto(path);
+  await page.getByRole('button', { name: 'Reopen follow-up' }).click();
+  await saved(page);
+  await page.goto('/modules/leads');
+  await page.getByRole('button', { name: 'Due follow-ups' }).click();
+  await through.fill('2028-02-29');
+  await expect(
+    page.getByRole('button', { name: 'Open Edited with no network' }),
+  ).toBeVisible();
   await context.setOffline(false);
 });
 

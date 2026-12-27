@@ -243,7 +243,11 @@ export function BoqEditor({ id }: { id: string }) {
       setError(calculationError(cause));
     }
   }
-  function editFloor(index: number, field: string, value: WorkspaceData[string]) {
+  function editFloor(
+    index: number,
+    field: string,
+    value: WorkspaceData[string],
+  ) {
     changeFloors(
       rows.map((row, current) =>
         current === index ? { ...row, [field]: value } : row,
@@ -416,7 +420,9 @@ export function BoqEditor({ id }: { id: string }) {
           ))}
           <BoqWallEditor
             value={measurements.wallSchedule}
-            change={(walls) => editFloor(measurementFloor, 'wallSchedule', walls)}
+            change={(walls) =>
+              editFloor(measurementFloor, 'wallSchedule', walls)
+            }
           />
         </Card>
       )}

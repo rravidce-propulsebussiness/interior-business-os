@@ -6,6 +6,7 @@ import {
   normalizePhoneNumber,
 } from './contact-review.ts';
 import { registerPresentation } from './record-presentation.ts';
+import { leadFollowUpDue } from './lead-follow-up.ts';
 
 test('optional contact details and multilingual names remain editable', () => {
   assert.deepEqual(contactIssues('leads', { name: 'రవి', phone: '' }), {});
@@ -41,4 +42,18 @@ test('only a valid local follow-up date appears on the lead register', () => {
   const invalid = { ...row, local_follow_up_date: '2027-02-29' };
   assert.equal(registerPresentation('leads', invalid).subtitle, '');
   assert.equal(registerPresentation('customers', row).subtitle, '');
+});
+
+test('completion applies only to the follow-up date that was completed', () => {
+  const completed = {
+    name: 'Lead A',
+    local_follow_up_date: '2028-02-29',
+    local_follow_up_completed_for: '2028-02-29',
+  };
+  assert.equal(
+    registerPresentation('leads', completed).subtitle,
+    'Completed follow-up 2028-02-29',
+  );
+  assert.equal(leadFollowUpDue('2028-02-29', '2028-03-02', '2028-02-29'), false);
+  assert.equal(leadFollowUpDue('2028-03-01', '2028-03-02', '2028-02-29'), true);
 });

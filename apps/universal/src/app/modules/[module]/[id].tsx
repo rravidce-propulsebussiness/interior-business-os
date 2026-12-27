@@ -120,6 +120,9 @@ function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
     typeof data.local_follow_up_date === 'string'
       ? data.local_follow_up_date
       : '';
+  const validFollowUp = leadFollowUpDate(followUpDate);
+  const completedFollowUp =
+    !!validFollowUp && data.local_follow_up_completed_for === validFollowUp;
   const totalLabel = moduleId === 'salaries' ? 'Net pay' : 'Total';
   const attachmentTarget = financeAttachmentTarget(moduleId, id);
   const review = !ready
@@ -192,11 +195,18 @@ function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
               value={followUpDate}
               placeholder="YYYY-MM-DD"
               error={
-                followUpDate.trim() && !leadFollowUpDate(followUpDate)
+                followUpDate.trim() && !validFollowUp
                   ? 'Enter a valid date in YYYY-MM-DD format.'
                   : undefined
               }
-              onChange={(date) => update({ local_follow_up_date: date })}
+              onChange={(date) => {
+                const sameDate = leadFollowUpDate(date) === validFollowUp;
+                update({
+                  local_follow_up_date: date,
+                  local_follow_up_completed_for:
+                    sameDate && completedFollowUp ? validFollowUp : null,
+                });
+              }}
             />
             <Field
               label="Follow-up note"
@@ -208,6 +218,22 @@ function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
               multiline
               onChange={(note) => update({ local_follow_up_note: note })}
             />
+            {validFollowUp && (
+              <Button
+                title={
+                  completedFollowUp ? 'Reopen follow-up' : 'Complete follow-up'
+                }
+                secondary
+                disabled={status !== 'saved'}
+                onPress={() =>
+                  update({
+                    local_follow_up_completed_for: completedFollowUp
+                      ? null
+                      : validFollowUp,
+                  })
+                }
+              />
+            )}
           </Card>
           <LeadCustomerAction
             id={id}
