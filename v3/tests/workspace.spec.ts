@@ -481,6 +481,12 @@ test('RCC drawing quantities recover offline and clear after an input edit', asy
   await expect(savedDraft).toBeVisible();
   await page.reload();
   await expect(volume).toHaveText('50 ft³');
+  await page.goto('/modules/boq');
+  await page
+    .getByRole('button', { name: 'Open RCC calculation', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/rcc$/);
+  await expect(volume).toHaveText('50 ft³');
   await length.fill('0');
   await expect(volume).toHaveCount(0);
   await calculate.click();

@@ -223,6 +223,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
       <View style={[s.body, wide && s.wide]}>
         <ScrollView
           testID="workspace-navigation"
+          keyboardShouldPersistTaps="handled"
           horizontal={!wide}
           style={wide ? s.sidebar : s.mobileNav}
           contentContainerStyle={[s.nav, !wide && s.mobileItems]}

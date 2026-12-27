@@ -1,6 +1,7 @@
 import { batchPath, cutlistId } from '../../../data/cutlist-batch';
 import { useState } from 'react';
 import { canReviewFinance } from '../../../data/finance-report';
+import { rccDraftId } from '../../../data/estimate-drafts';
 import { FinanceReport } from '../../../ui/FinanceReport';
 import { financeKind } from '../../../data/finance-draft';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
@@ -68,6 +69,15 @@ export default function Register() {
     }
     if (id === 'boq' && localDraft && recordId === 'working-boq') {
       router.push('/boq');
+      return;
+    }
+    if (
+      id === 'boq' &&
+      localDraft &&
+      recordId === rccDraftId &&
+      store?.mode === 'fixture'
+    ) {
+      router.push('/rcc');
       return;
     }
     router.push(`/modules/${id}/${recordId}` as Href);

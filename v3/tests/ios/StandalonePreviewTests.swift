@@ -107,7 +107,10 @@ final class StandalonePreviewTests: XCTestCase {
 
     // Comparative observations after the destination verdict is frozen false.
     // A global title can also match navigation text; it never proves arrival.
-    private func destinationFailure(_ path: String, title: String, navigation: XCUIElement, link: XCUIElement) {
+    private func destinationFailure(
+        _ path: String, title: String, navigation: XCUIElement,
+        link: XCUIElement, keyboardWasVisible: Bool
+    ) {
         stage("diag-destination-failure")
         let containers = app.descendants(matching: .any)
             .matching(identifier: "workspace-content")
@@ -124,6 +127,7 @@ final class StandalonePreviewTests: XCTestCase {
         let flags: [(String, Bool)] = [
             ("diag-content-hittable", content.exists && content.isHittable),
             ("diag-link-selected", link.exists && link.isSelected),
+            ("diag-route-keyboard-before-tap", keyboardWasVisible),
             ("diag-heading-scoped", scopedHeading.exists),
             ("diag-heading-global", globalExists),
             ("diag-heading-global-hit", globalExists && globalHeading.isHittable),
@@ -156,6 +160,7 @@ final class StandalonePreviewTests: XCTestCase {
         let reachable = link.exists && link.isHittable
         if !reachable { navigationFailure(path, navigation: navigation, link: link) }
         try require(reachable, "Preview navigation item is unreachable")
+        let keyboardWasVisible = app.keyboards.firstMatch.exists
         link.tap()
         // The heading owns this route identifier. Fabric can present it
         // outside the wrapper's XCTest descendants after navigation.
@@ -163,7 +168,10 @@ final class StandalonePreviewTests: XCTestCase {
             .matching(identifier: "workspace-heading:" + path)
             .matching(NSPredicate(format: "label == %@", title)).firstMatch
         let arrived = heading.waitForExistence(timeout: 30)
-        if !arrived { destinationFailure(path, title: title, navigation: navigation, link: link) }
+        if !arrived {
+            destinationFailure(path, title: title, navigation: navigation,
+                               link: link, keyboardWasVisible: keyboardWasVisible)
+        }
         try require(arrived, "Preview destination did not open")
     }
 
@@ -201,6 +209,7 @@ final class StandalonePreviewTests: XCTestCase {
     private func createDraft(_ value: String) throws {
         try route("/modules/leads", title: "Leads")
         try waitForLeadRegister()
+        stage("draft-register-ready")
         try tap(["New local draft"])
         try wait(["Saved locally · not submitted"])
         let field = app.textFields.matching(identifier: "draft-field:name").firstMatch
@@ -225,6 +234,7 @@ final class StandalonePreviewTests: XCTestCase {
         // A subsequent register read and actual process restart independently
         // check persistence; a transient save badge alone is insufficient.
         try wait(["Saved locally · not submitted"])
+        stage("draft-name-saved")
         try route("/modules/leads", title: "Leads")
         try wait(["Open " + value, value])
     }

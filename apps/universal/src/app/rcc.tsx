@@ -3,6 +3,7 @@ import * as Crypto from 'expo-crypto';
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useDraft } from '../data/use-draft';
+import { rccDraftId } from '../data/estimate-drafts';
 import type { WorkspaceData } from '../data/workspace-types';
 import { calculationError, serializableData } from '../domain/calculators';
 import {
@@ -114,7 +115,7 @@ function ResultTable({ section }: { section: DocumentSection }) {
 }
 
 export default function RccCalculator() {
-  const draft = useDraft('boq', 'working-rcc-calculator', rccDefaults);
+  const draft = useDraft('boq', rccDraftId, rccDefaults);
   const { data, update, ready, status } = draft;
   const [error, setError] = useState('');
   const mode: RccMode = rccModes.some((item) => item.id === data.mode)

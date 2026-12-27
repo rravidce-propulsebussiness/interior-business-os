@@ -761,12 +761,13 @@ class WireAndInventory(unittest.TestCase):
         diagnostic = swift.split('private func destinationFailure(', 1)[1].split('private func route(', 1)[0]
         route = swift.split('private func route(', 1)[1].split('private func waitForLeadRegister()', 1)[0]
         frozen = 'let arrived = heading.waitForExistence(timeout: 30)'
-        observation = 'if !arrived { destinationFailure(path, title: title, navigation: navigation, link: link) }'
+        observation = 'destinationFailure(path, title: title, navigation: navigation,'
         verdict = 'try require(arrived, "Preview destination did not open")'
         self.assertIn(frozen, route)
         self.assertIn(observation, route)
         self.assertIn(verdict, route)
         self.assertLess(route.index('link.tap()'), route.index(frozen))
+        self.assertLess(route.index('let keyboardWasVisible ='), route.index('link.tap()'))
         self.assertLess(route.index(frozen), route.index(observation))
         self.assertLess(route.index(observation), route.index(verdict))
         self.assertEqual(route.count('heading.waitForExistence('), 1)
@@ -776,6 +777,9 @@ class WireAndInventory(unittest.TestCase):
             self.assertIn(label, diagnostic)
             self.assertIn(label, ios.STAGES)
         self.assertIn('link.exists && link.isSelected', diagnostic)
+        self.assertIn('("diag-route-keyboard-before-tap", keyboardWasVisible)', diagnostic)
+        for label in ('diag-route-keyboard-before-tap-yes', 'diag-route-keyboard-before-tap-no'):
+            self.assertIn(label, ios.STAGES)
         self.assertIn('let scopedHeading = content.descendants(', diagnostic)
         self.assertIn('("diag-heading-scoped", scopedHeading.exists)', diagnostic)
         self.assertIn('globalExists && globalHeading.isHittable', diagnostic)
@@ -832,6 +836,7 @@ class WireAndInventory(unittest.TestCase):
         self.assertIn('matching(identifier: "workspace-navigation")', route)
         self.assertIn('matching(identifier: "workspace-nav:" + path)', route)
         self.assertIn('testID={`workspace-nav:${href}`}', frame)
+        self.assertIn('testID="workspace-navigation"\n          keyboardShouldPersistTaps="handled"', frame)
         self.assertIn('navigation.swipeLeft()', route)
         self.assertIn('navigation.swipeRight()', route)
         self.assertIn('link.tap()', route)
@@ -857,6 +862,8 @@ class WireAndInventory(unittest.TestCase):
         self.assertIn('autoCorrect={autoCorrect}', input_field)
         self.assertIn('for index in letters.indices {', draft)
         self.assertIn('field.typeText(String(letters[index]))', draft)
+        self.assertIn('stage("draft-register-ready")', draft)
+        self.assertIn('stage("draft-name-saved")', draft)
         self.assertIn('let expected = String(letters[...index])', draft)
         self.assertIn('field.value as? String == expected', draft)
         self.assertIn('let entered = XCTWaiter.wait(for: [changed], timeout: 30) == .completed', draft)

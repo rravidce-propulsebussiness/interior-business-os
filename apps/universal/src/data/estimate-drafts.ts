@@ -1,6 +1,8 @@
 const estimateId =
   /^estimate-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
+export const rccDraftId = 'working-rcc-calculator';
+
 export function isEstimateDraft(id: string) {
   return estimateId.test(id);
 }

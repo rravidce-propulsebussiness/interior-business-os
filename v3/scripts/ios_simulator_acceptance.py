@@ -42,6 +42,8 @@ NAV_DIAGNOSTIC_STAGES = frozenset({
     'diag-content-hittable-no',
     'diag-link-selected-yes',
     'diag-link-selected-no',
+    'diag-route-keyboard-before-tap-yes',
+    'diag-route-keyboard-before-tap-no',
     'diag-heading-scoped-yes',
     'diag-heading-scoped-no',
     'diag-heading-global-yes',
@@ -84,6 +86,7 @@ NAV_DIAGNOSTIC_STAGES = frozenset({
 STAGES = frozenset({
     'launch', 'draft-a', 'quotation', 'boq', 'workspace-b',
     'restart-a', 'recover-calculations', 'restart-b', 'complete',
+    'draft-register-ready', 'draft-name-saved',
     'diag-draft-entry-failure',
     'diag-draft-field-yes', 'diag-draft-field-no',
     'diag-draft-value-yes', 'diag-draft-value-no',
