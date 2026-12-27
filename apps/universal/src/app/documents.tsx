@@ -196,6 +196,12 @@ export default function Documents() {
                 {draft.data.evidenceMilestoneName}
               </Text>
             )}
+            {typeof draft.data.diaryDate === 'string' && (
+              <Text style={ui.body}>
+                {String(draft.data.diaryProjectName ?? '')} · Site diary ·{' '}
+                {draft.data.diaryDate}
+              </Text>
+            )}
             <Text style={ui.muted}>
               {attachment.mimeType} ·{' '}
               {(attachment.byteLength / 1024).toFixed(1)} KB · Saved on this

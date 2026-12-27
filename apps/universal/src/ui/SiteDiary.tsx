@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { localDay } from '../data/project-timeline';
 import {
+  diaryAttachment,
   diaryDays,
   diaryFields,
   diaryKey,
@@ -13,10 +14,90 @@ import { useWorkspace } from '../data/WorkspaceProvider';
 import { Button, Card, Field, Notice, ui } from './components';
 import { DocumentActions } from './DocumentActions';
 import { DraftRecovery } from './DraftRecovery';
+import { useAttachmentCapture } from './useAttachmentCapture';
 
 const moduleId = 'site_journals';
 
 type Schedule = { milestones: unknown; saved: boolean };
+
+function ReportAttachments({
+  id,
+  name,
+  saved,
+}: {
+  id: string;
+  name: string;
+  saved: boolean;
+}) {
+  const workspace = useWorkspace();
+  const { store, devices } = workspace;
+  const { task, capture } = useAttachmentCapture({
+    diaryId: id,
+    projectName: name,
+  });
+  const [offset, setOffset] = useState(0);
+  const { drafts, moreDrafts, loading, error } = useWorkspaceRows(
+    workspace,
+    'attachments',
+    id,
+    offset,
+  );
+  const files = store
+    ? drafts.flatMap((draft) => {
+        const file = diaryAttachment(draft, id, store);
+        return file ? [file] : [];
+      })
+    : [];
+  return (
+    <Card title="Report attachments">
+      <View style={ui.row}>
+        <Button
+          title="Attach file to report"
+          secondary
+          busy={task.busy}
+          disabled={
+            !saved ||
+            !task.available ||
+            !devices?.capabilities.persistentAttachments
+          }
+          onPress={() => void capture(false)}
+        />
+        {devices?.capabilities.camera && (
+          <Button
+            title="Take report photo"
+            secondary
+            busy={task.busy}
+            disabled={!saved || !task.available}
+            onPress={() => void capture(true)}
+          />
+        )}
+      </View>
+      {!!task.message && <Notice>{task.message}</Notice>}
+      {error && <Notice error>{error}</Notice>}
+      {files.map((file) => (
+        <Text key={file.id} style={ui.body}>
+          {file.name}
+        </Text>
+      ))}
+      {offset > 0 && (
+        <Button
+          title="Previous report attachments"
+          secondary
+          disabled={loading}
+          onPress={() => setOffset(offset - 25)}
+        />
+      )}
+      {moreDrafts && (
+        <Button
+          title="More report attachments"
+          secondary
+          disabled={loading}
+          onPress={() => setOffset(offset + 25)}
+        />
+      )}
+    </Card>
+  );
+}
 
 function Entry({
   id,
@@ -56,6 +137,11 @@ function Entry({
           {status === 'saved' && Object.keys(data).length > 0 && (
             <Notice>Diary saved locally</Notice>
           )}
+          <ReportAttachments
+            id={id}
+            name={name}
+            saved={saved && status === 'saved' && Object.keys(data).length > 0}
+          />
           {document && (
             <DocumentActions
               disabled={!saved || status !== 'saved'}

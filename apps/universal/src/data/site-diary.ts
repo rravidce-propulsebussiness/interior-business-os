@@ -1,6 +1,8 @@
 import { dailyPlan, milestoneRows } from './project-timeline.ts';
+import type { AttachmentOwner } from '../platform/attachment-metadata.ts';
 import type { DocumentSpec } from '../platform/device-types.ts';
 import { calendarDate } from './calendar-date.ts';
+import { documentFile } from './document-file.ts';
 import { projectQuotationId } from './project-source.ts';
 import type { WorkspaceData } from './workspace-types.ts';
 
@@ -14,6 +16,32 @@ export const diaryFields = [
 export function diaryKey(project: string, day: string) {
   if (!projectQuotationId(project) || !calendarDate(day)) return null;
   return project + ':' + day;
+}
+
+export type DiaryAttachmentTarget = Readonly<{
+  diaryId: string;
+  projectName: string;
+}>;
+
+export function diaryAttachmentFields(target: DiaryAttachmentTarget) {
+  const date = target.diaryId.slice(-10);
+  const project = target.diaryId.slice(0, -11);
+  if (diaryKey(project, date) !== target.diaryId)
+    throw Error('Select a saved daily report.');
+  return {
+    diaryEntryId: target.diaryId,
+    diaryDate: date,
+    diaryProjectName: target.projectName,
+  };
+}
+
+export function diaryAttachment(
+  row: { id: string; data: WorkspaceData },
+  diaryId: string,
+  owner: AttachmentOwner,
+) {
+  if (row.data.diaryEntryId !== diaryId) return null;
+  return documentFile(row.data.attachment, row.id, owner);
 }
 
 export function diaryDays(project: string, rows: readonly { id: string }[]) {

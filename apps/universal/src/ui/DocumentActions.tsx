@@ -5,15 +5,21 @@ import {
 import { View } from 'react-native';
 import { useWorkspace } from '../data/WorkspaceProvider';
 import { sameScope } from '../data/outbox';
+import {
+  diaryAttachmentFields,
+  type DiaryAttachmentTarget,
+} from '../data/site-diary';
 import { serializableData } from '../domain/calculators';
 import type { DocumentSpec, LocalAttachment } from '../platform/device-types';
 import { Button, Notice, ui } from './components';
 import { useScopedTask } from './useScopedTask';
 
+export type AttachmentTarget = EvidenceTarget | DiaryAttachmentTarget;
+
 export async function rememberAttachment(
   store: NonNullable<ReturnType<typeof useWorkspace>['store']>,
   attachment: LocalAttachment,
-  target?: EvidenceTarget,
+  target?: AttachmentTarget,
 ) {
   if (
     !sameScope(store.scope, attachment.scope) ||
@@ -27,7 +33,9 @@ export async function rememberAttachment(
     serializableData({
       title: attachment.name,
       attachment,
-      ...evidenceFields(target),
+      ...(target && 'diaryId' in target
+        ? diaryAttachmentFields(target)
+        : evidenceFields(target)),
     }),
     null,
   );

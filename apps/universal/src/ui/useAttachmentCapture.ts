@@ -1,11 +1,14 @@
-import type { EvidenceTarget } from '../data/milestone-evidence';
 import type { LocalAttachment } from '../platform/device-types';
-import { rememberAttachment } from './DocumentActions';
+import { rememberAttachment, type AttachmentTarget } from './DocumentActions';
 import { useScopedTask } from './useScopedTask';
 
-export function useAttachmentCapture(target?: EvidenceTarget) {
+export function useAttachmentCapture(target?: AttachmentTarget) {
   const task = useScopedTask(
-    target ? JSON.stringify([target.projectId, target.milestoneId]) : '',
+    !target
+      ? ''
+      : 'diaryId' in target
+        ? JSON.stringify(['diary', target.diaryId])
+        : JSON.stringify([target.projectId, target.milestoneId]),
   );
 
   async function capture(photo: boolean) {
