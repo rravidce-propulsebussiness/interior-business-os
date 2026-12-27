@@ -54,6 +54,9 @@ test('completion applies only to the follow-up date that was completed', () => {
     registerPresentation('leads', completed).subtitle,
     'Completed follow-up 2028-02-29',
   );
-  assert.equal(leadFollowUpDue('2028-02-29', '2028-03-02', '2028-02-29'), false);
+  assert.equal(
+    leadFollowUpDue('2028-02-29', '2028-03-02', '2028-02-29'),
+    false,
+  );
   assert.equal(leadFollowUpDue('2028-03-01', '2028-03-02', '2028-02-29'), true);
 });
