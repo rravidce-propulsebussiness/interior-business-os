@@ -931,7 +931,7 @@ test('a local project pins its customer and quotation amount offline', async ({
   await context.setOffline(false);
 });
 
-test('expense draft survives offline register navigation', async ({
+test('expense and payment drafts produce a dated report offline', async ({
   page,
   context,
 }) => {
@@ -950,15 +950,42 @@ test('expense draft survives offline register navigation', async ({
   await fill(/^Tax amount/, '20.05');
   await saved(page);
   await expect(page.getByText('Total · INR 1,270.55')).toBeVisible();
+
+  await page.goto('/modules/payments');
+  await page.getByRole('button', { name: 'New local draft' }).click();
+  await saved(page);
+  await fill(/^Draft reference/, 'PAY-001');
+  await fill(/^Party name/, 'Fixture supplier');
+  await fill(/^Date/, '2028-02-29');
+  await fill(/^Description/, 'Test payment');
+  await page.getByRole('radio', { name: 'Outgoing', exact: true }).click();
+  await page.getByRole('radio', { name: 'UPI', exact: true }).click();
+  await fill(/^Amount/, '100.05');
+  await saved(page);
+
   await page.goto('/modules/reports');
   await page.getByRole('button', { name: 'Finance draft summary' }).click();
   await expect(page.getByText('Expenses · 1 · INR 1,270.55')).toBeVisible();
-  await expect(page.getByText('Net payments · INR 0.00')).toBeVisible();
+  await expect(page.getByText('Net payments · INR -100.05')).toBeVisible();
   await fill(/^From date/, '2028-03-01');
   await expect(page.getByText('Expenses · 0 · INR 0.00')).toBeVisible();
+  await expect(page.getByText('Net payments · INR 0.00')).toBeVisible();
   await fill(/^From date/, '2028-02-29');
   await fill(/^Through date/, '2028-02-29');
   await expect(page.getByText('Expenses · 1 · INR 1,270.55')).toBeVisible();
+  const opened = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Print draft / save PDF' }).click();
+  const printPage = await opened;
+  await expect(
+    printPage.getByText('2028-02-29 through 2028-02-29 · Local drafts only'),
+  ).toBeVisible();
+  await expect(
+    printPage.getByRole('row', {
+      name: 'UPI INR 0.00 INR 100.05 INR -100.05',
+    }),
+  ).toBeVisible();
+  await printPage.close();
+
   await page.getByRole('button', { name: 'Back to reports' }).click();
   await page.goto('/modules/expenses');
   await page.getByRole('button', { name: 'Open EXP-001' }).click();

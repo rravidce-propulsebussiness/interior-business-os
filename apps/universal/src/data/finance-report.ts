@@ -43,7 +43,6 @@ export async function financeReport(
   const methods = new Map<string, { incoming: number; outgoing: number }>();
   let excluded = 0;
   for (const moduleKey of modules) {
-    const seen = new Set<string>();
     let after: string | undefined;
     for (;;) {
       check();
@@ -51,8 +50,13 @@ export async function financeReport(
       check();
       if (page.length > 50) throw Error('Invalid report page');
       for (const { id, data } of page) {
-        if (!id || seen.has(id)) throw Error('Invalid report cursor');
-        seen.add(id);
+        if (
+          typeof id !== 'string' ||
+          !id ||
+          (after !== undefined && id <= after)
+        )
+          throw Error('Invalid report cursor');
+        after = id;
         const date = typeof data.date === 'string' ? data.date.trim() : '';
         if (calendarDate(date) && ((from && date < from) || (to && date > to)))
           continue;
@@ -82,7 +86,6 @@ export async function financeReport(
         }
       }
       if (page.length < 50) break;
-      after = page[page.length - 1]!.id;
     }
   }
   return {

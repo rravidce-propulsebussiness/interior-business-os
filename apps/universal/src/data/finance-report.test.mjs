@@ -4,7 +4,7 @@ import { financeReport } from './finance-report.ts';
 
 function entry(index, patch = {}) {
   return {
-    id: 'financial-' + index,
+    id: 'financial-' + String(index).padStart(3, '0'),
     data: {
       date: '2028-02-29',
       document_number: 'D-' + index,
@@ -67,6 +67,15 @@ test('repeated IDs and unsafe sums cannot produce a report', async () => {
   );
   for (const finance of [[entry(1), entry(1)], large])
     await assert.rejects(financeReport(source({ finance }), () => true));
+});
+
+test('rejects pages that go backwards across the report cursor', async () => {
+  const first = Array.from({ length: 50 }, (_, index) => entry(index + 1));
+  const store = source({ finance: [...first, entry(0)] });
+  await assert.rejects(
+    financeReport(store, () => true),
+    /Invalid report cursor/,
+  );
 });
 
 test('inclusive report dates match the exported period', async () => {
