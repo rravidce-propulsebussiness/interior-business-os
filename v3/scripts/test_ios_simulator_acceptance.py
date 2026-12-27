@@ -515,6 +515,48 @@ class SimulatorOwnership(Fixture):
         saved = json.loads((self.root / 'evidence/ios-runtime-failure.json').read_text())
         self.assertFalse(saved['passed'])
 
+    def test_destination_observations_cannot_override_a_failed_runtime_verdict(self):
+        self.verify()
+        original = self.commands.run
+        observed = [
+            'launch', 'diag-destination-failure', 'diag-content-count-1',
+            'diag-content-hittable-yes', 'diag-link-selected-yes',
+            'diag-heading-scoped-yes', 'diag-heading-global-yes',
+            'diag-heading-global-hit-yes', 'diag-settings-marker-yes',
+            'diag-nav-failure', 'diag-nav-hittable-yes',
+            'diag-link-scoped-yes', 'diag-link-scoped-hit-yes',
+            'diag-link-global-yes', 'diag-link-global-hit-yes',
+            'diag-ready-content-yes', 'diag-storage-error-no',
+            'diag-storage-loading-no', 'diag-storage-stage-unknown',
+        ]
+
+        def destination_failure(args, **kwargs):
+            if args[0] == 'xcodebuild':
+                # Later observations and a success marker cannot replace the
+                # original failed test outcome.
+                log = '\n'.join(ios.STAGE_MARKER + item for item in observed)
+                log += '\n' + ios.STAGE_MARKER + 'diag-content-count-123456'
+                log += '\n' + ios.STAGE_MARKER + 'diag-heading-global-/private/path'
+                log += '\n' + ios.TEST_MARKER + json.dumps(result_value())
+                return ios.CommandResult(65, log, 'PRIVATE native destination message')
+            return original(args, **kwargs)
+
+        self.commands.run = destination_failure
+        with self.assertRaisesRegex(ios.PreviewError, 'runtime-xcodebuild-failed'):
+            self.runtime()
+        saved = json.loads((self.root / 'evidence/ios-runtime-failure.json').read_text())
+        self.assertEqual(saved['stages'], observed)
+        self.assertEqual(saved['xcodebuildExitCode'], 65)
+        self.assertEqual(saved['failure'], 'runtime-xcodebuild-failed')
+        self.assertTrue(saved['cleanup']['deletedOwnedSimulator'])
+        for flag in ('passed', 'offlineVerified', 'physicalDeviceVerified',
+                     'productionReleaseAccepted', 'privateApplicationDataExported'):
+            self.assertFalse(saved[flag])
+        serialized = json.dumps(saved)
+        for forbidden in ('diag-content-count-123456', '/private/path', 'PRIVATE native destination message'):
+            self.assertNotIn(forbidden, serialized)
+        self.assertFalse((self.root / 'evidence/ios-runtime.json').exists())
+
     def test_navigation_diagnostics_do_not_override_runtime_failure(self):
         self.verify()
         original = self.commands.run
@@ -699,6 +741,35 @@ class WireAndInventory(unittest.TestCase):
         self.assertIn('matching(identifier: "workspace-content")', diagnostic)
         self.assertIn('element(["Protected local storage is unavailable."]).exists', diagnostic)
         self.assertIn('element(["Opening protected local storage…"]).exists', diagnostic)
+
+    def test_destination_diagnostics_are_read_only_after_the_original_wait_fails(self):
+        root = Path(__file__).resolve().parents[2]
+        swift = (root / 'v3/tests/ios/StandalonePreviewTests.swift').read_text()
+        diagnostic = swift.split('private func destinationFailure(', 1)[1].split('private func route(', 1)[0]
+        route = swift.split('private func route(', 1)[1].split('private func waitForLeadRegister()', 1)[0]
+        frozen = 'let arrived = heading.waitForExistence(timeout: 30)'
+        observation = 'if !arrived { destinationFailure(path, title: title, navigation: navigation, link: link, heading: heading) }'
+        verdict = 'try require(arrived, "Preview destination did not open")'
+        self.assertIn(frozen, route)
+        self.assertIn(observation, route)
+        self.assertIn(verdict, route)
+        self.assertLess(route.index('link.tap()'), route.index(frozen))
+        self.assertLess(route.index(frozen), route.index(observation))
+        self.assertLess(route.index(observation), route.index(verdict))
+        self.assertEqual(route.count('heading.waitForExistence('), 1)
+        self.assertIn('NSPredicate(format: "label == %@", title)', route)
+        self.assertIn('A global title can also match navigation text; it never proves arrival.', swift)
+        for label in ('diag-content-count-0', 'diag-content-count-1', 'diag-content-count-multiple'):
+            self.assertIn(label, diagnostic)
+            self.assertIn(label, ios.STAGES)
+        self.assertIn('link.exists && link.isSelected', diagnostic)
+        self.assertIn('heading.exists', diagnostic)
+        self.assertIn('globalExists && globalHeading.isHittable', diagnostic)
+        self.assertIn('"Active synthetic workspace: A", "Active synthetic workspace: B"', diagnostic)
+        self.assertIn('navigationFailure(path, navigation: navigation, link: link)', diagnostic)
+        for forbidden in ('debugDescription', '.label', '.value', '.frame', '.tap(',
+                          '.swipe', 'waitForExistence(', 'app.launch(', 'app.terminate(', 'print('):
+            self.assertNotIn(forbidden, diagnostic)
 
     def test_source_diagnostics_retain_only_location_and_fixed_category(self):
         log = '\n'.join([

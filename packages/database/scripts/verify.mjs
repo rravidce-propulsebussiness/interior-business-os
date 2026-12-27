@@ -62,6 +62,7 @@ assertionFile('project-manager');
 assertionFile('project-agreement');
 assertionFile('project-advance-waiver');
 assertionFile('owner-admin-all-rounder');
+assertionFile('project-site-role-precedence');
 assertionFile('project-media-storage-budget');
 assertionFile('stage-guidance-flow-and-guides');
 assertionFile('project-site-media-discard');

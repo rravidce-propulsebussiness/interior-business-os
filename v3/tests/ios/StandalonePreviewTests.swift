@@ -105,6 +105,35 @@ final class StandalonePreviewTests: XCTestCase {
         stage("diag-storage-stage-unknown")
     }
 
+    // Comparative observations after the destination verdict is frozen false.
+    // A global title can also match navigation text; it never proves arrival.
+    private func destinationFailure(_ path: String, title: String, navigation: XCUIElement, link: XCUIElement, heading: XCUIElement) {
+        stage("diag-destination-failure")
+        let containers = app.descendants(matching: .any)
+            .matching(identifier: "workspace-content")
+        let content = containers.firstMatch
+        let count = containers.count
+        stage(count == 0 ? "diag-content-count-0" : count == 1 ? "diag-content-count-1" : "diag-content-count-multiple")
+        let globalHeading = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", title)
+        ).firstMatch
+        let globalExists = globalHeading.exists
+        let flags: [(String, Bool)] = [
+            ("diag-content-hittable", content.exists && content.isHittable),
+            ("diag-link-selected", link.exists && link.isSelected),
+            ("diag-heading-scoped", heading.exists),
+            ("diag-heading-global", globalExists),
+            ("diag-heading-global-hit", globalExists && globalHeading.isHittable),
+            ("diag-settings-marker", element([
+                "Active synthetic workspace: A", "Active synthetic workspace: B",
+            ]).exists),
+        ]
+        for (label, observed) in flags {
+            stage(label + (observed ? "-yes" : "-no"))
+        }
+        navigationFailure(path, navigation: navigation, link: link)
+    }
+
     private func route(_ path: String, title: String) throws {
         let paths = ["/modules/leads", "/settings", "/quotations", "/boq"]
         try require(paths.contains(path), "Only fixed synthetic preview routes are permitted")
@@ -130,7 +159,9 @@ final class StandalonePreviewTests: XCTestCase {
         let heading = content.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@", title)
         ).firstMatch
-        try require(heading.waitForExistence(timeout: 30), "Preview destination did not open")
+        let arrived = heading.waitForExistence(timeout: 30)
+        if !arrived { destinationFailure(path, title: title, navigation: navigation, link: link, heading: heading) }
+        try require(arrived, "Preview destination did not open")
     }
 
     private func waitForLeadRegister() throws {

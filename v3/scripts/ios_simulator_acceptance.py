@@ -34,6 +34,22 @@ TEST_METHOD = SCHEME + '/StandalonePreviewTests/testStandaloneLocalRecovery'
 TEST_MARKER = 'BUSINESS_OS_IOS_ACCEPTANCE='
 STAGE_MARKER = 'BUSINESS_OS_IOS_STAGE='
 NAV_DIAGNOSTIC_STAGES = frozenset({
+    'diag-destination-failure',
+    'diag-content-count-0',
+    'diag-content-count-1',
+    'diag-content-count-multiple',
+    'diag-content-hittable-yes',
+    'diag-content-hittable-no',
+    'diag-link-selected-yes',
+    'diag-link-selected-no',
+    'diag-heading-scoped-yes',
+    'diag-heading-scoped-no',
+    'diag-heading-global-yes',
+    'diag-heading-global-no',
+    'diag-heading-global-hit-yes',
+    'diag-heading-global-hit-no',
+    'diag-settings-marker-yes',
+    'diag-settings-marker-no',
     'diag-nav-failure',
     'diag-nav-hittable-yes',
     'diag-nav-hittable-no',

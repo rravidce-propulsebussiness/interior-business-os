@@ -13,123 +13,94 @@ acceptance remain **false**. The matrix has 260 screen/handler entries requiring
 behavioral acceptance and 273 server actions requiring implementation and
 reachability review. Partial workflows do not certify the remaining modules.
 
-The previous fully passing source gate is
-[2d6e8d3e](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/2d6e8d3e0cbbdbe153ffd162a7dd9a843d7c52af).
-Its exact push checkout and PR merge passed formatting, lint, strict types,
-generated inventory equality, 551 Node cases, six migration guards, 108 Android
-and 57 iOS portable cases, 652 universal tests in 35 files, 1,751 canonical tests
-in 68 files, 13 webhook cases and three dependency checks. All 22 native
-export-policy cases, four Android failure-diagnostic cases and five temporary
-artifact-inspection cases actually executed.
+Current source [cbf0ef99](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/cbf0ef99fab961659af618b919b8fb2f3d50be79)
+passed both its exact push gate and PR merge source gate: 582 Node cases,
+six migration guards, 108 Android and 63 iOS portable cases, 652 universal
+cases in 35 files, 1,754 canonical cases in 69 files, 13 webhook cases and
+three dependency checks. Formatting, lint, strict types and generated inventory
+equality passed. Browser/export acceptance passed 123 actual Chromium storage
+cases, 35 Playwright workflows and all three JavaScript exports. These include
+the local stock-draft approval regression and its offline reload case.
 
-Its browser/export job passed 123 real Chromium storage cases, 34 Playwright
-workflows and all three JavaScript exports. The queued-open attachment-vault
-regression passed against actual IndexedDB. These scoped fixture results do not
-establish hosted provider integration or all-module parity.
+Its complete Foundation workflow passed 9,265 tests in 614 files, focused
+quotation cases (263 in 19 files), media/admin cases (59 in 10 files), all
+four application builds, 397 unique migrations, 89 preserved migration hashes,
+21 media SQL checks and five dedicated concurrent transaction groups. Fourteen
+workspace type programs and the tools checks passed. All 37 stage-rule cases
+and three reachable quotation rendering cases executed. Configured production
+dependency, browser/provider-source and selected-text secret scans passed.
 
-Source checkpoint fd0b8771, executed 568 Node cases:
-566 passed and two failed because structuredClone removed the Xcode parser's
-null prototypes from expected test snapshots. Formatting, lint, strict types,
-catalog equality, 108 Android and 63 iOS portable cases, 652 universal cases,
-1,754 canonical cases in 69 files and the other source gates passed. All three
-new reachable quotation rendering cases passed. Native and export jobs were
-skipped because the overall source gate failed.
-
-This follow-up takes independent parser snapshots before the tested actions
-while retaining full strict equality. It also rejects uncommented shared Xcode
-configuration references and adds ten actual-SQLite projection regression cases.
-All 579 Node cases subsequently passed at 01a8; its formatting gate still required
-the separate correction below.
-
-The following 01a8 checkpoint passed all 579 Node cases, including all 18
-simulator helper cases and all 10 SQLite projection cases, with zero failures
-or skips. Its remaining source checks also passed. Only two Prettier hunks in
-the new query test failed; this batch applies those exact formatting changes
-without changing assertions or SQL string bytes. Browser/export/native jobs
-were skipped by that required gate. Actual corrected iOS packaging and runtime
-remain pending.
-
-The 19a source checkpoint's two formatter-only failures and skipped later jobs
-remain recorded. Shared commit 93ef40fd applied exactly those two layout
-corrections and was preserved. No assertion was removed or relaxed.
-
-Completed Foundation source
-[97dadef2](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/97dadef22363d5e18e257fa21e21a45e8a0f67f3)
-passed 9,244 tests in 613 files, all four application builds, 397 migrations,
-89 preserved migration hashes and five concurrent transaction groups.
-The focused media/admin suite passed 59 cases, including both shared-control
-rendering cases. All 21 new media SQL checks passed. Configured dependency,
-client, provider-source and selected-text secret scans passed.
-
-That retained browser suite passed 42 cases and skipped 93, including all
+The retained browser suite passed 42 cases and skipped 93, including all
 39 instances of 13 live-authenticated workflows. Eight password-recovery
 fixtures are not database disaster-recovery acceptance. Suite counts overlap.
-The earlier aa76 full Foundation checkpoint passed the same scope. The later
-93ef full Foundation run passed 9,262 cases in 613 files, including the 18 new
-stage-rename cases, all four builds and the same 397-migration/89-historical-hash
-scope. Its selected-pattern scan covered 9,460 text files; browser results remained
-42 passed/93 skipped and all 39 live-authenticated instances skipped. These full
-results do not certify the later source batches; their gates remain separate.
+These fixture results do not establish hosted provider integration, production
+migration, full module parity or representative device performance.
+
+The next reviewed batch adds a project/site authorization correction and
+failure-only iOS destination observations. The authorization change prevents
+an active restricted construction assignment from receiving the organization
+manager fallback without a permitted project manager/director assignment.
+Owner/admin, explicit legacy roles, canonical writers and exact receipt retries
+remain authoritative. The complete predicates fail closed for nullable role
+checks. The additive SQL and 102 expected regression notices are independently
+reviewed; execution of that new migration and its tests is still pending.
+Expected results are not counted as passed tests. PR98 remains open because
+its other plan/procurement contracts are not fully ported.
+
+Local execution is restored. A clean, frozen pnpm 10.34.5 install completed in
+a separate integration worktree without changing the lockfile. All 65 portable
+iOS cases passed there, including two new failure-diagnostic guards. Daily-report
+backend, admission, persistence and shared UI work is being reconciled separately;
+that unfinished workflow is not represented as accepted functionality.
 
 ## Native runtime and simulator signing
 
-Source 97dade compiled and verified both development previews, but neither
-runtime attempt passed:
+Current cbf0 compiled the Android development preview and passed artifact
+identity, test signer, ABI and embedded JavaScript checks. Its actual emulator
+run passed the required local workflow, restart, connection presentation and
+wrong-key/missing-key preservation and restoration checks. The final timing
+marker followed all mandatory checks. Root inspected the actual invocation;
+uploaded archive metadata matched its log digest. Archive JSON was not
+independently downloaded in that review.
 
-- Android failed in the wrong-workspace-key preservation check because adb root
-  was unavailable with exit 1. Restoration was attempted and verified. Empty
-  changedSlots is not evidence of preservation because root access for the
-  comparison failed. The new diagnostic records a bounded attempt count and
-  fixed transport category; retry limits, waits, private-file actions,
-  restoration and fatal outcomes remain unchanged.
-- iOS failed its first navigation assertion after the workspace reported a
-  protected-storage error at key-read. Fixed observations found the navigation
-  container, no ready content and no Settings link. No OSStatus was captured.
+One cbf0 emulator sample reported 1,835 ms for its first COLD launch and
+1,028 ms after force-stop. Host-observed intervals were 8,711 ms to the offline
+indicator, 6,682 ms for first local-lead navigation and 15,941 ms from relaunch
+to recovered draft. These intervals include ADB/UIAutomator overhead. Warm
+startup, memory, large databases and physical-device performance remain
+unmeasured. The earlier 6497 emulator also passed its mandatory gate.
 
-The one-use macOS inspection at 2d6 verified the exact failed iOS archive's
-source, digest, identity and manifest. Neither architecture contained embedded
-XML or DER application entitlements. The arm64 executable had a code-signature
-load command; x86_64 did not. No application or simulator was executed, app
-bytes were unchanged and no private application data was accessed. This is a
-concrete packaging gap; successful secure-storage access must still be proved
-by runtime execution. The completed inspection's job and two scripts are
-removed in this batch. Its immutable input and bounded result remain in the
-evidence ledger.
+The actual 6497 iOS Release build and built signature/embedded-entitlement
+verification passed. Runtime then failed at StandalonePreviewTests.swift:133:
+the Settings link was found and tapped, but the scoped `Sync & settings`
+heading was not found within the unchanged 30-second deadline. No post-tap
+hierarchy or destination observation was retained, so a specific navigation
+root cause is not yet established. The cbf0 iOS job was abandoned without
+step output; it supplied neither an application failure nor runtime acceptance.
 
-The new correction configures only the generated application target's Release
-simulator settings. Xcode signs during the ordinary build using an isolated
-ad-hoc identity and a copied entitlement plist. The original plist, Debug,
-device and dependency-target settings remain unchanged. Built-app checks verify
-standard signatures and the actual embedded XML application identifier and
-sole keychain group for each architecture before packaging, then recheck them
-before simulator setup. Simulator application entitlements and the host
-code-signature entitlement dictionary are distinct. DER presence is reported
-without inferring its values.
+The new diagnostic freezes that destination verdict before collecting fixed,
+read-only observations, then reaches the unchanged fatal assertion. It reports
+bounded content-count categories, fixed title/hittability/selection observations
+and fixed synthetic Settings markers. Parser and both workflow allowlists have
+the same 55 labels; the 32-stage cap is unchanged. It emits no raw hierarchy,
+arbitrary labels, screenshots or private content. No selector, wait, retry,
+signing rule, encryption rule or runtime requirement is relaxed. All 65
+portable iOS cases passed locally; actual new simulator execution remains
+pending. This is observability, not a verified navigation fix.
 
-These changes have independent source reviews. All 63 portable iOS cases passed
-at fd0b, including seven new signing-verifier cases and four integration cases.
-All 18 corrected Node helper cases subsequently passed at 01a8. Actual macOS compilation,
-built-entitlement verification and secure-storage runtime acceptance remain
-pending.
-No selector, swipe count, deadline, encryption rule or runtime requirement is
-weakened. Simulator signing is not production Apple signing.
+The simulator signing correction applies only to the generated application
+Release simulator target. Ordinary Xcode signing uses an isolated ad-hoc identity
+and copied entitlement plist. Built checks verify standard signatures and actual
+embedded XML application identifier/keychain group for each architecture, then
+recheck before simulator setup. Debug, device and dependency-target settings and
+the original plist are unchanged. Simulator signing is not production Apple
+signing. Earlier failed/cancelled runs and the completed one-use artifact
+inspection remain in the immutable evidence history.
 
-The 2d6 Android development preview compiled, passed artifact validation and
-passed the actual synthetic emulator's offline recovery and wrong-key/missing-key
-preservation/restoration gate. The final timing marker was emitted only after
-all mandatory checks completed. The uploaded artifact's digest matched its API
-metadata, but its JSON files were not independently downloaded in this review. The 2d6 iOS job was abandoned/cancelled before
-step evidence was available and supplied no runtime result. It is neither a
-new runtime pass nor a demonstrated application failure.
-
-Source 860c7f04 previously passed the strict Android synthetic offline,
-encryption and recovery emulator gate. Its iOS app compiled and then failed
-the first navigation check without the later storage diagnostics.
-All earlier failed and cancelled attempts remain in the ledger.
-
-These use isolated development identifiers, Android code1/test signing and
-development-only iOS simulator artifacts. No production signer, physical device,
-live provider, in-place upgrade or complete iOS offline acceptance is claimed.
+All previews use isolated development identifiers, Android code1/test signing
+and development-only iOS simulator artifacts. No production signer, physical
+device, live provider, in-place upgrade or complete iOS offline acceptance is
+claimed.
 
 ## Implemented changes and remaining platform acceptance
 
@@ -203,29 +174,32 @@ Eight superseded PRs are closed with explanations and reference PR760:
 deliberately retired under the approved architecture, not represented as merged
 or functionally equivalent. All source branches remain.
 
-The complete 23:34 UTC refresh again contains 765 unique branch references,
-41 open PRs, four tag refs, four releases and five release assets. All 764 non-V3
-heads match the original inventory; every reference is retained.
+The complete December27 00:35:18 UTC refresh contains 765 branch heads,
+four tag refs and 757 pull requests, including 41 open PRs. Live and fetched
+references matched. Main is unchanged; no branch or release tag was deleted.
+Unique invoice, invitation, structured package, quotation-override, labour-gate
+and competing native proposals remain preserved. Old package writers must not
+replace the current 32-section and pricing-aware canonical transaction.
 
-Complete branch pagination contains 765 unique references. All 764 non-V3 heads
-matched the original inventory at the 22:46 UTC refresh. The sole changed branch
-is V3, whose shared formatter correction was reviewed and preserved. Complete
-open-PR pagination returned 41 at 22:40 UTC after the eighth closure. Main is
-unchanged; no branch or release tag was deleted. Identified unique invoice,
-invitation, structured package, quotation-override and labour-gate work remains
-preserved. Old package writers must not replace the current 32-section and
-pricing-aware canonical transaction.
+The exact cbf0 tree has 3,990 tracked blobs totaling 43,105,763 bytes. GitHub's
+repository/history metric is 300,039 KiB. These measure different scopes and
+precede the new authorization/diagnostic batch.
 
-The exact 01a8 tree has 3,990 tracked blobs totaling 43,091,263 bytes. GitHub's
-repository/history metric is 299,241 KiB. These measure different scopes.
-The subsequent formatter/evidence batch is not represented by this tree size.
+`Business_OS_Repository_Recovery_2026-12-27.bundle` is saved in Library. Its
+305,346,552 bytes have SHA-256
+`926b2f4cb285d0112d024ab3a0bd681b170918ef2c80b1cfc35ea459c939dfe5`.
+An independent restore from the bundle alone matched all 770 direct references
+(765 heads, four tags and a backup-only local recovery head); strict fsck passed,
+with 7,990 reachable commits and no prerequisites or shallow history. The exact
+saved Library version was materialized, hashed and verified again. This capture
+includes cbf0 and excludes the pending review commits and unpublished files.
 
-The December25 recovery bundle and audit ZIP are present in Library by exact
-name and size; their bytes were not re-downloaded in the metadata check. The
-locally restored December26 bundle remains unuploaded because the execution
-workspace is offline. It excludes later commits and uncommitted changes, and
-does not establish branch deletion eligibility. Uncommitted daily-report work
-must be recovered from that workspace rather than reconstructed from a summary.
+The original dirty c7f5 checkout is untouched. Its 35 modified or untracked
+files, exact patches and manifest are separately saved in
+`Business_OS_Unpublished_Work_2026-12-27.zip` (256,215 bytes; SHA-256
+`c146c6ec25100f987982ac56bf840ec5d5888691c5bcba1f06f1a7d32acf24a9`).
+Every archived source hash and the original source hashes were verified.
+Recovery preservation alone does not establish branch deletion eligibility.
 
 The dated sections below preserve earlier evidence. Current decisions use
 source-specific outcomes above and `v3/acceptance-evidence.json`.
