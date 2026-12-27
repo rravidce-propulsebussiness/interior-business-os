@@ -27,7 +27,9 @@ export function boqTerraceWaterproofingArea(value: JsonValue | undefined) {
     !/^\d+(?:\.\d{1,2})?$/.test(value) ||
     Number(value) > 100000
   )
-    throw new Error('Enter a terrace waterproofing area from 0 to 100000 sqft.');
+    throw new Error(
+      'Enter a terrace waterproofing area from 0 to 100000 sqft.',
+    );
   return Number(value);
 }
 

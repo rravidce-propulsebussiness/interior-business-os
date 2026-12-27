@@ -41,7 +41,7 @@ export function PaymentTemplateSettings() {
           />
           <Button
             title="Save payment template"
-            disabled={status !== 'saved' || !stages.length || !changes}
+            disabled={status !== 'saved' || !!issue || !changes}
             onPress={() =>
               update({
                 saved: stages.map(({ name, percent }) => ({ name, percent })),
@@ -49,9 +49,11 @@ export function PaymentTemplateSettings() {
             }
           />
           {status === 'saving' && <Notice>Saving payment stages…</Notice>}
-          {status === 'saved' && saved.length > 0 && (
+          {status === 'saved' && (
             <Text style={ui.body}>
-              Saved payment template · {saved.length} stages
+              {saved.length
+                ? `Saved payment template · ${saved.length} stages`
+                : 'No saved payment template'}
             </Text>
           )}
         </>
