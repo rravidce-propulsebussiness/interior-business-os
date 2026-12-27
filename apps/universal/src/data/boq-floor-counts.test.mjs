@@ -77,6 +77,21 @@ test('measured stair finishes preserve independent areas, lengths and zeros', ()
   assert.deepEqual(finishes.get('Second'), {});
 });
 
+test('ceiling and parking areas preserve measured values and explicit zero', () => {
+  const finishes = boqMeasuredFinishes([
+    floor('Ground', { parkingFlooringSqft: '80', ceilingPaintSqft: '125.25' }),
+    floor('Ground', { parkingFlooringSqft: '0', ceilingPaintSqft: '0.25' }),
+    floor('First', { parkingFlooringSqft: '0' }),
+    floor('Second'),
+  ]);
+  assert.deepEqual(finishes.get('Ground'), {
+    parkingFlooringSqft: 80,
+    ceilingPaintSqft: 125.5,
+  });
+  assert.deepEqual(finishes.get('First'), { parkingFlooringSqft: 0 });
+  assert.deepEqual(finishes.get('Second'), {});
+});
+
 test('missing sections and out-of-range rail measurements are rejected', () => {
   for (const value of [undefined, '2.501', '1e2', '-10', '501', 20])
     assert.throws(() =>

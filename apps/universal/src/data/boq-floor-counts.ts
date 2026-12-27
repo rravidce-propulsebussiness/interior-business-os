@@ -16,6 +16,8 @@ export const doorOpeningFields = [
 export const measuredFinishFields = [
   ['staircaseGraniteSqft', 'Staircase granite (sqft)', 100000],
   ['railingFeet', 'Staircase and balcony railing (ft)', 500],
+  ['parkingFlooringSqft', 'Parking flooring area (sqft)', 100000],
+  ['ceilingPaintSqft', 'Ceiling paint area (sqft)', 100000],
 ] as const;
 
 export function boqEstimateRows(

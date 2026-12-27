@@ -1308,6 +1308,42 @@ test('offline BOQs use measured staircase granite and railing quantities', async
   await context.setOffline(false);
 });
 
+test('offline BOQs use measured parking tiles and ceiling paint areas', async ({
+  page,
+  context,
+}) => {
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const field = (name: string) =>
+    page.getByRole('textbox', { name, exact: true });
+  const parking = field('Parking flooring area (sqft)');
+  const ceiling = field('Ceiling paint area (sqft)');
+  const tiles = page.getByText(/^Parking tiles/);
+  const paint = page.getByText(/^Interior painting/);
+  await page.goto('/boq');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await button('Edit measurements for floor 1').click();
+  await button('Add measured wall').click();
+  await field('Wall 1 length (ft)').fill('30');
+  await field('Wall 1 height (ft)').fill('10');
+  await parking.fill('80');
+  await ceiling.fill('125.5');
+  await button('Generate quantities').click();
+  await expect(tiles.locator('..')).toContainText('84 sqft');
+  await expect(paint.locator('..')).toContainText('125.5 sqft');
+  await expect(page.getByText('Local draft', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(paint.locator('..')).toContainText('125.5 sqft');
+  await button('Edit measurements for floor 1').click();
+  await parking.fill('0');
+  await ceiling.fill('0');
+  await button('Generate quantities').click();
+  await expect(tiles).toHaveCount(0);
+  await expect(paint).toHaveCount(0);
+  await context.setOffline(false);
+});
+
 test('offline BOQ allowances retain exact amounts and appear in the draft PDF', async ({
   page,
   context,

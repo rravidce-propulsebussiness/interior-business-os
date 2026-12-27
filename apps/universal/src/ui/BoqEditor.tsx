@@ -503,7 +503,7 @@ export function BoqEditor({ id }: { id: string }) {
               }
             />
           </Card>
-          <Card title="Staircase and railing measurements">
+          <Card title="Other finish measurements">
             <View style={ui.row}>
               {measuredFinishFields.map(([key, label]) => (
                 <Field
@@ -516,8 +516,8 @@ export function BoqEditor({ id }: { id: string }) {
               ))}
             </View>
             <Text style={ui.muted}>
-              Leave granite blank for a preliminary estimate. Enter zero to omit
-              it. Railing is included when a measured length is entered.
+              Leave an area blank to use the estimate. Enter zero to exclude
+              that area. Railing requires a measured length.
             </Text>
           </Card>
           <BoqKitchenEditor

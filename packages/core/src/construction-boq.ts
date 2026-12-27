@@ -5014,11 +5014,10 @@ export function generateQuotationBoq(
           .join(' + ')
       : `${fc.windows} windows × ${s.windowSqft} sq ft`;
     const living = livingSqft(floor);
-    const parking = strict
-      ? (counts.finishes?.[floor.name]?.parkingFlooringSqft ?? 0)
-      : (floor.parkingSqft ?? 0);
-    // --- Tiles from the rooms / sizes entered, else estimates ---------
     const fin = counts.finishes?.[floor.name];
+    const parking =
+      fin?.parkingFlooringSqft ?? (strict ? 0 : (floor.parkingSqft ?? 0));
+    // --- Tiles from the rooms / sizes entered, else estimates ---------
     const rooms = (fin?.rooms ?? []).filter(
       (room) => room.lengthFeet > 0 && room.widthFeet > 0,
     );
@@ -5152,7 +5151,7 @@ export function generateQuotationBoq(
     };
     const interiorPaint =
       walls.internalPlaster +
-      (strict ? (fin?.ceilingPaintSqft ?? 0) : floor.areaSqft);
+      (fin?.ceilingPaintSqft ?? (strict ? 0 : floor.areaSqft));
     const exteriorPaint = walls.externalPlaster;
     // Staircase flooring: treads and risers of each flight plus the landing.
     const risers = ceil((floor.heightFeet * 12) / s.stairRiserIn);
