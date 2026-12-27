@@ -35,7 +35,8 @@ test('measured kitchens drive counts without changing the saved typical count', 
 
 test('measured kitchens reject partial floors and incomplete dimensions', () => {
   assert.throws(
-    () => boqKitchenMeasures([floor({ kitchenSchedule: [kitchen] }), floor({})]),
+    () =>
+      boqKitchenMeasures([floor({ kitchenSchedule: [kitchen] }), floor({})]),
     /every section/,
   );
   for (const [changes, error] of [

@@ -17,7 +17,9 @@ export function BoqKitchenEditor({
 }) {
   const kitchens = kitchenDraftRows(value);
   function edit(index: number, patch: WorkspaceData) {
-    change(kitchens.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+    change(
+      kitchens.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+    );
   }
   return (
     <Card title="Measured kitchens">

@@ -8,6 +8,7 @@ import {
   milestoneRows,
   moveMilestone,
   timelineSummary,
+  unplannedPaymentStages,
 } from '../data/project-timeline';
 import { readCompletion } from '../data/milestone-evidence';
 import type { WorkspaceData } from '../data/workspace-types';
@@ -28,10 +29,12 @@ export function ProjectTimeline({
   data,
   update,
   saved,
+  paymentStages,
 }: {
   data: WorkspaceData;
   update(patch: WorkspaceData): void;
   saved: boolean;
+  paymentStages: readonly { name: string }[];
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [remove, setRemove] = useState<string | null>(null);
@@ -40,6 +43,7 @@ export function ProjectTimeline({
   if (!rows || !fields?.length)
     return <Notice error>Cannot safely open this milestone plan.</Notice>;
   const plan = timelineSummary(rows);
+  const missingStages = unplannedPaymentStages(rows, paymentStages);
   const daily = day === null ? null : dailyPlan(rows, day);
   const select = (id: string | null) => {
     setRemove(null);
@@ -51,6 +55,22 @@ export function ProjectTimeline({
         <Text style={ui.body}>
           {plan.start} to {plan.end} · {rows.length} milestones
         </Text>
+      )}
+      {missingStages.length > 0 && (
+        <Button
+          title="Add payment stages to milestone plan"
+          secondary
+          disabled={!saved}
+          onPress={() => {
+            const added = missingStages.map((name) => ({
+              id: Crypto.randomUUID(),
+              name,
+              paymentStage: name,
+            }));
+            update({ milestones: [...rows, ...added] });
+            select(added[0]!.id);
+          }}
+        />
       )}
       {rows.length > 0 && (
         <Button

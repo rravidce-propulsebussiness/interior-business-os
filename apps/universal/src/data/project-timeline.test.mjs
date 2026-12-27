@@ -7,6 +7,7 @@ import {
   milestoneRows,
   moveMilestone,
   timelineSummary,
+  unplannedPaymentStages,
 } from './project-timeline.ts';
 
 const first = {
@@ -21,6 +22,22 @@ const second = {
   planned_start: '2028-02-20',
   planned_end: '2028-02-20',
 };
+
+test('manual and renamed imported milestones keep their original payment stage', () => {
+  const stages = ['Site Setup', 'Handover', 'Excavation'].map((name) => ({
+    name,
+  }));
+  const rows = [
+    { ...second, name: ' Site  setup ' },
+    { ...first, name: 'Final inspection', paymentStage: 'Handover' },
+  ];
+  assert.deepEqual(unplannedPaymentStages(rows, stages), ['Excavation']);
+  assert.deepEqual(unplannedPaymentStages([], stages), [
+    'Site Setup',
+    'Handover',
+    'Excavation',
+  ]);
+});
 
 test('valid leap days and same-day work survive schedule ordering', () => {
   const rows = [first, second];

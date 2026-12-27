@@ -36,6 +36,23 @@ export function milestoneIssues(row: WorkspaceData) {
   return issues;
 }
 
+export function unplannedPaymentStages(
+  rows: readonly WorkspaceData[],
+  stages: readonly { name: string }[],
+) {
+  const nameKey = (name: string) =>
+    name.trim().toLowerCase().replace(/\s+/g, ' ');
+  const existing = new Set<string>();
+  for (const row of rows) {
+    if (typeof row.name === 'string') existing.add(nameKey(row.name));
+    if (typeof row.paymentStage === 'string')
+      existing.add(nameKey(row.paymentStage));
+  }
+  return stages
+    .map(({ name }) => name)
+    .filter((name) => !existing.has(nameKey(name)));
+}
+
 export function moveMilestone(
   rows: WorkspaceData[],
   index: number,

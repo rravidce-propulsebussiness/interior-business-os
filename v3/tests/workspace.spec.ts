@@ -809,12 +809,28 @@ test('offline cutlist retains separate finishes for carcass and shutters', async
   await page.goto('/cutlist');
   await offlineReady(page);
   await context.setOffline(true);
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
   const field = (name: string) =>
     page.getByRole('textbox', { name, exact: true });
-  await field('Outer laminate').fill('Carcass walnut');
+  await button('Manufacturing settings').click();
+  for (const name of ['Carcass walnut', 'Indigo shutter']) {
+    await button('Add laminate').click();
+    await field('Laminate name').fill(name);
+    await button('Save laminate').click();
+    await expect(page.getByText(name, { exact: true })).toBeVisible();
+  }
+  await page.reload();
+  await expect(page.getByText('Indigo shutter', { exact: true })).toBeVisible();
+  await button('Back to cutlist').click();
+  await button('Choose carcass outer face laminate').click();
+  await button('Use Carcass walnut').click();
+  await expect(field('Outer laminate')).toHaveValue('Carcass walnut');
   await field('Unit edge band (mm)').fill('1.25');
   await field('Shutter inner laminate').fill('Pearl shutter');
-  await field('Shutter outer laminate').fill('Indigo shutter');
+  await button('Choose shutter outer face laminate').click();
+  await button('Use Indigo shutter').click();
+  await expect(field('Shutter outer laminate')).toHaveValue('Indigo shutter');
   await field('Shutter edge band (mm)').fill('2');
   await page
     .getByRole('button', { name: 'Add unit and generate panels', exact: true })
@@ -1247,6 +1263,17 @@ test('an offline construction schedule stays pinned to the project revision', as
   await button('Create linked project draft').click();
   const original = page.getByText('Planning · 20% · ₹4,32,000.00');
   await expect(original).toBeVisible();
+  await button('Add milestone').click();
+  await field('Name *').fill('Planning');
+  await field('Planned start').fill('2028-02-29');
+  await field('Planned end').fill('2028-03-01');
+  const importStages = button('Add payment stages to milestone plan');
+  await importStages.click();
+  await expect(button('1. Planning')).toBeVisible();
+  await expect(button('2. Handover')).toBeVisible();
+  await expect(field('Planned start')).toHaveValue('');
+  await field('Name *').fill('Final inspection');
+  await expect(importStages).toHaveCount(0);
   await button('Open source quotation').click();
   await expect(field('Payment stage 1 share (%)')).toHaveValue('20');
   await field('Payment stage 1 share (%)').fill('30');
@@ -1256,6 +1283,8 @@ test('an offline construction schedule stays pinned to the project revision', as
   await expect(original).toBeVisible();
   await page.reload();
   await expect(original).toBeVisible();
+  await expect(button('2. Final inspection')).toBeVisible();
+  await expect(importStages).toHaveCount(0);
   await expect(page.getByText('Handover · 80% · ₹17,28,000.00')).toBeVisible();
   await context.setOffline(false);
 });

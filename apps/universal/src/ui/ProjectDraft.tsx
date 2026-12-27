@@ -119,6 +119,7 @@ export function ProjectDraft({ quoteId }: { quoteId: string }) {
           data={data}
           update={update}
           saved={status === 'saved'}
+          paymentStages={paymentPlan.stages}
         />
       )}
       {ready && linked && store?.can('draft:write', 'site_journals') && (

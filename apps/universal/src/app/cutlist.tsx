@@ -24,6 +24,7 @@ import {
   type CutlistPanel,
 } from '@business-os/cutlist-engine';
 import { useDraft } from '../data/use-draft';
+import { laminatePresets } from '../data/laminate-presets';
 import type { WorkspaceData } from '../data/workspace-types';
 import {
   boardPlan,
@@ -58,6 +59,12 @@ import {
 } from '../domain/manufacturing-settings';
 
 const emptyPanels: CutlistPanel[] = [];
+const laminateFaces = [
+  ['innerLaminate', 'carcass inner face'],
+  ['outerLaminate', 'carcass outer face'],
+  ['shutterLaminateIn', 'shutter inner face'],
+  ['shutterLaminateOut', 'shutter outer face'],
+] as const;
 const defaults: WorkspaceData = {
   title: 'Factory cutlist',
   item: 'wardrobe',
@@ -132,6 +139,20 @@ function BatchEditor({ id }: { id: string }) {
   const [detail, setDetail] = useState<string | null>(null);
   const [labelPage, setLabelPage] = useState(0);
   const [regenerateConfirmation, setRegenerateConfirmation] = useState(false);
+  const [laminateFace, setLaminateFace] = useState<
+    (typeof laminateFaces)[number] | null
+  >(null);
+  const laminates = laminatePresets(settings.data.laminatePresets);
+  const laminateShutters =
+    data.item !== 'wardrobe' ||
+    (data.doorType !== 'Glass' && data.doorType !== 'PU');
+  const availableLaminateFaces = laminateShutters
+    ? laminateFaces
+    : laminateFaces.slice(0, 2);
+  const selectedFace =
+    laminateFace && availableLaminateFaces.includes(laminateFace)
+      ? laminateFace
+      : null;
   const units = (Array.isArray(data.units) ? data.units : []) as unknown as {
     id: string;
     input: WorkspaceData;
@@ -578,8 +599,7 @@ function BatchEditor({ id }: { id: string }) {
             onChange={(unitEdgeBand) => update({ unitEdgeBand })}
           />
         </View>
-        {(data.item !== 'wardrobe' ||
-          (data.doorType !== 'Glass' && data.doorType !== 'PU')) && (
+        {laminateShutters && (
           <View style={ui.row}>
             <Field
               label="Shutter inner laminate"
@@ -601,6 +621,37 @@ function BatchEditor({ id }: { id: string }) {
               onChange={(shutterEdgeBand) => update({ shutterEdgeBand })}
             />
           </View>
+        )}
+        {settings.ready && laminates.length > 0 && (
+          <Card title="Choose a saved laminate">
+            <View style={ui.row}>
+              {availableLaminateFaces.map((face) => (
+                <Button
+                  key={face[0]}
+                  title={`Choose ${face[1]} laminate`}
+                  secondary={selectedFace !== face}
+                  onPress={() =>
+                    setLaminateFace(selectedFace === face ? null : face)
+                  }
+                />
+              ))}
+            </View>
+            {selectedFace && (
+              <View style={ui.row}>
+                {laminates.map((name) => (
+                  <Button
+                    key={name}
+                    title={`Use ${name}`}
+                    secondary
+                    onPress={() => {
+                      update({ [selectedFace[0]]: name });
+                      setLaminateFace(null);
+                    }}
+                  />
+                ))}
+              </View>
+            )}
+          </Card>
         )}
         <Button
           title="Add unit and generate panels"

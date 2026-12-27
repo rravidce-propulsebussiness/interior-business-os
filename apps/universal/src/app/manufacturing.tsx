@@ -3,13 +3,22 @@ import { batchPath, cutlistId } from '../data/cutlist-batch';
 import { useState } from 'react';
 import { Text } from 'react-native';
 import { useDraft } from '../data/use-draft';
+import { addLaminatePreset, laminatePresets } from '../data/laminate-presets';
 import { calculationError } from '../domain/calculators';
 import {
   manufacturingDefaults,
   manufacturingOptions,
   manufacturingSections,
 } from '../domain/manufacturing-settings';
-import { Badge, Button, Card, Notice, Screen, ui } from '../ui/components';
+import {
+  Badge,
+  Button,
+  Card,
+  Field,
+  Notice,
+  Screen,
+  ui,
+} from '../ui/components';
 import { DraftRecovery } from '../ui/DraftRecovery';
 import { NativeFields } from '../ui/NativeFields';
 
@@ -22,6 +31,22 @@ export default function ManufacturingSettings() {
     manufacturingDefaults,
   );
   const [section, setSection] = useState(0);
+  const [addingLaminate, setAddingLaminate] = useState(false);
+  const [laminate, setLaminate] = useState('');
+  const [laminateError, setLaminateError] = useState('');
+  const laminates = laminatePresets(draft.data.laminatePresets);
+  function saveLaminate() {
+    if (!draft.ready || draft.status !== 'saved') return;
+    try {
+      draft.update({
+        laminatePresets: addLaminatePreset(draft.data.laminatePresets, laminate),
+      });
+      setLaminate('');
+      setAddingLaminate(false);
+    } catch (cause) {
+      setLaminateError(calculationError(cause));
+    }
+  }
   let error = '';
   try {
     manufacturingOptions(draft.data);
@@ -46,6 +71,49 @@ export default function ManufacturingSettings() {
       }
     >
       <DraftRecovery draft={draft} />
+      {draft.ready && (
+        <Card title="Saved laminates">
+          {laminates.map((name) => (
+            <Text key={name} style={ui.body}>
+              {name}
+            </Text>
+          ))}
+          {addingLaminate ? (
+            <>
+              <Field
+                label="Laminate name"
+                value={laminate}
+                error={laminateError || undefined}
+                onChange={(name) => {
+                  setLaminate(name);
+                  setLaminateError('');
+                }}
+              />
+              <Button
+                title="Save laminate"
+                disabled={draft.status !== 'saved'}
+                onPress={saveLaminate}
+              />
+              <Button
+                title="Cancel laminate"
+                secondary
+                onPress={() => {
+                  setAddingLaminate(false);
+                  setLaminate('');
+                  setLaminateError('');
+                }}
+              />
+            </>
+          ) : (
+            <Button
+              title="Add laminate"
+              secondary
+              disabled={draft.status !== 'saved'}
+              onPress={() => setAddingLaminate(true)}
+            />
+          )}
+        </Card>
+      )}
       <Card title="Rule groups">
         <Badge tone={draft.status === 'error' || error ? 'danger' : 'success'}>
           {error
