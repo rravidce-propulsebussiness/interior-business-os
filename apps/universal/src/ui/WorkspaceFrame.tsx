@@ -54,6 +54,7 @@ const destinations = [
   { href: '/documents', label: 'Documents & photos', mark: 'F', group: '' },
   { href: '/login', label: 'Account & sign-in', mark: 'A', group: '' },
   { href: '/settings', label: 'Sync & settings', mark: 'S', group: '' },
+  { href: '/modules/whatsapp', label: 'WhatsApp', mark: 'W', group: '' },
 ] as const;
 
 export function WorkspaceFrame({ children }: { children: ReactNode }) {

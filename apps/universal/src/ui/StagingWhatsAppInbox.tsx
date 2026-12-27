@@ -14,6 +14,7 @@ import {
   messageDirection,
   messageText,
 } from '../data/whatsapp-presentation';
+import type { ScopedWorkspaceStore } from '../data/workspace-types';
 import { Button, Card, Field, Notice, ui } from './components';
 
 type Request =
@@ -124,12 +125,17 @@ function ThreadMessages({
 export function StagingWhatsAppInbox({
   online,
   disabled,
+  workspace,
 }: {
   online: boolean;
   disabled: boolean;
+  workspace?: ScopedWorkspaceStore;
 }) {
   const [scope] = useState(() => authController.scope.capture());
-  const view = useMemo(() => ({ online, disabled }), [online, disabled]);
+  const view = useMemo(
+    () => ({ online, disabled, workspace }),
+    [online, disabled, workspace],
+  );
   const committed = useRef<typeof view | null>(null);
   const active = useRef<AbortController | null>(null);
   const [snapshot, setSnapshot] = useState<
@@ -156,12 +162,18 @@ export function StagingWhatsAppInbox({
     };
   }, [view]);
 
+  const currentAccount = () =>
+    authController.scope.isCurrent(scope) &&
+    (!workspace ||
+      (workspace.isActive() &&
+        workspace.scope.userId === scope.userId &&
+        workspace.scope.organizationId === scope.organizationId));
   const configuration = authController.configuration;
   if (
     !configuration.enabled ||
     configuration.config.environment !== 'staging' ||
     !scope.organizationId ||
-    !authController.scope.isCurrent(scope)
+    !currentAccount()
   )
     return null;
   const feedback = snapshot?.view === view ? snapshot : null;
@@ -172,7 +184,7 @@ export function StagingWhatsAppInbox({
     if (
       !available ||
       committed.current !== view ||
-      !authController.scope.isCurrent(scope) ||
+      !currentAccount() ||
       !admissionLifecycle.isForeground() ||
       active.current ||
       (request.kind !== 'lines' && !feedback?.lines?.includes(request.line))
@@ -195,7 +207,7 @@ export function StagingWhatsAppInbox({
       committed.current === view &&
       active.current === controller &&
       !controller.signal.aborted &&
-      authController.scope.isCurrent(scope) &&
+      currentAccount() &&
       admissionLifecycle.isForeground();
     const page =
       request.kind === 'inbox' ? request.page : (feedback?.page ?? 1);

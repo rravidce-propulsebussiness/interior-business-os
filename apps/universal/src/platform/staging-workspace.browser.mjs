@@ -82,7 +82,13 @@ before(async () => {
       export const useWindowDimensions=()=>({width:1200,height:900});
     `,
     'react-native-safe-area-context': `export {View as SafeAreaView} from 'react-native';`,
-    'expo-crypto': `export const randomUUID=()=>{throw Error('Read-only UI requested a draft identity');};`,
+    'expo-crypto': `
+      import {fixture} from 'test-runtime';
+      export const randomUUID=()=>{
+        if(fixture.whatsappRequestId&&fixture.path==='/modules/whatsapp')return fixture.whatsappRequestId;
+        throw Error('Read-only UI requested an unexpected identity');
+      };
+    `,
     'expo-router': `
       import React,{useSyncExternalStore} from 'react';import {flushSync} from 'react-dom';import {fixture} from 'test-runtime';
       const subscribe=listener=>{fixture.listeners.add(listener);return()=>fixture.listeners.delete(listener);};
@@ -441,6 +447,106 @@ test('unauthorized deep links never mount the frame business child or query its 
     );
   }
   await assertNoVerifiedDraftCalls(page);
+});
+
+test('WhatsApp clears a reviewed line on workspace switch', async (t) => {
+  const page = await openFixture(t, '/modules/whatsapp');
+  await page
+    .getByRole('heading', { name: 'WhatsApp', exact: true })
+    .waitFor();
+  const refresh = page.getByRole('button', {
+    name: 'Refresh WhatsApp lines',
+  });
+  assert.equal(await refresh.count(), 0);
+
+  await page.evaluate(() => {
+    const fixture = window.fixture;
+    const scope = fixture.snapshot.store.scope;
+    const line = '33333333-3333-4333-8333-333333333333';
+    fixture.auth.selectOrganization(scope.organizationId);
+    fixture.whatsappRequestId = '44444444-4444-4444-8444-444444444444';
+    window.fetch = async (input, options) => {
+      const url = new URL(input);
+      const action = url.searchParams.get('action');
+      fixture.networkCalls.push({
+        path: url.pathname,
+        action,
+        line: url.searchParams.get('connectionId'),
+        authorized:
+          options.headers.Authorization === 'Bearer fixture.access.token',
+      });
+      const base = { version: 1, scope, requestId: fixture.whatsappRequestId };
+      if (action === 'lines')
+        return Response.json({ ...base, action, lines: [line] });
+      if (fixture.holdWhatsApp)
+        await new Promise((resolve) => {
+          fixture.releaseWhatsApp = resolve;
+        });
+      return Response.json({
+        ...base,
+        action,
+        connectionId: line,
+        complete: false,
+        deletionsAuthoritative: false,
+        page: 1,
+        hasMore: false,
+        rows: [
+          {
+            id: '55555555-5555-4555-8555-555555555555',
+            wa_id: '12025550107',
+            name: 'Synthetic conversation',
+            opted_out: false,
+            last_message_at: '2026-12-27T00:00:00Z',
+            unread: true,
+            last_message: 'Synthetic conversation preview',
+            last_direction: 'inbound',
+            last_status: '',
+            last_type: 'text',
+          },
+        ],
+      });
+    };
+    fixture.refresh();
+  });
+  await refresh.waitFor();
+  assert.deepEqual(await page.evaluate(() => window.fixture.networkCalls), []);
+  await refresh.click();
+  await page.getByRole('button', { name: 'Open inbox 1 · 33333333' }).click();
+  await page
+    .getByText('Synthetic conversation preview', { exact: true })
+    .waitFor();
+  assert.deepEqual(await page.evaluate(() => window.fixture.networkCalls), [
+    {
+      action: 'lines',
+      path: '/api/universal/calling/read',
+      line: null,
+      authorized: true,
+    },
+    {
+      action: 'inbox',
+      path: '/api/universal/whatsapp/read',
+      line: '33333333-3333-4333-8333-333333333333',
+      authorized: true,
+    },
+  ]);
+  assert.deepEqual(await page.evaluate(() => window.fixture.calls), []);
+
+  await page.evaluate(() => {
+    window.fixture.holdWhatsApp = true;
+  });
+  await page.getByRole('button', { name: 'Open inbox 1 · 33333333' }).click();
+  await page.waitForFunction(() => window.fixture.releaseWhatsApp);
+  const switched = await page.evaluate(() => {
+    const result = window.fixture.switchScope();
+    window.fixture.releaseWhatsApp();
+    return result;
+  });
+  assert.doesNotMatch(switched, /Synthetic conversation|33333333/);
+  assert.equal(await refresh.count(), 0);
+  assert.equal(
+    await page.getByText('Synthetic conversation preview').count(),
+    0,
+  );
 });
 
 for (const detail of [false, true]) {

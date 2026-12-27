@@ -429,9 +429,21 @@ export default function SignIn() {
           {auth.organizationId && (
             <StagingCallingRead key={epoch} online={online} disabled={busy} />
           )}
-          {auth.organizationId && (
-            <StagingWhatsAppInbox key={epoch} online={online} disabled={busy} />
-          )}
+          {auth.organizationId &&
+            (kind === 'staging' && store?.mode === 'verified' ? (
+              <Button
+                title="Open WhatsApp"
+                secondary
+                disabled={busy}
+                onPress={() => router.push('/modules/whatsapp')}
+              />
+            ) : (
+              <StagingWhatsAppInbox
+                key={epoch}
+                online={online}
+                disabled={busy}
+              />
+            ))}
           <Button title="Sign out" secondary onPress={() => void signOut()} />
         </Card>
       ) : (

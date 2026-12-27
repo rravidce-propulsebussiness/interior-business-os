@@ -9,6 +9,9 @@ export function canOpenWorkspaceRoute(
   if (pathname === '/login') return true;
   if (!store) return false;
   if (store.mode === 'fixture') return true;
+  // The transient inbox rechecks the account and each selected line with
+  // the server. This entry never grants a local WhatsApp projection.
+  if (pathname === '/modules/whatsapp') return store.isActive();
   if (pathname === '/lead-create')
     return store.can('record:read', 'leads', {
       projection: 'lead-root-v1',

@@ -31,10 +31,30 @@ import {
 } from '../../../ui/components';
 import { colors } from '../../../ui/tokens';
 import { StagingReadControls } from '../../../ui/StagingReadControls';
+import { StagingWhatsAppInbox } from '../../../ui/StagingWhatsAppInbox';
 
 export default function Register() {
   const params = useLocalSearchParams<{ module: string }>();
   const id = typeof params.module === 'string' ? params.module : '';
+  const { store, online, generation, switching, isCurrentScope } =
+    useWorkspace();
+  if (id === 'whatsapp' && store?.mode === 'verified')
+    return (
+      <Screen title="WhatsApp">
+        {isCurrentScope(store) && !switching && (
+          <StagingWhatsAppInbox
+            key={generation}
+            online={online}
+            disabled={false}
+            workspace={store}
+          />
+        )}
+      </Screen>
+    );
+  return <LocalRegister id={id} />;
+}
+
+function LocalRegister({ id }: { id: string }) {
   const definition = workspaceModule(id);
   const { store } = useWorkspace();
   const [reportOwner, setReportOwner] = useState<typeof store>(null);
