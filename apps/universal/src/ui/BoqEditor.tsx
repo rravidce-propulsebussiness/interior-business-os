@@ -15,6 +15,10 @@ import { Switch, Text, View } from 'react-native';
 import { useWorkspace } from '../data/WorkspaceProvider';
 import { useDraft } from '../data/use-draft';
 import {
+  FLOOR_COUNT_FIELDS,
+  FLOOR_COUNT_GROUPS,
+} from '@business-os/core/construction-boq';
+import {
   calculationError,
   constructionBoq,
   constructionQuote,
@@ -190,6 +194,7 @@ export function BoqEditor({ id }: { id: string }) {
   const draft = useDraft('boq', id, initial);
   const { data, update, ready, status } = draft;
   const [error, setError] = useState('');
+  const [countFloor, setCountFloor] = useState<number | null>(null);
   const readyMix = data.readyMixConcrete !== 0;
   const plasterFields = [
     ['internalPlasterCoats', 'Internal plaster second coat'],
@@ -204,6 +209,8 @@ export function BoqEditor({ id }: { id: string }) {
     revision?: number,
   ) {
     setError('');
+    if (next.length !== rows.length || revision !== undefined)
+      setCountFloor(null);
     update({
       rows: next,
       result: null,
@@ -347,6 +354,12 @@ export function BoqEditor({ id }: { id: string }) {
               disabled={!ready || rows.length >= maxFloors}
               onPress={() => changeFloors(appendFloor(rows, index))}
             />
+            <Button
+              title={`Edit counts for floor ${index + 1}`}
+              secondary
+              disabled={!ready}
+              onPress={() => setCountFloor(countFloor === index ? null : index)}
+            />
             {rows.length > 1 && (
               <Button
                 title={`Remove floor ${index + 1}`}
@@ -358,6 +371,40 @@ export function BoqEditor({ id }: { id: string }) {
           </View>
         ))}
       </Card>
+      {countFloor !== null && rows[countFloor] && (
+        <Card title={String(rows[countFloor]?.name || 'Floor counts')}>
+          <Text style={ui.muted}>
+            Leave a field blank to use the estimate. Enter zero if none are
+            needed.
+          </Text>
+          {FLOOR_COUNT_GROUPS.map((group) => (
+            <View key={group} style={{ gap: 12 }}>
+              <Text style={ui.section}>{group}</Text>
+              <View style={ui.row}>
+                {FLOOR_COUNT_FIELDS.filter((field) => field[2] === group).map(
+                  ([key, label]) => (
+                    <Field
+                      key={key}
+                      label={label}
+                      keyboardType="number-pad"
+                      value={String(rows[countFloor]?.['count_' + key] ?? '')}
+                      onChange={(value) =>
+                        changeFloors(
+                          rows.map((row, index) =>
+                            index === countFloor
+                              ? { ...row, ['count_' + key]: value }
+                              : row,
+                          ),
+                        )
+                      }
+                    />
+                  ),
+                )}
+              </View>
+            </View>
+          ))}
+        </Card>
+      )}
       {error && <Notice error>{error}</Notice>}
       <Notice>
         Structural allowances are preliminary estimates. A structural engineer’s

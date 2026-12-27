@@ -957,6 +957,41 @@ test('offline quotation floors replace BOQ inputs only after confirmation', asyn
   await context.setOffline(false);
 });
 
+test('BOQ uses measured window counts from the correct floor offline', async ({
+  page,
+  context,
+}) => {
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  await page.goto('/boq');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await button('Add floor').click();
+  await button('Generate quantities').click();
+  const windowRows = page
+    .getByRole('heading', { name: /: doors & windows$/ })
+    .locator('..')
+    .getByText('Windows', { exact: true });
+  await expect(windowRows).toHaveCount(2);
+  await button('Edit counts for floor 1').click();
+  const windows = page.getByRole('textbox', { name: 'Windows', exact: true });
+  await windows.fill('1.5');
+  await button('Generate quantities').click();
+  await expect(page.getByText(/Enter windows as whole numbers/)).toBeVisible();
+  await expect(windowRows).toHaveCount(0);
+  await windows.fill('0');
+  await button('Generate quantities').click();
+  await expect(windowRows).toHaveCount(1);
+  await expect(page.getByText('Local draft', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(windowRows).toHaveCount(1);
+  await button('Edit counts for floor 1').click();
+  await expect(windows).toHaveValue('0');
+  await button('Edit counts for floor 2').click();
+  await expect(windows).toHaveValue('');
+  await context.setOffline(false);
+});
+
 test('a conflicting quotation keeps unsaved edits until confirmed discard', async ({
   page,
   context,

@@ -1,8 +1,10 @@
 import { assertBoardCoverage } from '../data/board-coverage';
+import { boqEstimateRows, boqFloorCounts } from '../data/boq-floor-counts';
 import { cutlistUnitFinish } from '../data/cutlist-unit-finish';
 import { boqSlab } from '../data/floor-rows';
 import { calculateSftEstimate } from '@business-os/core/sft-quotation';
 import {
+  FLOOR_COUNT_FIELDS,
   floorsFromQuote,
   generateQuotationBoq,
 } from '@business-os/core/construction-boq';
@@ -70,6 +72,7 @@ export function interiorQuote(data: WorkspaceData) {
 export function constructionBoq(data: WorkspaceData) {
   const details = constructionQuote({
     ...data,
+    rows: boqEstimateRows(data.rows, FLOOR_COUNT_FIELDS),
     slabThicknessIn: boqSlab(data.slabThicknessIn),
   });
   const internalPlasterCoats = data.internalPlasterCoats === 2 ? 2 : 1;
@@ -80,9 +83,19 @@ export function constructionBoq(data: WorkspaceData) {
       { internalPlasterCoats, externalPlasterCoats },
     ]),
   );
+  const rows = data.rows as WorkspaceData[];
+  const floors = boqFloorCounts(
+    details.rows.flatMap((row, index) =>
+      floorsFromQuote({ ...details, rows: [row] }).map(({ name }) => ({
+        floor: name,
+        inputs: rows[index]!,
+      })),
+    ),
+    FLOOR_COUNT_FIELDS,
+  );
   return generateQuotationBoq({
     details,
-    counts: { finishes },
+    counts: { finishes, floors },
     settings: { readyMixConcrete: data.readyMixConcrete === 0 ? 0 : 1 },
     stageColumns: true,
     splitBeamSlab: true,
