@@ -29,6 +29,23 @@ Its synthetic workflows covered measured masonry openings, offline agreement PDF
 recovery and earlier unfinished work in the daily plan. These results apply to
 their recorded candidates. Hosted staging and release gates still apply.
 
+The `09a389d` [Android emulator evidence](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/52145141295/job/161250770062)
+recorded ten disconnected observations and recovery of both synthetic workspaces
+after wrong-key and missing-key checks. Its browser workflow passed 45 Playwright
+cases, including the saved laminate reload regression. The `c9ecba0`
+[browser workflow](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/52147041420/job/161250520088)
+passed 46 cases, including measured and excluded room flooring. The `d0fe760`
+[browser run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/52147404998/job/161251875394)
+verified that staging WhatsApp inbox filters survive returning from a thread and
+that workspace switching removes the previous view.
+
+The [public deployment diagnostic](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/52148872061/job/161254885114)
+on 27 December 2026 received HTTP 200 for the homepage and login, HTTP 503 for
+the WhatsApp calling validation request and HTTP 404 for `/api/health`. The
+branch contains the liveness route and rejects malformed calling connection
+IDs with HTTP 400 before workspace authorization. Hosted routing and origin
+behavior require separate verification. This diagnostic used no tenant session.
+
 This batch integrates the shared daily-report workflow onto
 [c591d9ee](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/c591d9ee2a08a986f1a1e42a504cfe4ef6a85e53).
 It reuses the retained report validation and canonical transaction, with one

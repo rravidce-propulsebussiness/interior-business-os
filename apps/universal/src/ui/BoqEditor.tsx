@@ -516,8 +516,8 @@ export function BoqEditor({ id }: { id: string }) {
               ))}
             </View>
             <Text style={ui.muted}>
-              Leave granite blank for a preliminary estimate. Enter zero to
-              omit it. Railing is included when a measured length is entered.
+              Leave granite blank for a preliminary estimate. Enter zero to omit
+              it. Railing is included when a measured length is entered.
             </Text>
           </Card>
           <BoqKitchenEditor
