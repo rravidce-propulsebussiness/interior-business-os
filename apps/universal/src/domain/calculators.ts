@@ -3,7 +3,7 @@ import { boqWalls } from '../data/boq-walls';
 import {
   boqEstimateRows,
   boqFloorCounts,
-  boqWindowSchedules,
+  boqOpeningSchedules,
 } from '../data/boq-floor-counts';
 import { cutlistUnitFinish } from '../data/cutlist-unit-finish';
 import { boqSlab } from '../data/floor-rows';
@@ -91,7 +91,7 @@ export function constructionBoq(data: WorkspaceData) {
     ]),
   );
   const rows = data.rows as WorkspaceData[];
-  const { measuredRows, windowSizes } = boqWindowSchedules(
+  const { measuredRows, windowSizes, doorSizes } = boqOpeningSchedules(
     details.rows.flatMap((row, index) =>
       floorsFromQuote({ ...details, rows: [row] }).map(({ name }) => ({
         floor: name,
@@ -104,7 +104,7 @@ export function constructionBoq(data: WorkspaceData) {
   const walls = boqWalls(measuredRows, parseFeet);
   return generateQuotationBoq({
     details,
-    counts: { finishes, floors, windowSizes, walls },
+    counts: { finishes, floors, windowSizes, doorSizes, walls },
     settings: { readyMixConcrete: data.readyMixConcrete === 0 ? 0 : 1 },
     stageColumns: true,
     splitBeamSlab: true,

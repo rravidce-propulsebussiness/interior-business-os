@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   boqEstimateRows,
   boqFloorCounts,
-  boqWindowSchedules,
+  boqOpeningSchedules,
 } from './boq-floor-counts.ts';
 
 const fields = [
@@ -19,6 +19,7 @@ test('the strict quotation parser receives only its own floor fields', () => {
     count_windows: '0',
     count_bathrooms: '1',
     windowSchedule: '2×4×5',
+    mainDoorsSchedule: '1×3×8',
   };
   assert.deepEqual(boqEstimateRows([measurements], fields), [geometry]);
   assert.equal(measurements.count_windows, '0');
@@ -91,7 +92,7 @@ test('measured dimensions derive counts and allow a zero-window section', () => 
     floor('Ground', { count_windows: '0' }),
     floor('First', { count_windows: '2' }),
   ];
-  const { measuredRows, windowSizes } = boqWindowSchedules(rows, parseWindow);
+  const { measuredRows, windowSizes } = boqOpeningSchedules(rows, parseWindow);
   assert.deepEqual(windowSizes, { Ground: '2×4×5,1×3×4' });
   assert.deepEqual(boqFloorCounts(measuredRows, fields), {
     Ground: { windows: 3 },
@@ -103,7 +104,7 @@ test('measured dimensions derive counts and allow a zero-window section', () => 
 test('a window schedule cannot silently omit part of a measured floor', () => {
   const measured = floor('Ground', { windowSchedule: '2×4×5' });
   assert.throws(
-    () => boqWindowSchedules([measured, floor('Ground')], parseWindow),
+    () => boqOpeningSchedules([measured, floor('Ground')], parseWindow),
     /every section/,
   );
   for (const [inputs, error] of [
@@ -112,8 +113,48 @@ test('a window schedule cannot silently omit part of a measured floor', () => {
     [{ windowSchedule: '2×4×5,'.repeat(35) }, /200 characters/],
   ]) {
     assert.throws(
-      () => boqWindowSchedules([floor('Ground', inputs)], parseWindow),
+      () => boqOpeningSchedules([floor('Ground', inputs)], parseWindow),
       error,
     );
   }
+});
+
+test('door and vent sizes derive distinct counts across measured sections', () => {
+  const rows = [
+    floor('Ground', {
+      mainDoorsSchedule: '1×3×8',
+      ventilatorsSchedule: '2×2×1',
+      windowSchedule: '1×4×4',
+    }),
+    floor('Ground', {
+      mainDoorsSchedule: '2×4×8',
+      count_ventilators: '0',
+      count_windows: '0',
+    }),
+    floor('First'),
+  ];
+  const result = boqOpeningSchedules(rows, parseWindow);
+  assert.deepEqual(result.doorSizes, {
+    Ground: { mainDoors: '1×3×8,2×4×8', ventilators: '2×2×1' },
+  });
+  assert.deepEqual(result.windowSizes, { Ground: '1×4×4' });
+  const counts = [
+    ...fields,
+    ['mainDoors', 'Main doors'],
+    ['ventilators', 'Ventilators'],
+  ];
+  assert.deepEqual(boqFloorCounts(result.measuredRows, counts), {
+    Ground: { mainDoors: 3, ventilators: 2, windows: 1 },
+    First: {},
+  });
+});
+
+test('an entered door schedule cannot contradict its count', () => {
+  const rows = [
+    floor('Ground', { mainDoorsSchedule: '1×3×8', count_mainDoors: '2' }),
+  ];
+  assert.throws(
+    () => boqOpeningSchedules(rows, parseWindow),
+    /main door sizes and main door count must agree/,
+  );
 });

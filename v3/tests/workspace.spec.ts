@@ -1061,7 +1061,7 @@ test('BOQ uses measured window counts from the correct floor offline', async ({
   await context.setOffline(false);
 });
 
-test('measured walls deduct window openings from masonry and plaster offline', async ({
+test('measured walls deduct windows and doors from masonry and plaster offline', async ({
   page,
   context,
 }) => {
@@ -1080,10 +1080,12 @@ test('measured walls deduct window openings from masonry and plaster offline', a
   await field('Wall 1 quantity').fill('2');
   await field('Wall 1 length (ft)').fill('30');
   await field('Wall 1 height (ft)').fill('10');
-  await field('Main doors').fill('0');
   await field('Ventilators').fill('0');
   await field('Rolling shutters').fill('0');
   await field('Window sizes from the drawing').fill('2 × 4 × 5');
+  await button('Edit door and vent sizes').click();
+  const doorSizes = field('Main door sizes from the drawing');
+  await doorSizes.fill('1 × 3 × 8');
   await button('Generate quantities').click();
   const brickwork = page
     .getByRole('heading', { name: 'Ground floor: brickwork + plaster' })
@@ -1094,14 +1096,16 @@ test('measured walls deduct window openings from masonry and plaster offline', a
   const plaster = brickwork
     .getByText('External plaster', { exact: true })
     .locator('..');
-  await expect(masonry).toContainText('560 sqft');
-  await expect(plaster).toContainText('560 sqft');
+  await expect(masonry).toContainText('536 sqft');
+  await expect(plaster).toContainText('536 sqft');
   await expect(page.getByText('Local draft', { exact: true })).toBeVisible();
   await page.reload();
-  await expect(masonry).toContainText('560 sqft');
-  await expect(plaster).toContainText('560 sqft');
+  await expect(masonry).toContainText('536 sqft');
+  await expect(plaster).toContainText('536 sqft');
   await button('Edit measurements for floor 1').click();
   await expect(field('Wall 1 name')).toHaveValue('Front facade');
+  await button('Edit door and vent sizes').click();
+  await expect(doorSizes).toHaveValue('1 × 3 × 8');
   await context.setOffline(false);
 });
 

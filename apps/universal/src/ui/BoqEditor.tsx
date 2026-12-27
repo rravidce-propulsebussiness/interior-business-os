@@ -1,4 +1,5 @@
 import { boqSections, readableBoq } from '../data/boq-report';
+import { doorOpeningFields } from '../data/boq-floor-counts';
 import { sourceQuotationId } from '../data/estimate-drafts';
 import {
   appendFloor,
@@ -196,6 +197,7 @@ export function BoqEditor({ id }: { id: string }) {
   const { data, update, ready, status } = draft;
   const [error, setError] = useState('');
   const [measurementFloor, setMeasurementFloor] = useState<number | null>(null);
+  const [doorSizesOpen, setDoorSizesOpen] = useState(false);
   const readyMix = data.readyMixConcrete !== 0;
   const plasterFields = [
     ['internalPlasterCoats', 'Internal plaster second coat'],
@@ -398,6 +400,31 @@ export function BoqEditor({ id }: { id: string }) {
             Enter quantity, width and height in feet for each size. These
             measurements also calculate the window sunshades.
           </Text>
+          <Button
+            title={
+              doorSizesOpen
+                ? 'Hide door and vent sizes'
+                : 'Edit door and vent sizes'
+            }
+            secondary
+            onPress={() => setDoorSizesOpen(!doorSizesOpen)}
+          />
+          {doorSizesOpen && (
+            <View style={ui.row}>
+              {doorOpeningFields.map(([key, label]) => (
+                <Field
+                  key={key}
+                  label={label + ' sizes from the drawing'}
+                  value={String(measurements[key + 'Schedule'] ?? '')}
+                  placeholder="2 × 3 × 7"
+                  multiline
+                  onChange={(value) =>
+                    editFloor(measurementFloor, key + 'Schedule', value)
+                  }
+                />
+              ))}
+            </View>
+          )}
           {FLOOR_COUNT_GROUPS.map((group) => (
             <View key={group} style={{ gap: 12 }}>
               <Text style={ui.section}>{group}</Text>

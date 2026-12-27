@@ -2,6 +2,16 @@ import type { JsonValue, WorkspaceData } from './workspace-types.ts';
 
 type CountField = readonly [key: string, label: string, ...metadata: string[]];
 type FloorInput = { floor: string; inputs: WorkspaceData };
+type OpeningParser = (value: string) => readonly { count: number }[];
+
+export const doorOpeningFields = [
+  ['mainDoors', 'Main door'],
+  ['internalDoors', 'Internal door'],
+  ['bathroomDoors', 'Bathroom door'],
+  ['poojaDoors', 'Pooja door'],
+  ['ventilators', 'Ventilator'],
+  ['rollingShutters', 'Rolling shutter'],
+] as const;
 
 export function boqEstimateRows(
   rows: JsonValue | undefined,
@@ -11,6 +21,7 @@ export function boqEstimateRows(
   const countKeys = new Set(fields.map(([key]) => 'count_' + key));
   countKeys.add('windowSchedule');
   countKeys.add('wallSchedule');
+  for (const [key] of doorOpeningFields) countKeys.add(key + 'Schedule');
   return rows.map((row) =>
     row && typeof row === 'object' && !Array.isArray(row)
       ? Object.fromEntries(
@@ -60,14 +71,17 @@ export function boqFloorCounts(
   );
 }
 
-export function boqWindowSchedules(
+function readOpeningSchedules(
   rows: readonly FloorInput[],
-  parse: (value: string) => readonly { count: number }[],
+  parse: OpeningParser,
+  countKey: string,
+  sizeKey: string,
+  label: string,
 ) {
   const levelsWithSizes = new Set(
     rows
       .filter(({ inputs }) => {
-        const value = inputs.windowSchedule;
+        const value = inputs[sizeKey];
         return typeof value === 'string' ? !!value.trim() : value != null;
       })
       .map(({ floor }) => floor),
@@ -75,23 +89,25 @@ export function boqWindowSchedules(
   const schedules = new Map<string, string>();
   const measuredRows = rows.map(({ floor, inputs }) => {
     if (!levelsWithSizes.has(floor)) return { floor, inputs };
-    const raw = inputs.windowSchedule;
-    const entered = inputs.count_windows ?? '';
+    const raw = inputs[sizeKey];
+    const entered = inputs[countKey] ?? '';
     if (raw == null || (typeof raw === 'string' && !raw.trim())) {
       if (entered === '0') return { floor, inputs };
       throw new Error(
-        `Enter window sizes or a zero window count for every section of ${floor}.`,
+        `Enter ${label} sizes or a zero count for every section of ${floor}.`,
       );
     }
     if (typeof raw !== 'string' || raw.length > 200)
-      throw new Error(`Use up to 200 characters for window sizes on ${floor}.`);
+      throw new Error(
+        `Use up to 200 characters for ${label} sizes on ${floor}.`,
+      );
     let total = 0;
     const entries = raw.trim().split(/[,;+\n]/);
     for (const entry of entries) {
       const opening = parse(entry)[0];
       if (entry.split(/[×xX*]/).length !== 3 || !opening)
         throw new Error(
-          `Enter each window size as quantity × width × height for ${floor}.`,
+          `Enter each ${label} size as quantity × width × height for ${floor}.`,
         );
       total += opening.count;
     }
@@ -101,7 +117,9 @@ export function boqWindowSchedules(
         !/^\d{1,3}$/.test(entered) ||
         Number(entered) !== total)
     )
-      throw new Error(`Window sizes and window count must agree for ${floor}.`);
+      throw new Error(
+        `The ${label} sizes and ${label} count must agree for ${floor}.`,
+      );
     const schedule = [
       schedules.get(floor),
       ...entries.map((entry) => entry.trim()),
@@ -109,9 +127,47 @@ export function boqWindowSchedules(
       .filter(Boolean)
       .join(',');
     if (schedule.length > 200)
-      throw new Error(`Use up to 200 characters for window sizes on ${floor}.`);
+      throw new Error(
+        `Use up to 200 characters for ${label} sizes on ${floor}.`,
+      );
     schedules.set(floor, schedule);
-    return { floor, inputs: { ...inputs, count_windows: String(total) } };
+    return { floor, inputs: { ...inputs, [countKey]: String(total) } };
   });
-  return { measuredRows, windowSizes: Object.fromEntries(schedules) };
+  return { measuredRows, schedules };
+}
+
+export function boqOpeningSchedules(
+  rows: readonly FloorInput[],
+  parse: OpeningParser,
+) {
+  const windows = readOpeningSchedules(
+    rows,
+    parse,
+    'count_windows',
+    'windowSchedule',
+    'window',
+  );
+  let measuredRows = windows.measuredRows;
+  type DoorSchedules = Partial<
+    Record<(typeof doorOpeningFields)[number][0], string>
+  >;
+  const doorSizes = new Map<string, DoorSchedules>();
+  for (const [key, label] of doorOpeningFields) {
+    const doors = readOpeningSchedules(
+      measuredRows,
+      parse,
+      'count_' + key,
+      key + 'Schedule',
+      label.toLowerCase(),
+    );
+    measuredRows = doors.measuredRows;
+    for (const [floor, schedule] of doors.schedules) {
+      doorSizes.set(floor, { ...doorSizes.get(floor), [key]: schedule });
+    }
+  }
+  return {
+    measuredRows,
+    windowSizes: Object.fromEntries(windows.schedules),
+    doorSizes: Object.fromEntries(doorSizes),
+  };
 }
