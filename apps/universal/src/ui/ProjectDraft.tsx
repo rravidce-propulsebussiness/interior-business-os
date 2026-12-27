@@ -2,6 +2,7 @@ import { router, type Href } from 'expo-router';
 import { SiteDiary } from './SiteDiary';
 import { ProjectLink } from './ProjectLink';
 import { Text } from 'react-native';
+import { reviewPaymentPlan } from '../data/draft-payment-plan';
 import { projectSource, readProjectSource } from '../data/project-source';
 import { useDraft } from '../data/use-draft';
 import { useWorkspace } from '../data/WorkspaceProvider';
@@ -16,6 +17,10 @@ export function ProjectDraft({ quoteId }: { quoteId: string }) {
   const draft = useDraft('projects', 'project-' + quoteId, {});
   const { data, update, ready, status } = draft;
   const linked = data.quotationId === quoteId;
+  const paymentPlan = reviewPaymentPlan(
+    data.paymentPlan,
+    String(data.estimateBeforeTax),
+  );
   const task = useScopedTask('project:' + quoteId + ':' + generation);
   async function start() {
     if (!ready || linked || status !== 'saved') return;
@@ -39,7 +44,7 @@ export function ProjectDraft({ quoteId }: { quoteId: string }) {
       update(projectSource(quote, customer, amount));
     } catch {
       error =
-        'Check the saved estimate and link the current customer again before starting a project.';
+        'Check the saved estimate, linked customer and any payment stages before starting a project.';
     } finally {
       attempt.finish(error);
     }
@@ -63,6 +68,15 @@ export function ProjectDraft({ quoteId }: { quoteId: string }) {
             disabled={!task.available || status !== 'saved'}
             onPress={() => void start()}
           />
+        </Card>
+      )}
+      {ready && linked && paymentPlan.stages.length > 0 && (
+        <Card title="Planned payments before tax">
+          {paymentPlan.stages.map((stage) => (
+            <Text key={stage.name} style={ui.body}>
+              {stage.name} · {stage.percent}% · {inr(stage.amount)}
+            </Text>
+          ))}
         </Card>
       )}
       {ready && linked && (

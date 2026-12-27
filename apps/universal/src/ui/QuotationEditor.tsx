@@ -2,6 +2,11 @@ import { ProjectLink } from './ProjectLink';
 import * as Crypto from 'expo-crypto';
 import { linkedBoqPath } from '../data/estimate-drafts';
 import {
+  maxPaymentStages,
+  paymentPlanInputs,
+  reviewPaymentPlan,
+} from '../data/draft-payment-plan';
+import {
   constructionSummary,
   interiorSummary,
 } from '../data/quotation-summary';
@@ -63,6 +68,20 @@ export function QuotationEditor({ id }: { id: string }) {
       };
     }
   }, [data, construction]);
+  const paymentInputs = paymentPlanInputs(data.paymentPlan);
+  const paymentPlan = reviewPaymentPlan(
+    construction ? data.paymentPlan : undefined,
+    result.value,
+  );
+  const editPaymentStage = (
+    index: number,
+    patch: { name: string } | { percent: string },
+  ) =>
+    update({
+      paymentPlan: paymentInputs.map((row, i) =>
+        i === index ? { ...row, ...patch } : row,
+      ),
+    });
   const editRow = (index: number, patch: WorkspaceData) =>
     update({
       [key]: rows.map((row, i) => (i === index ? { ...row, ...patch } : row)),
@@ -272,6 +291,62 @@ export function QuotationEditor({ id }: { id: string }) {
               />
             </Card>
           )}
+          {construction && (
+            <Card title="Draft payment schedule">
+              <Text style={ui.muted}>
+                Split the estimate before tax into planned payments.
+              </Text>
+              {paymentInputs.map((row, index) => (
+                <View key={row.id || index} style={{ gap: 12 }}>
+                  <View style={ui.row}>
+                    <Field
+                      label={`Payment stage ${index + 1} name`}
+                      value={row.name}
+                      onChange={(name) => editPaymentStage(index, { name })}
+                    />
+                    <Field
+                      label={`Payment stage ${index + 1} share (%)`}
+                      numeric
+                      value={row.percent}
+                      onChange={(percent) =>
+                        editPaymentStage(index, { percent })
+                      }
+                    />
+                  </View>
+                  {paymentPlan.stages[index] && (
+                    <Text style={ui.body}>
+                      {paymentPlan.stages[index].name} ·{' '}
+                      {inr(paymentPlan.stages[index].amount)}
+                    </Text>
+                  )}
+                  <Button
+                    title={`Remove payment stage ${index + 1}`}
+                    secondary
+                    onPress={() =>
+                      update({
+                        paymentPlan: paymentInputs.filter((_, i) => i !== index),
+                      })
+                    }
+                  />
+                  <View style={ui.divider} />
+                </View>
+              ))}
+              {paymentPlan.issue && <Notice error>{paymentPlan.issue}</Notice>}
+              <Button
+                title="Add payment stage"
+                secondary
+                disabled={paymentInputs.length >= maxPaymentStages}
+                onPress={() =>
+                  update({
+                    paymentPlan: [
+                      ...paymentInputs,
+                      { id: Crypto.randomUUID(), name: '', percent: '' },
+                    ],
+                  })
+                }
+              />
+            </Card>
+          )}
           <Card title="Calculated estimate">
             {result.details.map((line, index) => (
               <Text key={index} style={ui.body}>
@@ -319,7 +394,12 @@ export function QuotationEditor({ id }: { id: string }) {
               <Notice>Link a customer to prepare a project draft.</Notice>
             )}
             <DocumentActions
-              disabled={!!result.error || !ready || status !== 'saved'}
+              disabled={
+                !!result.error ||
+                !!paymentPlan.issue ||
+                !ready ||
+                status !== 'saved'
+              }
               document={{
                 title: String(data.title || 'Quotation draft'),
                 subtitle: `DRAFT · ${String(data.customer || 'Customer not selected')} · ${construction ? 'Construction' : 'Interior'}`,
@@ -366,6 +446,19 @@ export function QuotationEditor({ id }: { id: string }) {
                       ['Total before tax', inr(result.value || 0)],
                     ],
                   },
+                  ...(paymentPlan.stages.length
+                    ? [
+                        {
+                          heading: 'Draft payment schedule before tax',
+                          columns: ['Stage', 'Share', 'Planned amount'],
+                          rows: paymentPlan.stages.map((stage) => [
+                            stage.name,
+                            stage.percent + '%',
+                            inr(stage.amount),
+                          ]),
+                        },
+                      ]
+                    : []),
                 ],
                 footer: `Local draft — not an issued quotation. ${String(data.notes || '')}`,
               }}

@@ -979,6 +979,48 @@ test('separate local quotations retain independent linked BOQs offline', async (
   await context.setOffline(false);
 });
 
+test('an offline construction schedule stays pinned to the project revision', async ({
+  page,
+  context,
+}) => {
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const field = (name: string) =>
+    page.getByRole('textbox', { name, exact: true });
+  await page.goto('/quotations');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await button('Add payment stage').click();
+  await field('Payment stage 1 name').fill('Planning');
+  await field('Payment stage 1 share (%)').fill('20');
+  await expect(
+    page.getByText('Payment stages must add up to 100%.'),
+  ).toBeVisible();
+  await button('Add payment stage').click();
+  await field('Payment stage 2 name').fill('Handover');
+  await field('Payment stage 2 share (%)').fill('80');
+  await expect(page.getByText('Planning · ₹4,32,000.00')).toBeVisible();
+  await button('Link customer').click();
+  await button('Select Sample customer A').click();
+  await button('Open project draft').click();
+  await button('Create linked project draft').click();
+  const original = page.getByText('Planning · 20% · ₹4,32,000.00');
+  await expect(original).toBeVisible();
+  await button('Open source quotation').click();
+  await expect(field('Payment stage 1 share (%)')).toHaveValue('20');
+  await field('Payment stage 1 share (%)').fill('30');
+  await field('Payment stage 2 share (%)').fill('70');
+  await expect(page.getByText('Planning · ₹6,48,000.00')).toBeVisible();
+  await button('Open project draft').click();
+  await expect(original).toBeVisible();
+  await page.reload();
+  await expect(original).toBeVisible();
+  await expect(
+    page.getByText('Handover · 80% · ₹17,28,000.00'),
+  ).toBeVisible();
+  await context.setOffline(false);
+});
+
 test('a local project pins its customer and quotation amount offline', async ({
   page,
   context,

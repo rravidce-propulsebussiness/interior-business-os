@@ -1,3 +1,4 @@
+import { reviewPaymentPlan } from './draft-payment-plan.ts';
 import { isEstimateDraft } from './estimate-drafts.ts';
 import type { ScopedWorkspaceStore, WorkspaceData } from './workspace-types.ts';
 
@@ -45,6 +46,11 @@ export function projectSource(
     throw new Error('Complete a valid quotation before starting a project.');
   if (Object.keys(link).some((key) => quote.data[key] !== link[key]))
     throw new Error('The customer changed. Link the customer again.');
+  const paymentPlan = reviewPaymentPlan(
+    quote.data.mode === 'construction' ? quote.data.paymentPlan : undefined,
+    amount,
+  );
+  if (paymentPlan.issue) throw new Error(paymentPlan.issue);
   return {
     ...link,
     name: quote.data.title.trim(),
@@ -53,6 +59,14 @@ export function projectSource(
     quotationRevision: quote.revision,
     quotationTitle: quote.data.title,
     estimateBeforeTax: amount,
+    ...(paymentPlan.stages.length
+      ? {
+          paymentPlan: paymentPlan.stages.map(({ name, percent }) => ({
+            name,
+            percent,
+          })),
+        }
+      : {}),
     site_address: '',
     notes: '',
   };

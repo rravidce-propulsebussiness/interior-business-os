@@ -35,6 +35,32 @@ test('project draft pins the selected quotation and customer revisions', () => {
   assert.equal(projectQuotationId('project-invalid'), null);
 });
 
+test('local projects pin validated construction payment stage terms', () => {
+  const paymentPlan = [
+    { id: 'stage-1', name: ' Planning ', percent: '20' },
+    { id: 'stage-2', name: 'Handover', percent: '80' },
+  ];
+  const source = { ...quote, data: { ...quote.data, paymentPlan } };
+  const project = projectSource(source, customer, '2160000.00');
+  paymentPlan[0].percent = '30';
+  assert.deepEqual(project.paymentPlan, [
+    { name: 'Planning', percent: '20' },
+    { name: 'Handover', percent: '80' },
+  ]);
+  assert.throws(
+    () => projectSource(source, customer, '2160000.00'),
+    /add up to 100%/,
+  );
+  assert.equal(
+    projectSource(
+      { ...source, data: { ...source.data, mode: 'interior' } },
+      customer,
+      '2160000.00',
+    ).paymentPlan,
+    undefined,
+  );
+});
+
 test('rejects stale or different customers even if names match', () => {
   for (const patch of [
     { id: 'customer-2' },
