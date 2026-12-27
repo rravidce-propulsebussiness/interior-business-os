@@ -240,6 +240,13 @@ export function BoqEditor({ id }: { id: string }) {
       setError(calculationError(cause));
     }
   }
+  function editFloor(index: number, field: string, value: string) {
+    changeFloors(
+      rows.map((row, current) =>
+        current === index ? { ...row, [field]: value } : row,
+      ),
+    );
+  }
   return (
     <Screen
       title="Construction BOQ"
@@ -337,15 +344,7 @@ export function BoqEditor({ id }: { id: string }) {
                 label={`${field.label} · ${index + 1}`}
                 numeric={field.key !== 'name'}
                 value={String(row[field.key] ?? '')}
-                onChange={(value) =>
-                  changeFloors(
-                    rows.map((current, i) =>
-                      i === index
-                        ? { ...current, [field.key]: value }
-                        : current,
-                    ),
-                  )
-                }
+                onChange={(value) => editFloor(index, field.key, value)}
               />
             ))}
             <Button
@@ -377,6 +376,17 @@ export function BoqEditor({ id }: { id: string }) {
             Leave a field blank to use the estimate. Enter zero if none are
             needed.
           </Text>
+          <Field
+            label="Window sizes from the drawing"
+            value={String(rows[countFloor]?.windowSchedule ?? '')}
+            placeholder="2 × 4 × 5, 1 × 3 × 4"
+            multiline
+            onChange={(value) => editFloor(countFloor, 'windowSchedule', value)}
+          />
+          <Text style={ui.muted}>
+            Enter quantity, width and height in feet for each size. These
+            measurements also calculate the window sunshades.
+          </Text>
           {FLOOR_COUNT_GROUPS.map((group) => (
             <View key={group} style={{ gap: 12 }}>
               <Text style={ui.section}>{group}</Text>
@@ -389,13 +399,7 @@ export function BoqEditor({ id }: { id: string }) {
                       keyboardType="number-pad"
                       value={String(rows[countFloor]?.['count_' + key] ?? '')}
                       onChange={(value) =>
-                        changeFloors(
-                          rows.map((row, index) =>
-                            index === countFloor
-                              ? { ...row, ['count_' + key]: value }
-                              : row,
-                          ),
-                        )
+                        editFloor(countFloor, 'count_' + key, value)
                       }
                     />
                   ),

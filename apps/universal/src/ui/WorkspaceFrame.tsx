@@ -209,9 +209,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
             {online ? 'Online' : 'Offline'}
           </Text>
           <View style={s.avatar}>
-            <Text style={s.avatarText}>
-              {staging ? 'S' : fixtureName}
-            </Text>
+            <Text style={s.avatarText}>{staging ? 'S' : fixtureName}</Text>
           </View>
         </View>
       </View>

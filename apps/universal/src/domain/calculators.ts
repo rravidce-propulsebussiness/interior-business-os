@@ -1,5 +1,9 @@
 import { assertBoardCoverage } from '../data/board-coverage';
-import { boqEstimateRows, boqFloorCounts } from '../data/boq-floor-counts';
+import {
+  boqEstimateRows,
+  boqFloorCounts,
+  boqWindowSchedules,
+} from '../data/boq-floor-counts';
 import { cutlistUnitFinish } from '../data/cutlist-unit-finish';
 import { boqSlab } from '../data/floor-rows';
 import { calculateSftEstimate } from '@business-os/core/sft-quotation';
@@ -7,6 +11,7 @@ import {
   FLOOR_COUNT_FIELDS,
   floorsFromQuote,
   generateQuotationBoq,
+  parseOpenings,
 } from '@business-os/core/construction-boq';
 import {
   manualLine,
@@ -84,18 +89,19 @@ export function constructionBoq(data: WorkspaceData) {
     ]),
   );
   const rows = data.rows as WorkspaceData[];
-  const floors = boqFloorCounts(
+  const { measuredRows, windowSizes } = boqWindowSchedules(
     details.rows.flatMap((row, index) =>
       floorsFromQuote({ ...details, rows: [row] }).map(({ name }) => ({
         floor: name,
         inputs: rows[index]!,
       })),
     ),
-    FLOOR_COUNT_FIELDS,
+    parseOpenings,
   );
+  const floors = boqFloorCounts(measuredRows, FLOOR_COUNT_FIELDS);
   return generateQuotationBoq({
     details,
-    counts: { finishes, floors },
+    counts: { finishes, floors, windowSizes },
     settings: { readyMixConcrete: data.readyMixConcrete === 0 ? 0 : 1 },
     stageColumns: true,
     splitBeamSlab: true,

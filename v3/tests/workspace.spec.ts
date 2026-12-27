@@ -1022,6 +1022,24 @@ test('BOQ uses measured window counts from the correct floor offline', async ({
   await expect(windows).toHaveValue('0');
   await button('Edit counts for floor 2').click();
   await expect(windows).toHaveValue('');
+  const schedule = page.getByRole('textbox', {
+    name: 'Window sizes from the drawing',
+  });
+  await schedule.fill('2 × 4 × 5');
+  await windows.fill('1');
+  await button('Generate quantities').click();
+  await expect(page.getByText(/window count must agree/)).toBeVisible();
+  await windows.fill('');
+  await button('Generate quantities').click();
+  const sunshades = page.getByRole('heading', {
+    name: 'Floor 2: window sunshades (from measured windows)',
+  });
+  await expect(sunshades).toBeVisible();
+  await expect(page.getByText('Local draft', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(sunshades).toBeVisible();
+  await button('Edit counts for floor 2').click();
+  await expect(schedule).toHaveValue('2 × 4 × 5');
   await context.setOffline(false);
 });
 
