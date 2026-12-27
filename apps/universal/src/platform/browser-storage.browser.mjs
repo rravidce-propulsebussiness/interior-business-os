@@ -79,6 +79,10 @@ const files = new Map([
     'platform/attachment-vault.web.ts',
     new URL('./attachment-vault.web.ts', import.meta.url),
   ],
+  [
+    'platform/attachment-metadata.ts',
+    new URL('./attachment-metadata.ts', import.meta.url),
+  ],
   ['platform/device-policy.ts', new URL('./device-policy.ts', import.meta.url)],
 ]);
 let browser;
