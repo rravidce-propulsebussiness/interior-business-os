@@ -451,9 +451,7 @@ test('unauthorized deep links never mount the frame business child or query its 
 
 test('WhatsApp clears a reviewed line on workspace switch', async (t) => {
   const page = await openFixture(t, '/modules/whatsapp');
-  await page
-    .getByRole('heading', { name: 'WhatsApp', exact: true })
-    .waitFor();
+  await page.getByRole('heading', { name: 'WhatsApp', exact: true }).waitFor();
   const refresh = page.getByRole('button', {
     name: 'Refresh WhatsApp lines',
   });
