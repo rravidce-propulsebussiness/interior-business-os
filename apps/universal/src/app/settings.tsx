@@ -1,9 +1,15 @@
 import { useState } from 'react';
 import { Platform, Switch, Text, View } from 'react-native';
 import { useWorkspace } from '../data/WorkspaceProvider';
+import {
+  canReadPaymentTemplate,
+  paymentTemplateId,
+  paymentTemplateModule,
+} from '../data/payment-template';
 import { Button, Card, Notice, Screen, ui } from '../ui/components';
 import { colors } from '../ui/tokens';
 import { useUpdates } from '../ui/UpdateProvider';
+import { PaymentTemplateSettings } from '../ui/PaymentTemplateSettings';
 
 export default function Settings() {
   const { store, account, switchAccount, syncEnabled, setSyncEnabled } =
@@ -104,6 +110,10 @@ export default function Settings() {
           Drafts remain scoped to their original user and organization.
         </Text>
       </Card>
+      {canReadPaymentTemplate(store) &&
+        store?.can('draft:write', paymentTemplateModule, {
+          id: paymentTemplateId,
+        }) && <PaymentTemplateSettings />}
       <Card title="Application updates">
         <Text style={ui.body}>
           {updates.status.state === 'unconfigured'

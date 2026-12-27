@@ -2,10 +2,15 @@ import { ProjectLink } from './ProjectLink';
 import * as Crypto from 'expo-crypto';
 import { linkedBoqPath } from '../data/estimate-drafts';
 import {
-  maxPaymentStages,
   paymentPlanInputs,
   reviewPaymentPlan,
+  reviewPaymentShares,
 } from '../data/draft-payment-plan';
+import {
+  canReadPaymentTemplate,
+  paymentTemplateId,
+  paymentTemplateModule,
+} from '../data/payment-template';
 import {
   constructionSummary,
   interiorSummary,
@@ -17,8 +22,11 @@ import { router, type Href } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useDraft } from '../data/use-draft';
+import { useWorkspace } from '../data/WorkspaceProvider';
 import type { WorkspaceData } from '../data/workspace-types';
 import { DocumentActions } from '../ui/DocumentActions';
+import { PaymentStageRows } from './PaymentStageRows';
+import { useScopedTask } from './useScopedTask';
 import {
   calculationError,
   constructionQuote,
@@ -47,6 +55,7 @@ const template: WorkspaceData = {
   notes: '',
 };
 export function QuotationEditor({ id }: { id: string }) {
+  const { store } = useWorkspace();
   const draft = useDraft('quotations', id, template);
   const { data, update, ready, status } = draft;
   const [picking, setPicking] = useState(false);
@@ -69,19 +78,46 @@ export function QuotationEditor({ id }: { id: string }) {
     }
   }, [data, construction]);
   const paymentInputs = paymentPlanInputs(data.paymentPlan);
+  const templateKey = `${id}:${construction}:${paymentInputs.length}`;
+  const templateTask = useScopedTask(templateKey);
   const paymentPlan = reviewPaymentPlan(
     construction ? data.paymentPlan : undefined,
     result.value,
   );
-  const editPaymentStage = (
-    index: number,
-    patch: { name: string } | { percent: string },
-  ) =>
-    update({
-      paymentPlan: paymentInputs.map((row, i) =>
-        i === index ? { ...row, ...patch } : row,
-      ),
-    });
+  async function applyPaymentTemplate() {
+    if (!ready || status !== 'saved' || paymentInputs.length > 0) return;
+    const attempt = templateTask.begin();
+    if (!attempt) return;
+    let message = '';
+    try {
+      if (!canReadPaymentTemplate(attempt.store)) return;
+      const row = await attempt.store.getDraft(
+        paymentTemplateModule,
+        paymentTemplateId,
+      );
+      attempt.assertCurrent();
+      const { stages } = reviewPaymentShares(row?.data.saved);
+      if (
+        row?.id !== paymentTemplateId ||
+        row.module !== paymentTemplateModule ||
+        !stages.length
+      ) {
+        message = 'Save a construction payment template in Settings first.';
+        return;
+      }
+      update({
+        paymentPlan: stages.map(({ name, percent }) => ({
+          id: Crypto.randomUUID(),
+          name,
+          percent,
+        })),
+      });
+    } catch {
+      message = 'Could not open the saved payment template.';
+    } finally {
+      attempt.finish(message);
+    }
+  }
   const editRow = (index: number, patch: WorkspaceData) =>
     update({
       [key]: rows.map((row, i) => (i === index ? { ...row, ...patch } : row)),
@@ -296,56 +332,22 @@ export function QuotationEditor({ id }: { id: string }) {
               <Text style={ui.muted}>
                 Split the estimate before tax into planned payments.
               </Text>
-              {paymentInputs.map((row, index) => (
-                <View key={row.id || index} style={{ gap: 12 }}>
-                  <View style={ui.row}>
-                    <Field
-                      label={`Payment stage ${index + 1} name`}
-                      value={row.name}
-                      onChange={(name) => editPaymentStage(index, { name })}
-                    />
-                    <Field
-                      label={`Payment stage ${index + 1} share (%)`}
-                      numeric
-                      value={row.percent}
-                      onChange={(percent) =>
-                        editPaymentStage(index, { percent })
-                      }
-                    />
-                  </View>
-                  {paymentPlan.stages[index] && (
-                    <Text style={ui.body}>
-                      {paymentPlan.stages[index].name} ·{' '}
-                      {inr(paymentPlan.stages[index].amount)}
-                    </Text>
-                  )}
-                  <Button
-                    title={`Remove payment stage ${index + 1}`}
-                    secondary
-                    onPress={() =>
-                      update({
-                        paymentPlan: paymentInputs.filter(
-                          (_, i) => i !== index,
-                        ),
-                      })
-                    }
-                  />
-                  <View style={ui.divider} />
-                </View>
-              ))}
-              {paymentPlan.issue && <Notice error>{paymentPlan.issue}</Notice>}
-              <Button
-                title="Add payment stage"
-                secondary
-                disabled={paymentInputs.length >= maxPaymentStages}
-                onPress={() =>
-                  update({
-                    paymentPlan: [
-                      ...paymentInputs,
-                      { id: Crypto.randomUUID(), name: '', percent: '' },
-                    ],
-                  })
-                }
+              {!paymentInputs.length && canReadPaymentTemplate(store) && (
+                <Button
+                  title="Use workspace payment template"
+                  secondary
+                  busy={templateTask.busy}
+                  disabled={status !== 'saved' || !templateTask.available}
+                  onPress={() => void applyPaymentTemplate()}
+                />
+              )}
+              {templateTask.message && <Notice>{templateTask.message}</Notice>}
+              <PaymentStageRows
+                inputs={paymentInputs}
+                change={(paymentPlan) => update({ paymentPlan })}
+                issue={paymentPlan.issue}
+                amounts={paymentPlan.stages}
+                disabled={templateTask.busy}
               />
             </Card>
           )}

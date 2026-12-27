@@ -20,17 +20,17 @@ export function paymentPlanInputs(value: JsonValue | undefined) {
 }
 
 type Stage = { name: string; percent: string; amount: string };
+type PaymentShare = Pick<Stage, 'name' | 'percent'> & { share: bigint };
 
-export function reviewPaymentPlan(
+export function reviewPaymentShares(
   value: JsonValue | undefined,
-  estimate: string,
-): { stages: Stage[]; issue: string } {
+): { stages: PaymentShare[]; issue: string } {
   if (value === undefined) return { stages: [], issue: '' };
   if (!Array.isArray(value) || value.length > maxPaymentStages)
     return { stages: [], issue: 'Use up to 100 payment stages.' };
   if (!value.length) return { stages: [], issue: '' };
   const names = new Set<string>();
-  const inputs = [];
+  const inputs: PaymentShare[] = [];
   let sum = 0n;
   for (const row of paymentPlanInputs(value)) {
     const name = row.name.trim();
@@ -59,6 +59,15 @@ export function reviewPaymentPlan(
   }
   if (sum !== wholePlan)
     return { stages: [], issue: 'Payment stages must add up to 100%.' };
+  return { stages: inputs, issue: '' };
+}
+
+export function reviewPaymentPlan(
+  value: JsonValue | undefined,
+  estimate: string,
+): { stages: Stage[]; issue: string } {
+  const { stages: inputs, issue } = reviewPaymentShares(value);
+  if (issue || inputs.length === 0) return { stages: [], issue };
   const estimatePaise = toPaise(estimate);
   if (estimatePaise === null)
     return { stages: [], issue: 'Complete the construction estimate first.' };

@@ -1,12 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { reviewPaymentPlan } from './draft-payment-plan.ts';
+import {
+  reviewPaymentPlan,
+  reviewPaymentShares,
+} from './draft-payment-plan.ts';
 
 const stage = (name, percent) => ({ name, percent });
 
 test('a blank or absent schedule keeps the estimate usable', () => {
   for (const input of [undefined, []])
     assert.deepEqual(reviewPaymentPlan(input, ''), { stages: [], issue: '' });
+});
+
+test('a reusable template validates exact shares without an estimate', () => {
+  const input = [
+    stage('  Planning ', '20.00000001'),
+    stage('Handover', '79.99999999'),
+  ];
+  const schedule = reviewPaymentShares(input);
+  assert.equal(schedule.issue, '');
+  assert.deepEqual(schedule.stages, [
+    { name: 'Planning', percent: '20.00000001', share: 2000000001n },
+    { name: 'Handover', percent: '79.99999999', share: 7999999999n },
+  ]);
+  assert.ok(reviewPaymentShares(input.slice(0, 1)).issue);
 });
 
 test('stages use exact fractional shares and distribute every paisa', () => {

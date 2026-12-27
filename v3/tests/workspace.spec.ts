@@ -1380,6 +1380,51 @@ test('an offline construction schedule stays pinned to the project revision', as
   await context.setOffline(false);
 });
 
+test('offline construction quotations copy a saved workspace payment template', async ({
+  page,
+  context,
+}) => {
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const field = (name: string) =>
+    page.getByRole('textbox', { name, exact: true });
+  await page.goto('/settings');
+  await offlineReady(page);
+  await context.setOffline(true);
+  const save = button('Save payment template');
+  const savedTemplate = page.getByText('Saved payment template · 2 stages', {
+    exact: true,
+  });
+  await button('Add payment stage').click();
+  await field('Payment stage 1 name').fill('Planning');
+  await field('Payment stage 1 share (%)').fill('20');
+  await expect(save).toBeDisabled();
+  await button('Add payment stage').click();
+  await field('Payment stage 2 name').fill('Handover');
+  await field('Payment stage 2 share (%)').fill('80');
+  await save.click();
+  await expect(savedTemplate).toBeVisible();
+  await page.goto('/quotations');
+  await button('Use workspace payment template').click();
+  await expect(field('Payment stage 1 share (%)')).toHaveValue('20');
+  await expect(page.getByText('Planning · ₹4,32,000.00')).toBeVisible();
+  await expect(page.getByText('Draft saved on this device')).toBeVisible();
+  await page.goto('/settings');
+  await field('Payment stage 1 share (%)').fill('30');
+  await field('Payment stage 2 share (%)').fill('70');
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect(savedTemplate).toBeVisible();
+  await page.goto('/quotations');
+  await expect(field('Payment stage 1 share (%)')).toHaveValue('20');
+  await expect(button('Use workspace payment template')).toHaveCount(0);
+  await button('New quotation').click();
+  await button('Use workspace payment template').click();
+  await expect(field('Payment stage 1 share (%)')).toHaveValue('30');
+  await expect(page.getByText('Planning · ₹6,48,000.00')).toBeVisible();
+  await context.setOffline(false);
+});
+
 test('project agreement PDFs are optional, scoped and recoverable offline', async ({
   page,
   context,
