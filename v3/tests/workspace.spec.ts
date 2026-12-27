@@ -113,6 +113,17 @@ test('lead drafts survive reload and offline navigation', async ({
   await expect(
     page.getByText('Follow-up 2028-02-29', { exact: true }),
   ).toBeVisible();
+  await page.getByRole('button', { name: 'Due follow-ups' }).click();
+  const through = page.getByRole('textbox', { name: 'Follow-ups due through' });
+  await through.fill('2028-02-28');
+  await expect(page.getByText('No follow-ups due')).toBeVisible();
+  await through.fill('2028-02-29');
+  await expect(
+    page.getByRole('button', { name: 'Open Edited with no network' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Open Sample villa enquiry' }),
+  ).toHaveCount(0);
   await page.goto(path);
   await expect(page.getByRole('textbox', { name: /^Name/ })).toHaveValue(
     'Edited with no network',

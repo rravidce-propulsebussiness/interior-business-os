@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from './WorkspaceProvider';
+import { leadFollowUpDate, leadFollowUpDue } from './lead-follow-up';
 import { readRegisterPage } from './register-page';
 import { createRegisterPageCache } from './register-page-cache';
 import type { RegisterEntry } from './register-page';
@@ -28,13 +29,14 @@ export function useRegisterPage(
   module: string,
   search: string,
   offset: number,
+  followUpThrough?: string,
 ) {
   const { store, generation, switching, isCurrentScope } = useWorkspace();
   const query = useMemo(
-    () => ({ store, module, search, offset }),
-    [store, module, search, offset],
+    () => ({ store, module, search, offset, followUpThrough }),
+    [store, module, search, offset, followUpThrough],
   );
-  const cacheKey = JSON.stringify([module, search, offset]);
+  const cacheKey = JSON.stringify([module, search, offset, followUpThrough]);
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
   const [snapshot, setSnapshot] = useState<{
@@ -59,6 +61,15 @@ export function useRegisterPage(
         .then(() => {
           if (!current()) throw new Error('Register scope retired');
           const includeDrafts = owner.can('draft:read', query.module);
+          const through = leadFollowUpDate(query.followUpThrough);
+          if (
+            query.followUpThrough !== undefined &&
+            (!through ||
+              query.module !== 'leads' ||
+              owner.mode !== 'fixture' ||
+              !includeDrafts)
+          )
+            return { rows: [], hasMore: false };
           cacheableRead = owner.mode === 'fixture' || !includeDrafts;
           return readRegisterPage<WorkspaceDraft, WorkspaceRecord>(
             owner,
@@ -68,6 +79,12 @@ export function useRegisterPage(
               offset: query.offset,
               limit: 25,
               includeDrafts,
+              ...(through
+                ? {
+                    onlyDraftsMatching: (row: WorkspaceDraft) =>
+                      leadFollowUpDue(row.data.local_follow_up_date, through),
+                  }
+                : {}),
             },
             current,
           );

@@ -39,7 +39,7 @@ export async function readRegisterPage<
 >(
   source: Source<D, R>,
   module: string,
-  query: Query = {},
+  query: Query & { onlyDraftsMatching?: (row: D) => boolean } = {},
   current: () => boolean = () => true,
 ): Promise<{ rows: RegisterEntry<D, R>[]; hasMore: boolean }> {
   const offset = query.offset ?? 0;
@@ -50,7 +50,8 @@ export async function readRegisterPage<
     !Number.isSafeInteger(limit) ||
     limit < 1 ||
     limit > 100 ||
-    (query.search?.length ?? 0) > 500
+    (query.search?.length ?? 0) > 500 ||
+    (query.includeDrafts === false && query.onlyDraftsMatching !== undefined)
   ) {
     throw Error('Invalid register pagination');
   }
@@ -100,10 +101,17 @@ export async function readRegisterPage<
     if (page.length > batch) throw Error('Invalid draft page size');
     if (!isAscendingPage(page, after))
       throw Error('Invalid draft page progression');
-    for (const row of page) if (take({ kind: 'draft', row })) return result();
+    for (const row of page) {
+      if (
+        (!query.onlyDraftsMatching || query.onlyDraftsMatching(row)) &&
+        take({ kind: 'draft', row })
+      )
+        return result();
+    }
     if (page.length < batch) break;
     after = page.at(-1)!.id;
   }
+  if (query.onlyDraftsMatching) return result();
   after = undefined;
   for (;;) {
     check();

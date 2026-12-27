@@ -5,3 +5,8 @@ export function leadFollowUpDate(value: unknown): string | null {
   const date = value.trim();
   return calendarDate(date) ? date : null;
 }
+
+export function leadFollowUpDue(value: unknown, through: string): boolean {
+  const date = leadFollowUpDate(value);
+  return date !== null && date <= through;
+}

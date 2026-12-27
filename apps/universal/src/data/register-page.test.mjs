@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { leadFollowUpDue } from './lead-follow-up.ts';
 import { readRegisterPage } from './register-page.ts';
 
 function fixture(drafts, records) {
@@ -74,6 +75,32 @@ test('exact final page has no next page, and out-of-range pages are empty', asyn
   assert.deepEqual(
     await readRegisterPage(source, 'leads', { limit: 2, offset: 2 }),
     { rows: [], hasMore: false },
+  );
+});
+
+test('due follow-ups page only matching drafts across bounded reads', async () => {
+  const drafts = Array.from({ length: 55 }, (_, i) => ({
+    ...orderedRow(i),
+    due: i < 49 ? '2028-03-01' : '2028-02-29',
+  }));
+  drafts[50].due = '2027-02-29';
+  const source = fixture(drafts, [row(1)]);
+  const query = {
+    limit: 2,
+    onlyDraftsMatching: (draft) => leadFollowUpDue(draft.due, '2028-02-29'),
+  };
+  assert.deepEqual(ids(await readRegisterPage(source, 'leads', query)), [
+    '0049',
+    '0051',
+  ]);
+  assert.deepEqual(
+    ids(await readRegisterPage(source, 'leads', { ...query, offset: 2 })),
+    ['0052', '0053'],
+  );
+  assert.ok(source.calls.every(([kind]) => kind === 'drafts'));
+  await assert.rejects(
+    readRegisterPage(source, 'leads', { ...query, includeDrafts: false }),
+    /Invalid register pagination/,
   );
 });
 

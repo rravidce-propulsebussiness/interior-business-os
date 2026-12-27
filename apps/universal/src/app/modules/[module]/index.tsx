@@ -4,6 +4,8 @@ import { canReviewFinance } from '../../../data/finance-report';
 import { rccDraftId } from '../../../data/estimate-drafts';
 import { FinanceReport } from '../../../ui/FinanceReport';
 import { financeKind } from '../../../data/finance-draft';
+import { leadFollowUpDate } from '../../../data/lead-follow-up';
+import { localDay } from '../../../data/project-timeline';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import * as Crypto from 'expo-crypto';
 import { useWorkspaceSearch } from '../../../data/use-workspace-search';
@@ -85,13 +87,21 @@ function LocalRegister({ id }: { id: string }) {
   const [reportOwner, setReportOwner] = useState<typeof store>(null);
   const reports = id === 'reports' && store && canReviewFinance(store);
   const { search, setSearch, offset, setOffset } = useWorkspaceSearch(id);
+  const canFilterFollowUps =
+    id === 'leads' && store?.mode === 'fixture' && store.can('draft:read', id);
+  const [followUpDate, setFollowUpDate] = useState<string | null>(null);
+  const through = canFilterFollowUps ? (followUpDate ?? undefined) : undefined;
+  const updateFollowUpDate = (value: string | null) => {
+    setOffset(0);
+    setFollowUpDate(value);
+  };
   const {
     rows: entries,
     hasMore,
     loading,
     error,
     retry,
-  } = useRegisterPage(id || 'unknown', search, offset);
+  } = useRegisterPage(id || 'unknown', search, offset, through);
   if (reports && reportOwner === store)
     return <FinanceReport close={() => setReportOwner(null)} />;
   if (!definition)
@@ -207,6 +217,28 @@ function LocalRegister({ id }: { id: string }) {
             : 'Search authorized records'
         }
       />
+      {canFilterFollowUps && (
+        <View style={ui.row}>
+          <Button
+            title={through === undefined ? 'Due follow-ups' : 'Show all leads'}
+            secondary
+            onPress={() =>
+              updateFollowUpDate(through === undefined ? localDay() : null)
+            }
+          />
+          {through !== undefined && (
+            <Field
+              label="Follow-ups due through"
+              value={through}
+              placeholder="YYYY-MM-DD"
+              error={
+                leadFollowUpDate(through) ? undefined : 'Use YYYY-MM-DD.'
+              }
+              onChange={(value) => updateFollowUpDate(value.slice(0, 10))}
+            />
+          )}
+        </View>
+      )}
       {id === 'leads' && <StagingReadControls />}
       {error && (
         <View style={ui.row}>
@@ -224,11 +256,15 @@ function LocalRegister({ id }: { id: string }) {
           />
         ) : !rows.length ? (
           <Empty
-            title="No local records"
+            title={
+              through === undefined ? 'No local records' : 'No follow-ups due'
+            }
             detail={
-              store?.mode === 'verified'
-                ? 'No records matched this search in the latest authorized snapshot.'
-                : 'Records appear after authorized synchronization. Drafts stay here until they are submitted and confirmed.'
+              through !== undefined
+                ? 'Saved lead drafts with a follow-up on or before the selected date appear here.'
+                : store?.mode === 'verified'
+                  ? 'No records matched this search in the latest authorized snapshot.'
+                  : 'Records appear after authorized synchronization. Drafts stay here until they are submitted and confirmed.'
             }
           />
         ) : (
