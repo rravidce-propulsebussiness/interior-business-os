@@ -71,9 +71,9 @@ const observations = {
     'Verify hosted role-specific totals and fresh access after revocation',
   ],
   leads: [
-    'Local contact checks for names and optional phone numbers',
-    'local',
-    'apps/universal/src/data/contact-review.test.mjs',
+    'Offline lead edits, local follow-up dates and notes, and linked customer draft recovery',
+    'browser',
+    '52097334959',
     'Verify authorized lead changes, recovery and reconnect on staging',
   ],
   cutlist: [
@@ -125,9 +125,9 @@ const observations = {
     'Verify project schedule changes, evidence uploads and signed approvals',
   ],
   projects: [
-    'Offline project links and missing completion evidence recovery',
+    'Offline project links, missing completion evidence recovery, and scoped diary attachment preview and download',
     'browser',
-    '51959029098',
+    '52097334959',
     'Verify hosted project writes, evidence transfer and approvals',
   ],
   quotations: [
@@ -137,9 +137,9 @@ const observations = {
     'Verify final approval, permissions and durable server receipts',
   ],
   boq: [
-    'Local floor and estimate drafts',
-    'local',
-    'apps/universal/src/data/floor-rows.test.mjs',
+    'Offline quotation-floor import and retained ready-mix or site-mix selection',
+    'browser',
+    '52097334959',
     'Verify complete pricing, material and labour calculations',
   ],
   finance: [

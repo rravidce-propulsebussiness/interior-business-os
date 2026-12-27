@@ -11,46 +11,15 @@ import {
 import { useDraft } from '../data/use-draft';
 import { useWorkspaceRows } from '../data/use-workspace-rows';
 import { useWorkspace } from '../data/WorkspaceProvider';
-import type { LocalAttachment } from '../platform/device-types';
-import { supportsTextPreview } from '../platform/text-preview';
 import { Button, Card, Field, Notice, ui } from './components';
 import { DocumentActions } from './DocumentActions';
 import { DraftRecovery } from './DraftRecovery';
-import { TextAttachmentPreview } from './TextAttachmentPreview';
+import { LocalAttachmentActions } from './LocalAttachmentActions';
 import { useAttachmentCapture } from './useAttachmentCapture';
-import { useScopedTask } from './useScopedTask';
 
 const moduleId = 'site_journals';
 
 type Schedule = { milestones: unknown; saved: boolean };
-
-function ReportAttachment({ file }: { file: LocalAttachment }) {
-  const task = useScopedTask(file.id);
-  async function share() {
-    const operation = task.begin();
-    if (!operation) return;
-    try {
-      await operation.devices.shareAttachment(file);
-      operation.finish();
-    } catch {
-      operation.finish('Unable to share this local file.');
-    }
-  }
-  return (
-    <View style={{ gap: 8 }}>
-      <Text style={ui.body}>{file.name}</Text>
-      {supportsTextPreview(file) && <TextAttachmentPreview file={file} />}
-      <Button
-        title={'Share ' + file.name}
-        secondary
-        busy={task.busy}
-        disabled={!task.available}
-        onPress={() => void share()}
-      />
-      {!!task.message && <Notice error>{task.message}</Notice>}
-    </View>
-  );
-}
 
 function ReportAttachments({
   id,
@@ -107,7 +76,10 @@ function ReportAttachments({
       {!!task.message && <Notice>{task.message}</Notice>}
       {error && <Notice error>{error}</Notice>}
       {files.map((file) => (
-        <ReportAttachment key={file.id} file={file} />
+        <View key={file.id} style={{ gap: 8 }}>
+          <Text style={ui.body}>{file.name}</Text>
+          <LocalAttachmentActions file={file} />
+        </View>
       ))}
       {offset > 0 && (
         <Button

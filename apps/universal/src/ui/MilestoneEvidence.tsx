@@ -14,6 +14,7 @@ import { calendarDate } from '../data/calendar-date';
 import { useWorkspace } from '../data/WorkspaceProvider';
 import { useWorkspaceRows } from '../data/use-workspace-rows';
 import { Button, Field, Notice, ui } from './components';
+import { LocalAttachmentActions } from './LocalAttachmentActions';
 import { useAttachmentCapture } from './useAttachmentCapture';
 import { useScopedTask } from './useScopedTask';
 
@@ -103,11 +104,11 @@ export function MilestoneEvidence({
     offset,
   );
   const files = store
-    ? drafts.filter(
-        (row) =>
-          matchesEvidence(row, target) &&
-          documentFile(row.data.attachment, row.id, store),
-      )
+    ? drafts.flatMap((row) => {
+        if (!matchesEvidence(row, target)) return [];
+        const attachment = documentFile(row.data.attachment, row.id, store);
+        return attachment ? [{ row, attachment }] : [];
+      })
     : [];
   const disabled = !saved || !task.available;
   const validDay = calendarDate(day) && day <= localDay();
@@ -188,7 +189,7 @@ export function MilestoneEvidence({
         </>
       )}
       {!!reviewTask.message && <Notice error>{reviewTask.message}</Notice>}
-      {files.map((file) => (
+      {files.map(({ row: file, attachment }) => (
         <View key={file.id} style={{ gap: 6 }}>
           <Text style={ui.body}>
             {String(file.data.title)}
@@ -197,6 +198,7 @@ export function MilestoneEvidence({
               ? ' · Selected evidence'
               : ''}
           </Text>
+          <LocalAttachmentActions file={attachment} />
           {!recorded && (
             <Button
               title={'Record completion with ' + String(file.data.title)}

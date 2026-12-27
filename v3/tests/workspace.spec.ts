@@ -1016,6 +1016,11 @@ test('a local project pins its customer and quotation amount offline', async ({
   await expect(
     page.getByText('inspection-note.txt', { exact: true }),
   ).toBeVisible();
+  await click('Read inspection-note.txt');
+  await expect(
+    page.getByText('Synthetic milestone evidence', { exact: true }),
+  ).toBeVisible();
+  await click('Close preview');
   await page
     .getByRole('textbox', { name: 'Actual completion date (YYYY-MM-DD)' })
     .fill('2026-01-01');
