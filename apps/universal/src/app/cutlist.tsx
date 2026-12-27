@@ -73,6 +73,10 @@ const defaults: WorkspaceData = {
   outerLaminate: 'Walnut',
   innerLaminateThickness: '0.8',
   outerLaminateThickness: '1',
+  unitEdgeBand: '',
+  shutterLaminateIn: '',
+  shutterLaminateOut: '',
+  shutterEdgeBand: '',
   boardKey: '2440x1220',
   trim: '10',
   kerf: '3',
@@ -215,6 +219,10 @@ function BatchEditor({ id }: { id: string }) {
           'outerLaminate',
           'innerLaminateThickness',
           'outerLaminateThickness',
+          'unitEdgeBand',
+          'shutterLaminateIn',
+          'shutterLaminateOut',
+          'shutterEdgeBand',
           'variant',
           'cornerLeftWidth',
           'cornerRightWidth',
@@ -559,7 +567,38 @@ function BatchEditor({ id }: { id: string }) {
               update({ outerLaminateThickness })
             }
           />
+          <Field
+            label="Unit edge band (mm)"
+            placeholder="Use manufacturing default"
+            numeric
+            value={String(data.unitEdgeBand ?? '')}
+            onChange={(unitEdgeBand) => update({ unitEdgeBand })}
+          />
         </View>
+        {(data.item !== 'wardrobe' ||
+          (data.doorType !== 'Glass' && data.doorType !== 'PU')) && (
+          <View style={ui.row}>
+            <Field
+              label="Shutter inner laminate"
+              placeholder="Use inner laminate"
+              value={String(data.shutterLaminateIn ?? '')}
+              onChange={(shutterLaminateIn) => update({ shutterLaminateIn })}
+            />
+            <Field
+              label="Shutter outer laminate"
+              placeholder="Use outer laminate"
+              value={String(data.shutterLaminateOut ?? '')}
+              onChange={(shutterLaminateOut) => update({ shutterLaminateOut })}
+            />
+            <Field
+              label="Shutter edge band (mm)"
+              placeholder="Use unit edge band"
+              numeric
+              value={String(data.shutterEdgeBand ?? '')}
+              onChange={(shutterEdgeBand) => update({ shutterEdgeBand })}
+            />
+          </View>
+        )}
         <Button
           title="Add unit and generate panels"
           disabled={!ready || !settings.ready || !rules.value}

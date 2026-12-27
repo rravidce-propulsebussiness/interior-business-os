@@ -10,6 +10,7 @@ import {
   withinPieceLimit,
   withoutPanelInputs,
 } from './cutlist-batch.ts';
+import { cutlistUnitFinish } from './cutlist-unit-finish.ts';
 
 test('shrinking layouts keep the last available board page visible', () => {
   assert.equal(boardPageIndex(3, 13), 3);
@@ -61,4 +62,23 @@ test('factory labels identify separate batches and unreviewed work', () => {
   assert.equal(labelMachining([], false), 'No machining specified');
   assert.equal(labelMachining(['Hole'], false), 'Review required · Hole');
   assert.equal(labelMachining(['Hole', 'Slot'], true), 'Hole; Slot');
+});
+
+test('unit and shutter finishes preserve blank inheritance and explicit zero', () => {
+  assert.deepEqual(cutlistUnitFinish({ shutterEdgeBand: '' }, true), {});
+  const values = {
+    unitEdgeBand: '1.25',
+    shutterEdgeBand: '0',
+    shutterLaminateOut: '  Indigo  ',
+  };
+  assert.deepEqual(cutlistUnitFinish(values, true), {
+    edgeBandThickness: 1.25,
+    shutterEdgeBandThickness: 0,
+    shutterLaminateOut: 'Indigo',
+  });
+  assert.deepEqual(cutlistUnitFinish(values, false), {
+    edgeBandThickness: 1.25,
+  });
+  for (const unitEdgeBand of ['10.01', '-1', '1e0'])
+    assert.throws(() => cutlistUnitFinish({ unitEdgeBand }, true), /0 and 10/);
 });

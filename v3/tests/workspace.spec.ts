@@ -765,6 +765,37 @@ test('saved manufacturing settings regenerate units only after explicit replacem
   expect(generated).not.toBe('1400.5');
 });
 
+test('offline cutlist retains separate finishes for carcass and shutters', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/cutlist');
+  await offlineReady(page);
+  await context.setOffline(true);
+  const field = (name: string) =>
+    page.getByRole('textbox', { name, exact: true });
+  await field('Outer laminate').fill('Carcass walnut');
+  await field('Unit edge band (mm)').fill('1.25');
+  await field('Shutter inner laminate').fill('Pearl shutter');
+  await field('Shutter outer laminate').fill('Indigo shutter');
+  await field('Shutter edge band (mm)').fill('2');
+  await page
+    .getByRole('button', { name: 'Add unit and generate panels', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Details WR-LV', exact: true }).click();
+  await expect(field('Face B / outer laminate')).toHaveValue('Carcass walnut');
+  await expect(field('L1 thickness')).toHaveValue('1.25');
+  await page.getByRole('button', { name: /^Details WR-SH-/ }).first().click();
+  await expect(field('Face A / inner laminate')).toHaveValue('Pearl shutter');
+  await expect(field('Face B / outer laminate')).toHaveValue('Indigo shutter');
+  await expect(field('L1 thickness')).toHaveValue('2');
+  await page.reload();
+  await page.getByRole('button', { name: /^Details WR-SH-/ }).first().click();
+  await expect(field('Face B / outer laminate')).toHaveValue('Indigo shutter');
+  await expect(field('L1 thickness')).toHaveValue('2');
+  await context.setOffline(false);
+});
+
 test('factory labels print one complete piece per selected paper size', async ({
   page,
 }, info) => {

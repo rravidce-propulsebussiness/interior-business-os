@@ -1,4 +1,5 @@
 import { assertBoardCoverage } from '../data/board-coverage';
+import { cutlistUnitFinish } from '../data/cutlist-unit-finish';
 import { boqSlab } from '../data/floor-rows';
 import { calculateSftEstimate } from '@business-os/core/sft-quotation';
 import { generateQuotationBoq } from '@business-os/core/construction-boq';
@@ -18,6 +19,7 @@ import {
   generateWardrobePanels,
   optimizeBoardLayout,
   wardrobeDefaults,
+  withUnitFinish,
   type CutlistPanel,
   type CutlistBuildOptions,
 } from '@business-os/cutlist-engine';
@@ -99,7 +101,7 @@ export function generateUnit(
   if (!Number.isInteger(quantity) || !Number.isInteger(doors))
     throw new Error('Quantity and door count must be whole numbers.');
   let panelSequence = 0;
-  const options: CutlistBuildOptions = {
+  const buildOptions: CutlistBuildOptions = {
     ...DEFAULT_CUTLIST_OPTIONS,
     ...manufacturing,
     createPanelId: () => `${unitId}-${panelSequence++}`,
@@ -145,6 +147,16 @@ export function generateUnit(
       5,
     ),
   };
+  const doorType =
+    data.doorType === 'Glass' || data.doorType === 'PU'
+      ? data.doorType
+      : 'Laminate';
+  const laminateShutters = item.key !== 'wardrobe' || doorType === 'Laminate';
+  const options = withUnitFinish(
+    buildOptions,
+    cutlistUnitFinish(data, laminateShutters),
+    laminateShutters,
+  );
   const panels =
     item.key === 'wardrobe' && options.unitVariant === 'standard'
       ? generateWardrobePanels(
@@ -157,10 +169,7 @@ export function generateUnit(
             quantity,
             doors,
             opening: data.opening === 'sliding' ? 'sliding' : 'hinged',
-            doorType:
-              data.doorType === 'Glass' || data.doorType === 'PU'
-                ? data.doorType
-                : 'Laminate',
+            doorType,
           },
           options,
         )
