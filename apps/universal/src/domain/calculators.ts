@@ -2,6 +2,7 @@ import { assertBoardCoverage } from '../data/board-coverage';
 import { boqWalls } from '../data/boq-walls';
 import { boqKitchenMeasures } from '../data/boq-kitchens';
 import {
+  boqBathroomSchedules,
   boqEstimateRows,
   boqFloorCounts,
   boqOpeningSchedules,
@@ -15,6 +16,7 @@ import {
   generateQuotationBoq,
   parseFeet,
   parseOpenings,
+  parseSizes,
 } from '@business-os/core/construction-boq';
 import {
   manualLine,
@@ -95,7 +97,8 @@ export function constructionBoq(data: WorkspaceData) {
     ),
     parseOpenings,
   );
-  const kitchens = boqKitchenMeasures(measuredRows);
+  const bathrooms = boqBathroomSchedules(measuredRows, parseSizes);
+  const kitchens = boqKitchenMeasures(bathrooms.measuredRows);
   const floors = boqFloorCounts(kitchens.measuredRows, FLOOR_COUNT_FIELDS);
   const walls = boqWalls(kitchens.measuredRows, parseFeet);
   const finishes = Object.fromEntries(
@@ -104,6 +107,7 @@ export function constructionBoq(data: WorkspaceData) {
       {
         internalPlasterCoats,
         externalPlasterCoats,
+        bathroomSizes: bathrooms.schedules.get(name),
         kitchenMeasurements: kitchens.schedules.get(name),
       },
     ]),

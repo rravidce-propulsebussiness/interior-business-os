@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  boqBathroomSchedules,
   boqEstimateRows,
   boqFloorCounts,
   boqOpeningSchedules,
@@ -20,6 +21,7 @@ test('the strict quotation parser receives only its own floor fields', () => {
     count_bathrooms: '1',
     windowSchedule: '2×4×5',
     mainDoorsSchedule: '1×3×8',
+    bathroomSchedule: '6×5',
   };
   assert.deepEqual(boqEstimateRows([measurements], fields), [geometry]);
   assert.equal(measurements.count_windows, '0');
@@ -156,5 +158,43 @@ test('an entered door schedule cannot contradict its count', () => {
   assert.throws(
     () => boqOpeningSchedules(rows, parseWindow),
     /main door sizes and main door count must agree/,
+  );
+});
+
+const parseBathroom = (value) => (/^\d+×\d+$/.test(value.trim()) ? [{}] : []);
+
+test('bathroom measurements derive counts without changing other floors', () => {
+  const rows = [
+    floor('Ground', { bathroomSchedule: '6×5,7×4' }),
+    floor('Ground', { count_bathrooms: '0' }),
+    floor('First', { count_bathrooms: '1' }),
+  ];
+  const { measuredRows, schedules } = boqBathroomSchedules(rows, parseBathroom);
+  assert.deepEqual([...schedules], [['Ground', '6×5,7×4']]);
+  assert.deepEqual(boqFloorCounts(measuredRows, fields), {
+    Ground: { bathrooms: 2 },
+    First: { bathrooms: 1 },
+  });
+});
+
+test('partial or malformed bathrooms cannot produce a truncated estimate', () => {
+  for (const [inputs, error] of [
+    [{ bathroomSchedule: '6×5,typo' }, /length × width/],
+    [{ bathroomSchedule: '2×6×5' }, /length × width/],
+    [{ bathroomSchedule: '6×5', count_bathrooms: '2' }, /must agree/],
+    [{ bathroomSchedule: Array(51).fill('6×5').join(',') }, /up to 50/],
+  ]) {
+    assert.throws(
+      () => boqBathroomSchedules([floor('Ground', inputs)], parseBathroom),
+      error,
+    );
+  }
+  assert.throws(
+    () =>
+      boqBathroomSchedules(
+        [floor('Ground', { bathroomSchedule: '6×5' }), floor('Ground')],
+        parseBathroom,
+      ),
+    /every section/,
   );
 });

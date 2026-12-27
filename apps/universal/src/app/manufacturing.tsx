@@ -39,7 +39,10 @@ export default function ManufacturingSettings() {
     if (!draft.ready || draft.status !== 'saved') return;
     try {
       draft.update({
-        laminatePresets: addLaminatePreset(draft.data.laminatePresets, laminate),
+        laminatePresets: addLaminatePreset(
+          draft.data.laminatePresets,
+          laminate,
+        ),
       });
       setLaminate('');
       setAddingLaminate(false);

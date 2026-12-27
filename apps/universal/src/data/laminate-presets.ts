@@ -5,7 +5,9 @@ const maxName = 160;
 
 function laminateName(value: unknown) {
   if (typeof value !== 'string' || value.length > maxName) return '';
-  if (Array.from(value).some((char) => char < ' ' || char.charCodeAt(0) === 127))
+  if (
+    Array.from(value).some((char) => char < ' ' || char.charCodeAt(0) === 127)
+  )
     return '';
   return value.trim().replace(/ +/g, ' ');
 }

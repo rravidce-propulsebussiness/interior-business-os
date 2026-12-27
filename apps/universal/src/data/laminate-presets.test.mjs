@@ -15,11 +15,17 @@ test('laminate presets normalize labels without changing their display case', ()
 
 test('laminate settings handle older records and cap new entries', () => {
   assert.deepEqual(laminatePresets(undefined), []);
-  assert.deepEqual(addLaminatePreset(undefined, 'Matte White'), ['Matte White']);
+  assert.deepEqual(addLaminatePreset(undefined, 'Matte White'), [
+    'Matte White',
+  ]);
   for (const bad of [' ', 'X'.repeat(161), 'A\u0000B'])
     assert.throws(() => addLaminatePreset([], bad), /laminate name/);
   assert.throws(
-    () => addLaminatePreset(Array.from({ length: 30 }, (_, i) => `L${i}`), 'X'),
+    () =>
+      addLaminatePreset(
+        Array.from({ length: 30 }, (_, i) => `L${i}`),
+        'X',
+      ),
     /up to 30/,
   );
 });

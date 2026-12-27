@@ -14,6 +14,21 @@ acceptance remain **false**. The current inventory has 73 feeds, 67 editor kinds
 actions. Its 689 generated checklist entries remain pending acceptance. Static
 discovery and partial workflows do not certify complete module parity.
 
+The `16a7627` review candidate passed the complete [Foundation workflow](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/52135311554),
+including 9,471 root tests in 618 files and the isolated database and recovery
+gates. Its [Android emulator job](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/52135311433/job/161219254650)
+observed loss and recovery of the default network. Both wrong and missing keys
+failed closed, preserved committed data and allowed both synthetic workspace
+drafts to reopen after key restoration. The [iOS simulator report](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/52135311433/job/161231327328)
+records launch, workspace switching, restart and quotation and BOQ recovery.
+iOS network isolation and physical-device behavior remain unverified.
+
+The later `698f46e` [browser and export job](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/52140342191/job/161229290666)
+passed 131 Chromium cases, 43 Playwright workflows and all three Expo exports.
+Its synthetic workflows covered measured masonry openings, offline agreement PDF
+recovery and earlier unfinished work in the daily plan. These results apply to
+their recorded candidates. Hosted staging and release gates still apply.
+
 This batch integrates the shared daily-report workflow onto
 [c591d9ee](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/c591d9ee2a08a986f1a1e42a504cfe4ef6a85e53).
 It reuses the retained report validation and canonical transaction, with one

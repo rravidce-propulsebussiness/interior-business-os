@@ -22,6 +22,7 @@ export function boqEstimateRows(
   countKeys.add('windowSchedule');
   countKeys.add('wallSchedule');
   countKeys.add('kitchenSchedule');
+  countKeys.add('bathroomSchedule');
   for (const [key] of doorOpeningFields) countKeys.add(key + 'Schedule');
   return rows.map((row) =>
     row && typeof row === 'object' && !Array.isArray(row)
@@ -72,12 +73,15 @@ export function boqFloorCounts(
   );
 }
 
-function readOpeningSchedules(
+function readSizeSchedules(
   rows: readonly FloorInput[],
-  parse: OpeningParser,
+  readCount: (value: string) => number,
   countKey: string,
   sizeKey: string,
   label: string,
+  format: string,
+  maxLength = 200,
+  maxCount = 999,
 ) {
   const levelsWithSizes = new Set(
     rows
@@ -88,6 +92,7 @@ function readOpeningSchedules(
       .map(({ floor }) => floor),
   );
   const schedules = new Map<string, string>();
+  const counts = new Map<string, number>();
   const measuredRows = rows.map(({ floor, inputs }) => {
     if (!levelsWithSizes.has(floor)) return { floor, inputs };
     const raw = inputs[sizeKey];
@@ -98,19 +103,17 @@ function readOpeningSchedules(
         `Enter ${label} sizes or a zero count for every section of ${floor}.`,
       );
     }
-    if (typeof raw !== 'string' || raw.length > 200)
+    if (typeof raw !== 'string' || raw.length > maxLength)
       throw new Error(
-        `Use up to 200 characters for ${label} sizes on ${floor}.`,
+        `Use up to ${maxLength} characters for ${label} sizes on ${floor}.`,
       );
     let total = 0;
     const entries = raw.trim().split(/[,;+\n]/);
     for (const entry of entries) {
-      const opening = parse(entry)[0];
-      if (entry.split(/[×xX*]/).length !== 3 || !opening)
-        throw new Error(
-          `Enter each ${label} size as quantity × width × height for ${floor}.`,
-        );
-      total += opening.count;
+      const count = readCount(entry);
+      if (!count)
+        throw new Error(`Enter each ${label} size as ${format} for ${floor}.`);
+      total += count;
     }
     if (
       entered !== '' &&
@@ -127,26 +130,52 @@ function readOpeningSchedules(
     ]
       .filter(Boolean)
       .join(',');
-    if (schedule.length > 200)
+    if (schedule.length > maxLength)
       throw new Error(
-        `Use up to 200 characters for ${label} sizes on ${floor}.`,
+        `Use up to ${maxLength} characters for ${label} sizes on ${floor}.`,
       );
+    const count = (counts.get(floor) ?? 0) + total;
+    if (count > maxCount)
+      throw new Error(
+        `Use up to ${maxCount} measured ${label} items on ${floor}.`,
+      );
+    counts.set(floor, count);
     schedules.set(floor, schedule);
     return { floor, inputs: { ...inputs, [countKey]: String(total) } };
   });
   return { measuredRows, schedules };
 }
 
+export function boqBathroomSchedules(
+  rows: readonly FloorInput[],
+  parse: (value: string) => readonly unknown[],
+) {
+  return readSizeSchedules(
+    rows,
+    (entry) => (entry.split(/[×xX*]/).length === 2 ? parse(entry).length : 0),
+    'count_bathrooms',
+    'bathroomSchedule',
+    'bathroom',
+    'length × width',
+    300,
+    50,
+  );
+}
+
 export function boqOpeningSchedules(
   rows: readonly FloorInput[],
   parse: OpeningParser,
 ) {
-  const windows = readOpeningSchedules(
+  const countOpening = (entry: string) =>
+    entry.split(/[×xX*]/).length === 3 ? (parse(entry)[0]?.count ?? 0) : 0;
+  const format = 'quantity × width × height';
+  const windows = readSizeSchedules(
     rows,
-    parse,
+    countOpening,
     'count_windows',
     'windowSchedule',
     'window',
+    format,
   );
   let measuredRows = windows.measuredRows;
   type DoorSchedules = Partial<
@@ -154,12 +183,13 @@ export function boqOpeningSchedules(
   >;
   const doorSizes = new Map<string, DoorSchedules>();
   for (const [key, label] of doorOpeningFields) {
-    const doors = readOpeningSchedules(
+    const doors = readSizeSchedules(
       measuredRows,
-      parse,
+      countOpening,
       'count_' + key,
       key + 'Schedule',
       label.toLowerCase(),
+      format,
     );
     measuredRows = doors.measuredRows;
     for (const [floor, schedule] of doors.schedules) {

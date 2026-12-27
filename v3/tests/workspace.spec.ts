@@ -1174,6 +1174,40 @@ test('measured kitchen quantities change independently offline', async ({
   await context.setOffline(false);
 });
 
+test('offline bathroom measurements can be reduced or omitted', async ({
+  page,
+  context,
+}) => {
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  await page.goto('/boq');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await button('Edit measurements for floor 1').click();
+  const sizes = page.getByRole('textbox', {
+    name: 'Bathroom sizes from the drawing',
+  });
+  const tiles = page.getByText(/^Bathroom floor tiles \(anti-skid\)/);
+  await sizes.fill('6 × 5, 7 × 4');
+  await button('Generate quantities').click();
+  await expect(tiles.locator('..')).toContainText('60.9 sqft');
+  await sizes.fill('7 × 4');
+  await button('Generate quantities').click();
+  await expect(tiles.locator('..')).toContainText('29.4 sqft');
+  await expect(page.getByText('Local draft', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(tiles.locator('..')).toContainText('29.4 sqft');
+  await button('Edit measurements for floor 1').click();
+  await expect(sizes).toHaveValue('7 × 4');
+  await sizes.fill('');
+  await page
+    .getByRole('textbox', { name: 'Bathrooms', exact: true })
+    .fill('0');
+  await button('Generate quantities').click();
+  await expect(tiles).toHaveCount(0);
+  await context.setOffline(false);
+});
+
 test('a conflicting quotation keeps unsaved edits until confirmed discard', async ({
   page,
   context,

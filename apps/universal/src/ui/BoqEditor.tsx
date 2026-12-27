@@ -450,6 +450,19 @@ export function BoqEditor({ id }: { id: string }) {
               </View>
             </View>
           ))}
+          <Field
+            label="Bathroom sizes from the drawing"
+            value={String(measurements.bathroomSchedule ?? '')}
+            placeholder="6 × 5, 7 × 4"
+            multiline
+            onChange={(value) =>
+              editFloor(measurementFloor, 'bathroomSchedule', value)
+            }
+          />
+          <Text style={ui.muted}>
+            Enter length and width in feet for each bathroom, separated by a
+            comma. Leave the sizes blank and enter zero bathrooms to omit them.
+          </Text>
           <BoqKitchenEditor
             value={measurements.kitchenSchedule}
             change={(kitchens) =>
