@@ -1487,6 +1487,18 @@ test('offline construction quotations copy a saved workspace payment template', 
   await button('Use workspace payment template').click();
   await expect(field('Payment stage 1 share (%)')).toHaveValue('30');
   await expect(page.getByText('Planning · ₹6,48,000.00')).toBeVisible();
+  await expect(page.getByText('Draft saved on this device')).toBeVisible();
+  await page.goto('/settings');
+  await page.getByTestId('workspace-switch:B').click();
+  await expect(page.getByTestId('workspace-active:B')).toBeVisible();
+  await expect(save).toBeDisabled();
+  await expect(savedTemplate).toHaveCount(0);
+  await page.goto('/quotations');
+  await button('Use workspace payment template').click();
+  await expect(
+    page.getByText('Save a construction payment template in Settings first.'),
+  ).toBeVisible();
+  await expect(field('Payment stage 1 name')).toHaveCount(0);
   await context.setOffline(false);
 });
 

@@ -22,9 +22,10 @@ export function paymentPlanInputs(value: JsonValue | undefined) {
 type Stage = { name: string; percent: string; amount: string };
 type PaymentShare = Pick<Stage, 'name' | 'percent'> & { share: bigint };
 
-export function reviewPaymentShares(
-  value: JsonValue | undefined,
-): { stages: PaymentShare[]; issue: string } {
+export function reviewPaymentShares(value: JsonValue | undefined): {
+  stages: PaymentShare[];
+  issue: string;
+} {
   if (value === undefined) return { stages: [], issue: '' };
   if (!Array.isArray(value) || value.length > maxPaymentStages)
     return { stages: [], issue: 'Use up to 100 payment stages.' };

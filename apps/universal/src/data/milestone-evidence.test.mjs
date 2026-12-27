@@ -142,9 +142,16 @@ test('completion checks file readability only for its exact evidence revision', 
   );
   assert.deepEqual(seen, [row.id]);
   await assert.rejects(
-    verifyCompletionEvidence(target, recorded, saved, owner, today, async () => {
-      throw new Error('Encrypted file unavailable');
-    }),
+    verifyCompletionEvidence(
+      target,
+      recorded,
+      saved,
+      owner,
+      today,
+      async () => {
+        throw new Error('Encrypted file unavailable');
+      },
+    ),
     /Encrypted file unavailable/,
   );
 });
