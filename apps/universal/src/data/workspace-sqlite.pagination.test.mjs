@@ -1,51 +1,13 @@
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { createWorkspaceStore } from './workspace-core.ts';
-import { createSqliteWorkspacePersistence } from './workspace-sqlite.ts';
+import { workspaceFixture } from './workspace-test-fixture.mjs';
 
 test('SQLite pages diary entries newest first within one project', async (t) => {
-  const db = new DatabaseSync(':memory:');
-  const driver = {
-    async exec(sql) {
-      db.exec(sql);
-    },
-    async run(sql, ...params) {
-      db.prepare(sql).run(...params);
-    },
-    async get(sql, ...params) {
-      return db.prepare(sql).get(...params) ?? null;
-    },
-    async all(sql, ...params) {
-      return db.prepare(sql).all(...params);
-    },
-    async transaction(work, guard) {
-      guard?.();
-      db.exec('BEGIN');
-      try {
-        const result = await work(driver);
-        guard?.();
-        db.exec('COMMIT');
-        return result;
-      } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
-      }
-    },
-    async close() {
-      db.close();
-    },
-  };
-  const options = {
-    scope: {
-      userId: 'diary-test-user',
-      organizationId: 'diary-test-organization',
-    },
-    access: { kind: 'fixture' },
-  };
-  const persistence = await createSqliteWorkspacePersistence(driver, options);
-  const store = createWorkspaceStore(persistence, options);
-  t.after(() => store.close());
+  const open = workspaceFixture(t, {
+    userId: 'diary-test-user',
+    organizationId: 'diary-test-organization',
+  });
+  const { workspace: store } = await open();
   const moduleId = 'site_journals';
   const idPrefix = 'project-working-quotation:';
   const entries = Array.from({ length: 61 }, (_, index) => {

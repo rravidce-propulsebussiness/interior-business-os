@@ -328,6 +328,7 @@ export async function createSqliteWorkspacePersistence(
     async list(kind, module, query) {
       return readScoped(async () => {
         const descending = query.order === 'desc';
+        const orderBy = descending ? 'id DESC' : 'id';
         const cursorFilter = descending ? ' AND id < ?' : ' AND id > ?';
         const filter =
           (query.status === undefined ? '' : ' AND status = ?') +
@@ -341,7 +342,7 @@ export async function createSqliteWorkspacePersistence(
           ...(query.after === undefined ? [] : [query.after]),
         ];
         const rows = await db.all<SqlRow>(
-          `SELECT ${columns} FROM v3_workspace_rows WHERE ${predicate} AND kind = ? AND module = ? AND deleted = 0${filter} ORDER BY id ${descending ? 'DESC' : 'ASC'} LIMIT ? OFFSET ?`,
+          `SELECT ${columns} FROM v3_workspace_rows WHERE ${predicate} AND kind = ? AND module = ? AND deleted = 0${filter} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
           ...scoped,
           kind,
           module,
