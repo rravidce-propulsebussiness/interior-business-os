@@ -5,6 +5,7 @@ import {
   contactNameField,
   normalizePhoneNumber,
 } from './contact-review.ts';
+import { registerPresentation } from './record-presentation.ts';
 
 test('optional contact details and multilingual names remain editable', () => {
   assert.deepEqual(contactIssues('leads', { name: 'రవి', phone: '' }), {});
@@ -29,4 +30,15 @@ test('verbatim contact inputs use the same keys as name validation', () => {
   assert.equal(contactNameField('leads'), 'name');
   assert.equal(contactNameField('customers'), 'display_name');
   assert.equal(contactNameField('projects'), null);
+});
+
+test('only a valid local follow-up date appears on the lead register', () => {
+  const row = { name: 'Lead A', local_follow_up_date: ' 2028-02-29 ' };
+  assert.equal(
+    registerPresentation('leads', row).subtitle,
+    'Follow-up 2028-02-29',
+  );
+  const invalid = { ...row, local_follow_up_date: '2027-02-29' };
+  assert.equal(registerPresentation('leads', invalid).subtitle, '');
+  assert.equal(registerPresentation('customers', row).subtitle, '');
 });

@@ -97,15 +97,28 @@ test('lead drafts survive reload and offline navigation', async ({
   await page
     .getByRole('textbox', { name: /^Name/ })
     .fill('Edited with no network');
+  const followUp = page.getByRole('textbox', { name: 'Follow-up date' });
+  await followUp.fill('2027-02-29');
+  await expect(
+    page.getByText('Enter a valid date in YYYY-MM-DD format.'),
+  ).toBeVisible();
+  await followUp.fill('2028-02-29');
+  const note = page.getByRole('textbox', { name: 'Follow-up note' });
+  await note.fill('Confirm the site visit');
   await saved(page);
   await page.goto('/modules/leads');
   await expect(
     page.getByRole('button', { name: 'Open Edited with no network' }),
   ).toBeVisible();
+  await expect(
+    page.getByText('Follow-up 2028-02-29', { exact: true }),
+  ).toBeVisible();
   await page.goto(path);
   await expect(page.getByRole('textbox', { name: /^Name/ })).toHaveValue(
     'Edited with no network',
   );
+  await expect(followUp).toHaveValue('2028-02-29');
+  await expect(note).toHaveValue('Confirm the site visit');
   await context.setOffline(false);
 });
 

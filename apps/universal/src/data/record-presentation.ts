@@ -1,3 +1,5 @@
+import { leadFollowUpDate } from './lead-follow-up.ts';
+
 type RecordData = Readonly<Record<string, unknown>>;
 
 function text(value: unknown): string {
@@ -72,14 +74,17 @@ export function registerPresentation(
   const status = text(state) || first(data, ['status', 'lifecycle']);
   let subtitle: string;
   switch (module) {
-    case 'leads':
+    case 'leads': {
+      const followUp = leadFollowUpDate(data.local_follow_up_date);
       subtitle = join([
         first(data, ['lead_number', 'number']),
         text(data.phone),
         text(data.location),
         text(data.stageName),
+        followUp ? 'Follow-up ' + followUp : '',
       ]);
       break;
+    }
     case 'projects': {
       const progress = data.progress;
       subtitle = join([

@@ -1,6 +1,7 @@
 import { reviewSalary, salaryDraftId } from '../../../data/salary-draft';
 import { contactIssues, contactNameField } from '../../../data/contact-review';
 import { prepareCustomerDraft } from '../../../data/lead-customer-draft';
+import { leadFollowUpDate } from '../../../data/lead-follow-up';
 import { financeKind, reviewFinance } from '../../../data/finance-draft';
 import { DocumentActions } from '../../../ui/DocumentActions';
 import { projectQuotationId } from '../../../data/project-source';
@@ -19,6 +20,7 @@ import {
   Button,
   Card,
   Empty,
+  Field,
   Notice,
   Screen,
   ui,
@@ -112,6 +114,10 @@ function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
   );
   const draft = useDraft(moduleId, id, defaults);
   const { data, update, ready, status } = draft;
+  const followUpDate =
+    typeof data.local_follow_up_date === 'string'
+      ? data.local_follow_up_date
+      : '';
   const totalLabel = moduleId === 'salaries' ? 'Net pay' : 'Total';
   const review = !ready
     ? null
@@ -176,13 +182,38 @@ function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
         </Card>
       )}
       {ready && moduleId === 'leads' && (
-        <LeadCustomerAction
-          id={id}
-          canPrepare={
-            status === 'saved' &&
-            Object.keys(contactIssues('leads', data)).length === 0
-          }
-        />
+        <>
+          <Card title="Follow-up">
+            <Field
+              label="Follow-up date"
+              value={followUpDate}
+              placeholder="YYYY-MM-DD"
+              error={
+                followUpDate.trim() && !leadFollowUpDate(followUpDate)
+                  ? 'Enter a valid date in YYYY-MM-DD format.'
+                  : undefined
+              }
+              onChange={(date) => update({ local_follow_up_date: date })}
+            />
+            <Field
+              label="Follow-up note"
+              value={
+                typeof data.local_follow_up_note === 'string'
+                  ? data.local_follow_up_note
+                  : ''
+              }
+              multiline
+              onChange={(note) => update({ local_follow_up_note: note })}
+            />
+          </Card>
+          <LeadCustomerAction
+            id={id}
+            canPrepare={
+              status === 'saved' &&
+              Object.keys(contactIssues('leads', data)).length === 0
+            }
+          />
+        </>
       )}
       {review && (
         <Card title="Draft review">
