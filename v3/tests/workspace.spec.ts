@@ -1085,10 +1085,13 @@ test('measured walls deduct window openings from masonry and plaster offline', a
   await field('Rolling shutters').fill('0');
   await field('Window sizes from the drawing').fill('2 × 4 × 5');
   await button('Generate quantities').click();
-  const masonry = page
+  const brickwork = page
+    .getByRole('heading', { name: 'Ground floor: brickwork + plaster' })
+    .locator('..');
+  const masonry = brickwork
     .getByText('9 in Front facade (external)', { exact: true })
     .locator('..');
-  const plaster = page
+  const plaster = brickwork
     .getByText('External plaster', { exact: true })
     .locator('..');
   await expect(masonry).toContainText('560 sqft');
@@ -1096,6 +1099,7 @@ test('measured walls deduct window openings from masonry and plaster offline', a
   await expect(page.getByText('Local draft', { exact: true })).toBeVisible();
   await page.reload();
   await expect(masonry).toContainText('560 sqft');
+  await expect(plaster).toContainText('560 sqft');
   await button('Edit measurements for floor 1').click();
   await expect(field('Wall 1 name')).toHaveValue('Front facade');
   await context.setOffline(false);
