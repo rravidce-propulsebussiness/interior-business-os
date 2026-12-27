@@ -14,9 +14,10 @@ const target = {
   projectName: 'East villa',
   milestoneName: 'Foundation',
 };
+const photoId = '00000000-0000-4000-8000-000000000001';
 const row = {
-  id: 'photo',
-  data: { attachment: { id: 'photo' }, ...evidenceFields(target) },
+  id: photoId,
+  data: { attachment: { id: photoId }, ...evidenceFields(target) },
 };
 
 test('evidence follows stable identities across renaming and reordering', () => {
@@ -62,6 +63,16 @@ test('completion requires exact local evidence, workspace and a real past date',
   const valid = (file) =>
     completionMatches(target, result, file, owner, '2028-03-01');
   assert.ok(valid(saved));
+  for (const attachment of [
+    { ...saved.data.attachment, byteLength: 0 },
+    { ...saved.data.attachment, mimeType: 'text/html' },
+  ]) {
+    const unavailable = { ...saved, data: { ...saved.data, attachment } };
+    assert.equal(valid(unavailable), false);
+    assert.throws(() =>
+      completionDraft(target, unavailable, owner, '2028-02-29', '2028-03-01'),
+    );
+  }
   assert.equal(valid(null), false);
   assert.equal(valid({ ...saved, revision: 4 }), false);
   assert.equal(valid({ ...saved, id: 'replacement' }), false);

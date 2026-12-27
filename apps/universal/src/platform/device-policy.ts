@@ -1,6 +1,10 @@
-import { sameScope } from '../data/outbox.ts';
 import { assertWorkspaceOptions } from '../data/workspace-core.ts';
 import { createWorkspaceAuthorityBoundary } from '../data/workspace-authority.ts';
+import {
+  ALLOWED_ATTACHMENT_TYPES,
+  MAX_ATTACHMENT_BYTES,
+  readAttachmentMetadata,
+} from './attachment-metadata.ts';
 import type {
   DeviceServiceOptions,
   DocumentSection,
@@ -8,22 +12,11 @@ import type {
   LocalAttachment,
 } from './device-types.ts';
 
-export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
-export const ALLOWED_ATTACHMENT_TYPES = Object.freeze([
-  'application/pdf',
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/heic',
-  'image/heif',
-  'text/plain',
-  'text/csv',
-  'application/vnd.ms-excel',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-]);
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export {
+  ALLOWED_ATTACHMENT_TYPES,
+  MAX_ATTACHMENT_BYTES,
+  safeAttachmentName,
+} from './attachment-metadata.ts';
 
 export function createDeviceScope(options: DeviceServiceOptions) {
   assertWorkspaceOptions(options);
@@ -65,34 +58,12 @@ export type DeviceScope = ReturnType<typeof createDeviceScope>;
 
 export { normalizePhoneNumber } from '../data/contact-review.ts';
 
-export function safeAttachmentName(value: string): string {
-  const name = String(value)
-    .normalize('NFC')
-    .replace(/[\\/\u0000-\u001f\u007f]/g, '_')
-    .trim()
-    .slice(0, 160);
-  return !name || /^\.+$/.test(name) ? 'attachment' : name;
-}
-
 export function validateAttachment(
   attachment: LocalAttachment,
   owner: DeviceScope,
 ): void {
   owner.check();
-  if (
-    !attachment ||
-    attachment.version !== 1 ||
-    !uuid.test(attachment.id) ||
-    !attachment.scope ||
-    !sameScope(attachment.scope, owner.scope) ||
-    attachment.mode !== owner.mode ||
-    typeof attachment.name !== 'string' ||
-    safeAttachmentName(attachment.name) !== attachment.name ||
-    !ALLOWED_ATTACHMENT_TYPES.includes(attachment.mimeType) ||
-    !Number.isSafeInteger(attachment.byteLength) ||
-    attachment.byteLength < 1 ||
-    attachment.byteLength > MAX_ATTACHMENT_BYTES
-  ) {
+  if (!readAttachmentMetadata(attachment, owner)) {
     throw new Error(
       'Invalid attachment or attachment belongs to a different workspace',
     );

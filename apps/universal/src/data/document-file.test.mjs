@@ -6,7 +6,7 @@ const scope = { userId: 'user', organizationId: 'org' };
 const owner = { scope, mode: 'fixture' };
 const file = {
   ...owner,
-  id: 'note',
+  id: '00000000-0000-4000-8000-000000000001',
   version: 1,
   name: 'note.pdf',
   mimeType: 'application/pdf',
@@ -29,10 +29,16 @@ test('unreadable metadata never reaches document controls', () => {
   for (const patch of [
     { version: 2 },
     { name: [] },
+    { name: ' note.pdf' },
+    { name: 'site/note.pdf' },
     { mimeType: null },
+    { mimeType: 'text/html' },
+    { byteLength: 0 },
     { byteLength: -1 },
     { byteLength: 1.5 },
+    { byteLength: 10 * 1024 * 1024 + 1 },
     { byteLength: '0' },
   ])
     assert.equal(documentFile({ ...file, ...patch }, file.id, owner), null);
+  assert.equal(documentFile({ ...file, id: 'note' }, 'note', owner), null);
 });

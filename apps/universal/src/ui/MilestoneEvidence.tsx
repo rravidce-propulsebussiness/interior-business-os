@@ -8,6 +8,7 @@ import {
   type EvidenceTarget,
 } from '../data/milestone-evidence';
 import { localDay } from '../data/project-timeline';
+import { documentFile } from '../data/document-file';
 import type { WorkspaceData } from '../data/workspace-types';
 import { calendarDate } from '../data/calendar-date';
 import { useWorkspace } from '../data/WorkspaceProvider';
@@ -81,7 +82,7 @@ export function MilestoneEvidence({
   onCompletion(value: WorkspaceData | null): void;
 }) {
   const workspace = useWorkspace();
-  const { devices, generation, isCurrentScope } = workspace;
+  const { devices, generation, isCurrentScope, store } = workspace;
   const [day, setDay] = useState(localDay);
   const recorded = readCompletion(completion);
   const reviewTask = useScopedTask(
@@ -101,7 +102,13 @@ export function MilestoneEvidence({
     target.milestoneId,
     offset,
   );
-  const files = drafts.filter((row) => matchesEvidence(row, target));
+  const files = store
+    ? drafts.filter(
+        (row) =>
+          matchesEvidence(row, target) &&
+          documentFile(row.data.attachment, row.id, store),
+      )
+    : [];
   const disabled = !saved || !task.available;
   const validDay = calendarDate(day) && day <= localDay();
 
