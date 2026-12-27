@@ -449,6 +449,22 @@ class Emulator:
         x, y = self.wait(*labels, editable=editable)
         self.adb('shell', 'input', 'tap', str(x), str(y))
 
+    def create_named_lead_draft(self, name):
+        if (getattr(self, 'synthetic_ui_allowed', False) is not True or
+                name not in (DRAFT, *encryption_acceptance.CANARIES)):
+            raise RuntimeError('Unexpected synthetic lead draft')
+        self.tap('New local draft')
+        self.wait('Saved locally · not submitted')
+        self.tap('Name *', 'Name', editable=True)
+        # A single ADB text burst can outrun the controlled input's cursor updates.
+        # Check every exact prefix before emitting the next key, then use the
+        # ordinary save and register/restart assertions for durable evidence.
+        for count, character in enumerate(name, start=1):
+            self.adb('shell', 'input', 'text', character)
+            self.wait(name[:count], editable=True)
+        self.adb('shell', 'input', 'keyevent', '4')
+        self.wait('Saved locally · not submitted')
+
     def route(self, path, title):
         if path not in ROUTES:
             raise ValueError('Unsupported synthetic preview route')
@@ -622,12 +638,7 @@ def run(directory, source, output, context=None):
     device.route('/modules/leads', 'Leads')
     device.wait('Open Sample villa enquiry', 'Sample villa enquiry')
     first_lead_navigation_ms = observed_duration_ms(first_lead_navigation_started)
-    device.tap('New local draft')
-    device.wait('Saved locally · not submitted')
-    device.tap('Name *', 'Name', editable=True)
-    device.adb('shell', 'input', 'text', DRAFT)
-    device.adb('shell', 'input', 'keyevent', '4')
-    device.wait('Saved locally · not submitted')
+    device.create_named_lead_draft(DRAFT)
     device.route('/modules/leads', 'Leads')
     device.wait('Open ' + DRAFT, DRAFT)
     verify_quotation(device, create=True)

@@ -690,12 +690,7 @@ def create_canary(device, label):
     fixture(device, label)
     canary = CANARIES[0 if label == 'A' else 1]
     device.route('/modules/leads', 'Leads')
-    device.tap('New local draft')
-    device.wait('Saved locally · not submitted')
-    device.tap('Name *', 'Name', editable=True)
-    device.adb('shell', 'input', 'text', canary)
-    device.adb('shell', 'input', 'keyevent', '4')
-    device.wait('Saved locally · not submitted')
+    device.create_named_lead_draft(canary)
     device.route('/modules/leads', 'Leads')
     device.wait('Open ' + canary, canary)
 

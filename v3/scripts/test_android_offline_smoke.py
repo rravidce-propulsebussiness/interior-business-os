@@ -90,6 +90,32 @@ class SyntheticEmulator(smoke.Emulator):
 
 
 class Guards(unittest.TestCase):
+    def test_lead_draft_waits_for_each_exact_keyboard_prefix_before_saving(self):
+        emulator = object.__new__(smoke.Emulator)
+        emulator.synthetic_ui_allowed = True
+        calls = Mock()
+        emulator.adb, emulator.wait, emulator.tap = calls.adb, calls.wait, calls.tap
+        name = smoke.encryption_acceptance.CANARIES[0]
+        emulator.create_named_lead_draft(name)
+        self.assertEqual(calls.mock_calls[0].args, ('New local draft',))
+        for count, character in enumerate(name, start=1):
+            entry, observe = calls.mock_calls[2 * count + 1:2 * count + 3]
+            self.assertEqual(entry.args, ('shell', 'input', 'text', character))
+            self.assertEqual(observe.args, (name[:count],))
+            self.assertEqual(observe.kwargs, {'editable': True})
+        self.assertEqual(calls.mock_calls[-2].args, ('shell', 'input', 'keyevent', '4'))
+        self.assertEqual(calls.mock_calls[-1].args, ('Saved locally · not submitted',))
+
+    def test_lead_draft_input_stops_before_saving_after_a_prefix_mismatch(self):
+        emulator = object.__new__(smoke.Emulator)
+        emulator.synthetic_ui_allowed = True
+        emulator.tap = Mock()
+        emulator.adb = Mock()
+        emulator.wait = Mock(side_effect=[None, RuntimeError('synthetic prefix mismatch')])
+        with self.assertRaisesRegex(RuntimeError, 'prefix mismatch'):
+            emulator.create_named_lead_draft(smoke.DRAFT)
+        emulator.adb.assert_called_once_with('shell', 'input', 'text', smoke.DRAFT[0])
+
     def test_verified_artifact_and_tampering(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
