@@ -29,6 +29,7 @@ import type {
   WorkspaceData,
 } from '../data/workspace-types';
 import { DocumentActions } from '../ui/DocumentActions';
+import { BoqWallEditor } from './BoqWallEditor';
 import { useScopedTask } from './useScopedTask';
 import {
   Badge,
@@ -194,13 +195,15 @@ export function BoqEditor({ id }: { id: string }) {
   const draft = useDraft('boq', id, initial);
   const { data, update, ready, status } = draft;
   const [error, setError] = useState('');
-  const [countFloor, setCountFloor] = useState<number | null>(null);
+  const [measurementFloor, setMeasurementFloor] = useState<number | null>(null);
   const readyMix = data.readyMixConcrete !== 0;
   const plasterFields = [
     ['internalPlasterCoats', 'Internal plaster second coat'],
     ['externalPlasterCoats', 'External plaster second coat'],
   ] as const;
   const rows = (Array.isArray(data.rows) ? data.rows : []) as WorkspaceData[];
+  const measurements =
+    measurementFloor === null ? undefined : rows[measurementFloor];
   const result = readableBoq(data.result);
   function changeFloors(
     next: WorkspaceData[],
@@ -210,7 +213,7 @@ export function BoqEditor({ id }: { id: string }) {
   ) {
     setError('');
     if (next.length !== rows.length || revision !== undefined)
-      setCountFloor(null);
+      setMeasurementFloor(null);
     update({
       rows: next,
       result: null,
@@ -240,7 +243,7 @@ export function BoqEditor({ id }: { id: string }) {
       setError(calculationError(cause));
     }
   }
-  function editFloor(index: number, field: string, value: string) {
+  function editFloor(index: number, field: string, value: WorkspaceData[string]) {
     changeFloors(
       rows.map((row, current) =>
         current === index ? { ...row, [field]: value } : row,
@@ -354,10 +357,12 @@ export function BoqEditor({ id }: { id: string }) {
               onPress={() => changeFloors(appendFloor(rows, index))}
             />
             <Button
-              title={`Edit counts for floor ${index + 1}`}
+              title={`Edit measurements for floor ${index + 1}`}
               secondary
               disabled={!ready}
-              onPress={() => setCountFloor(countFloor === index ? null : index)}
+              onPress={() =>
+                setMeasurementFloor(measurementFloor === index ? null : index)
+              }
             />
             {rows.length > 1 && (
               <Button
@@ -370,18 +375,20 @@ export function BoqEditor({ id }: { id: string }) {
           </View>
         ))}
       </Card>
-      {countFloor !== null && rows[countFloor] && (
-        <Card title={String(rows[countFloor]?.name || 'Floor counts')}>
+      {measurementFloor !== null && measurements && (
+        <Card title={String(measurements.name || 'Floor measurements')}>
           <Text style={ui.muted}>
             Leave a field blank to use the estimate. Enter zero if none are
             needed.
           </Text>
           <Field
             label="Window sizes from the drawing"
-            value={String(rows[countFloor]?.windowSchedule ?? '')}
+            value={String(measurements.windowSchedule ?? '')}
             placeholder="2 × 4 × 5, 1 × 3 × 4"
             multiline
-            onChange={(value) => editFloor(countFloor, 'windowSchedule', value)}
+            onChange={(value) =>
+              editFloor(measurementFloor, 'windowSchedule', value)
+            }
           />
           <Text style={ui.muted}>
             Enter quantity, width and height in feet for each size. These
@@ -397,9 +404,9 @@ export function BoqEditor({ id }: { id: string }) {
                       key={key}
                       label={label}
                       keyboardType="number-pad"
-                      value={String(rows[countFloor]?.['count_' + key] ?? '')}
+                      value={String(measurements['count_' + key] ?? '')}
                       onChange={(value) =>
-                        editFloor(countFloor, 'count_' + key, value)
+                        editFloor(measurementFloor, 'count_' + key, value)
                       }
                     />
                   ),
@@ -407,6 +414,10 @@ export function BoqEditor({ id }: { id: string }) {
               </View>
             </View>
           ))}
+          <BoqWallEditor
+            value={measurements.wallSchedule}
+            change={(walls) => editFloor(measurementFloor, 'wallSchedule', walls)}
+          />
         </Card>
       )}
       {error && <Notice error>{error}</Notice>}

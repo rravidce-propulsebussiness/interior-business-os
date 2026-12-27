@@ -1,4 +1,5 @@
 import { assertBoardCoverage } from '../data/board-coverage';
+import { boqWalls } from '../data/boq-walls';
 import {
   boqEstimateRows,
   boqFloorCounts,
@@ -11,6 +12,7 @@ import {
   FLOOR_COUNT_FIELDS,
   floorsFromQuote,
   generateQuotationBoq,
+  parseFeet,
   parseOpenings,
 } from '@business-os/core/construction-boq';
 import {
@@ -99,9 +101,10 @@ export function constructionBoq(data: WorkspaceData) {
     parseOpenings,
   );
   const floors = boqFloorCounts(measuredRows, FLOOR_COUNT_FIELDS);
+  const walls = boqWalls(measuredRows, parseFeet);
   return generateQuotationBoq({
     details,
-    counts: { finishes, floors, windowSizes },
+    counts: { finishes, floors, windowSizes, walls },
     settings: { readyMixConcrete: data.readyMixConcrete === 0 ? 0 : 1 },
     stageColumns: true,
     splitBeamSlab: true,

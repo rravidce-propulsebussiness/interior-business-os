@@ -1006,7 +1006,7 @@ test('BOQ uses measured window counts from the correct floor offline', async ({
     .locator('..')
     .getByText('Windows', { exact: true });
   await expect(windowRows).toHaveCount(2);
-  await button('Edit counts for floor 1').click();
+  await button('Edit measurements for floor 1').click();
   const windows = page.getByRole('textbox', { name: 'Windows', exact: true });
   await windows.fill('1.5');
   await button('Generate quantities').click();
@@ -1018,9 +1018,9 @@ test('BOQ uses measured window counts from the correct floor offline', async ({
   await expect(page.getByText('Local draft', { exact: true })).toBeVisible();
   await page.reload();
   await expect(windowRows).toHaveCount(1);
-  await button('Edit counts for floor 1').click();
+  await button('Edit measurements for floor 1').click();
   await expect(windows).toHaveValue('0');
-  await button('Edit counts for floor 2').click();
+  await button('Edit measurements for floor 2').click();
   await expect(windows).toHaveValue('');
   const schedule = page.getByRole('textbox', {
     name: 'Window sizes from the drawing',
@@ -1038,8 +1038,48 @@ test('BOQ uses measured window counts from the correct floor offline', async ({
   await expect(page.getByText('Local draft', { exact: true })).toBeVisible();
   await page.reload();
   await expect(sunshades).toBeVisible();
-  await button('Edit counts for floor 2').click();
+  await button('Edit measurements for floor 2').click();
   await expect(schedule).toHaveValue('2 × 4 × 5');
+  await context.setOffline(false);
+});
+
+test('measured walls deduct window openings from masonry and plaster offline', async ({
+  page,
+  context,
+}) => {
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const field = (name: string) =>
+    page.getByRole('textbox', { name, exact: true });
+  await page.goto('/boq');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await button('Edit measurements for floor 1').click();
+  await button('Add measured wall').click();
+  await button('Generate quantities').click();
+  await expect(page.getByText(/Complete the name, quantity/)).toBeVisible();
+  await field('Wall 1 name').fill('Front facade');
+  await field('Wall 1 quantity').fill('2');
+  await field('Wall 1 length (ft)').fill('30');
+  await field('Wall 1 height (ft)').fill('10');
+  await field('Main doors').fill('0');
+  await field('Ventilators').fill('0');
+  await field('Rolling shutters').fill('0');
+  await field('Window sizes from the drawing').fill('2 × 4 × 5');
+  await button('Generate quantities').click();
+  const masonry = page
+    .getByText('9 in Front facade (external)', { exact: true })
+    .locator('..');
+  const plaster = page
+    .getByText('External plaster', { exact: true })
+    .locator('..');
+  await expect(masonry).toContainText('560 sqft');
+  await expect(plaster).toContainText('560 sqft');
+  await expect(page.getByText('Local draft', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(masonry).toContainText('560 sqft');
+  await button('Edit measurements for floor 1').click();
+  await expect(field('Wall 1 name')).toHaveValue('Front facade');
   await context.setOffline(false);
 });
 

@@ -10,6 +10,7 @@ export function boqEstimateRows(
   if (!Array.isArray(rows)) return rows ?? null;
   const countKeys = new Set(fields.map(([key]) => 'count_' + key));
   countKeys.add('windowSchedule');
+  countKeys.add('wallSchedule');
   return rows.map((row) =>
     row && typeof row === 'object' && !Array.isArray(row)
       ? Object.fromEntries(
