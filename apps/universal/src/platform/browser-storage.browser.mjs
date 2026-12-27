@@ -1494,6 +1494,70 @@ test('Chromium encrypted register keysets scan each matching prefix once in ever
   }
 });
 
+test('Chromium diary history keeps newest-first pages inside the exact project prefix', async (t) => {
+  const page = await pageFor(t);
+  const observed = await page.evaluate(async () => {
+    const { openWorkspaceStore } = await import('/data/workspace-store.web.ts');
+    const store = await openWorkspaceStore({
+      scope: { userId: 'diary-user', organizationId: 'diary-organization' },
+      access: { kind: 'fixture' },
+    });
+    const module = 'site_journals';
+    const idPrefix = 'project-working-quotation:';
+    const days = Array.from({ length: 61 }, (_, index) =>
+      new Date(Date.UTC(2028, 0, index + 1)).toISOString().slice(0, 10),
+    );
+    try {
+      for (const [index, date] of days.entries()) {
+        await store.saveDraft(
+          module,
+          idPrefix + date,
+          { work: index === 0 ? 'First inspection' : 'Site work' },
+          null,
+        );
+      }
+      await store.saveDraft(
+        module,
+        'project-working-quotation-extra:2028-05-01',
+        { work: 'First inspection for ' + idPrefix },
+        null,
+      );
+      const deleted = idPrefix + days.at(-1);
+      await store.deleteDraft(module, deleted, 1);
+      const ids = async (query) =>
+        (await store.listDrafts(module, query)).map(({ id }) => id);
+      const descending = { idPrefix, order: 'desc' };
+      const first = await ids({ ...descending, limit: 25 });
+      return {
+        first,
+        next: await ids({ ...descending, limit: 25, offset: 25 }),
+        fromCursor: await ids({
+          ...descending,
+          limit: 25,
+          after: first.at(-1),
+        }),
+        filtered: await ids({
+          ...descending,
+          search: 'first inspection',
+          limit: 1,
+        }),
+        fromPrefix: await ids({ ...descending, after: idPrefix }),
+        expected: days
+          .slice(0, -1)
+          .reverse()
+          .map((day) => idPrefix + day),
+      };
+    } finally {
+      await store.close();
+    }
+  });
+  assert.deepEqual(observed.first, observed.expected.slice(0, 25));
+  assert.deepEqual(observed.next, observed.expected.slice(25, 50));
+  assert.deepEqual(observed.fromCursor, observed.next);
+  assert.deepEqual(observed.filtered, [observed.expected.at(-1)]);
+  assert.deepEqual(observed.fromPrefix, []);
+});
+
 test('Chromium keysets keep nonmatching drafts shadowed and reject authority loss during decryption', async (t) => {
   const page = await authorityPage(t);
   const result = await page.evaluate(async () => {

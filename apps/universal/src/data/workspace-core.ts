@@ -1127,15 +1127,20 @@ export function createWorkspaceStore(
     assertModuleRead(kind, module);
     const limit = query.limit ?? 50;
     const offset = query.offset ?? 0;
-    const status = query.status;
+    const { status, idPrefix, order } = query;
     let after = query.after;
+    assertIdentity(module, idPrefix);
     if (
       !Number.isSafeInteger(limit) ||
       limit < 1 ||
       limit > 500 ||
       !Number.isSafeInteger(offset) ||
       offset < 0 ||
-      (query.search?.length ?? 0) > 500
+      (query.search?.length ?? 0) > 500 ||
+      (order !== undefined && order !== 'asc' && order !== 'desc') ||
+      (idPrefix !== undefined &&
+        after !== undefined &&
+        !after.startsWith(idPrefix))
     ) {
       throw new Error('Invalid local pagination');
     }
@@ -1145,6 +1150,8 @@ export function createWorkspaceStore(
         limit,
         offset,
         status,
+        idPrefix,
+        order,
         after,
       });
     const result: WorkspaceRow[] = [];
@@ -1158,6 +1165,8 @@ export function createWorkspaceStore(
         limit: batch,
         offset: 0,
         status,
+        idPrefix,
+        order,
         after,
       });
       for (const row of page) {
@@ -1173,7 +1182,10 @@ export function createWorkspaceStore(
       }
       if (page.length < batch) break;
       const next = page.at(-1)!.id;
-      if (after !== undefined && next <= after)
+      if (
+        after !== undefined &&
+        (order === 'desc' ? next >= after : next <= after)
+      )
         throw new Error('Invalid local page progression');
       after = next;
     }

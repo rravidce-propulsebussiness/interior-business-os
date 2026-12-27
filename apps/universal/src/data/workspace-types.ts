@@ -40,15 +40,20 @@ export type WorkspaceOptions = Readonly<{
   access: WorkspaceAccess;
   now?: () => number;
 }>;
-export type WorkspaceQuery = Readonly<{
-  search?: string;
-  limit?: number;
-  offset?: number;
+type WorkspaceRowSelection = Readonly<{
   status?: string;
+  idPrefix?: string;
+  order?: 'asc' | 'desc';
   // Local ID keyset only. This does not authorize a row or advance a server feed cursor.
-  // Logical offset is counted among matching, authorized rows after this ID.
+  // The cursor is exclusive in the selected order.
   after?: string;
 }>;
+export type WorkspaceQuery = WorkspaceRowSelection &
+  Readonly<{
+    search?: string;
+    limit?: number;
+    offset?: number;
+  }>;
 export type WorkspaceRecord = Readonly<{
   scope: Scope;
   module: string;
@@ -321,7 +326,7 @@ export interface WorkspacePersistence {
   list(
     kind: WorkspaceRow['kind'],
     module: string,
-    options: { limit: number; offset: number; status?: string; after?: string },
+    options: WorkspaceRowSelection & { limit: number; offset: number },
   ): Promise<WorkspaceRow[]>;
   getCursor(): Promise<string | null>;
   getProjection(domain: Domain): Promise<WorkspaceProjection>;

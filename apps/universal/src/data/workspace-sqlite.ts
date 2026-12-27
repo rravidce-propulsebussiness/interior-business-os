@@ -327,15 +327,21 @@ export async function createSqliteWorkspacePersistence(
     get: (kind, module, id) => readScoped(() => get(db, kind, module, id)),
     async list(kind, module, query) {
       return readScoped(async () => {
+        const descending = query.order === 'desc';
+        const cursorFilter = descending ? ' AND id < ?' : ' AND id > ?';
         const filter =
           (query.status === undefined ? '' : ' AND status = ?') +
-          (query.after === undefined ? '' : ' AND id > ?');
+          (query.idPrefix === undefined ? '' : ' AND id >= ? AND id < ?') +
+          (query.after === undefined ? '' : cursorFilter);
         const params: SqlValue[] = [
           ...(query.status === undefined ? [] : [query.status]),
+          ...(query.idPrefix === undefined
+            ? []
+            : [query.idPrefix, query.idPrefix + '\uffff']),
           ...(query.after === undefined ? [] : [query.after]),
         ];
         const rows = await db.all<SqlRow>(
-          `SELECT ${columns} FROM v3_workspace_rows WHERE ${predicate} AND kind = ? AND module = ? AND deleted = 0${filter} ORDER BY id LIMIT ? OFFSET ?`,
+          `SELECT ${columns} FROM v3_workspace_rows WHERE ${predicate} AND kind = ? AND module = ? AND deleted = 0${filter} ORDER BY id ${descending ? 'DESC' : 'ASC'} LIMIT ? OFFSET ?`,
           ...scoped,
           kind,
           module,

@@ -1,17 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { useWorkspace } from './WorkspaceProvider';
-import type { WorkspaceDraft, WorkspaceRecord } from './workspace-types';
+import type {
+  WorkspaceDraft,
+  WorkspaceQuery,
+  WorkspaceRecord,
+} from './workspace-types';
 
 export function useWorkspaceRows(
   context: ReturnType<typeof useWorkspace>,
   module: string,
   search = '',
   offset = 0,
+  { idPrefix, order }: Pick<WorkspaceQuery, 'idPrefix' | 'order'> = {},
 ) {
   const { store, generation, switching, isCurrentScope } = context;
   const query = useMemo(
-    () => ({ store, module, search, offset }),
-    [store, module, search, offset],
+    () => ({ store, module, search, offset, idPrefix, order }),
+    [store, module, search, offset, idPrefix, order],
   );
   const [snapshot, setSnapshot] = useState<{
     query: typeof query;
@@ -32,20 +37,18 @@ export function useWorkspaceRows(
       void Promise.resolve()
         .then(async () => {
           if (!current()) return;
+          const page = {
+            search: query.search,
+            offset: query.offset,
+            idPrefix: query.idPrefix,
+            order: query.order,
+          };
           const [records, drafts] = await Promise.all([
             owner.can('record:read', query.module)
-              ? owner.list(query.module, {
-                  search: query.search,
-                  offset: query.offset,
-                  limit: 25,
-                })
+              ? owner.list(query.module, { ...page, limit: 25 })
               : Promise.resolve([]),
             owner.can('draft:read', query.module)
-              ? owner.listDrafts(query.module, {
-                  search: query.search,
-                  offset: query.offset,
-                  limit: 26,
-                })
+              ? owner.listDrafts(query.module, { ...page, limit: 26 })
               : Promise.resolve([]),
           ]);
           if (current())

@@ -178,8 +178,9 @@ function History({
   const { drafts, loading, moreDrafts, error } = useWorkspaceRows(
     workspace,
     moduleId,
-    project + ':',
+    '',
     offset,
+    { idPrefix: project + ':', order: 'desc' },
   );
   const days = diaryDays(project, drafts);
   return (

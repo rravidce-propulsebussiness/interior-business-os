@@ -1844,9 +1844,15 @@ test('a local project pins its customer and quotation amount offline', async ({
   await page.getByRole('textbox', { name: 'Report date' }).fill('2028-03-01');
   await expect(reportFile).toHaveCount(0);
   await expect(reportEvidence).toHaveCount(0);
+  await curing.fill('Columns at noon');
+  await expect(page.getByText('Diary saved locally')).toBeVisible();
   await page.reload();
   await click('Open daily report');
   await click('Browse saved entries');
+  await expect(page.getByRole('button', { name: /^Open diary / })).toHaveText([
+    'Open diary 2028-03-01',
+    'Open diary 2028-02-29',
+  ]);
   await click('Open diary 2028-02-29');
   await expect(curing).toHaveValue('Slab at 8 am');
   await expect(reportFile).toBeVisible();

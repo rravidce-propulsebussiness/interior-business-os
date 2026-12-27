@@ -682,6 +682,10 @@ export async function openWorkspaceStore(
       },
       async list(kind, module, query) {
         return readScoped(async () => {
+          const { after, idPrefix, order } = query;
+          const descending = order === 'desc';
+          if (descending && after !== undefined && after === idPrefix)
+            return [];
           const values = await new Promise<EncryptedRow[]>(
             (resolve, reject) => {
               const tx = db.transaction('rows', 'readonly');
@@ -692,12 +696,17 @@ export async function openWorkspaceStore(
               const prefix = hasStatus
                 ? [kind, module, query.status!]
                 : [kind, module];
+              const lower = idPrefix ? [...prefix, idPrefix] : prefix;
+              const upper = [...prefix, (idPrefix ?? '') + '\uffff'];
+              const cursor = after === undefined ? null : [...prefix, after];
               const request = index.openCursor(
                 IDBKeyRange.bound(
-                  query.after === undefined ? prefix : [...prefix, query.after],
-                  [...prefix, '\uffff'],
-                  query.after !== undefined,
+                  !descending && cursor ? cursor : lower,
+                  descending && cursor ? cursor : upper,
+                  !descending && cursor !== null,
+                  descending && cursor !== null,
                 ),
+                descending ? 'prev' : 'next',
               );
               let skipped = 0;
               const page: EncryptedRow[] = [];
