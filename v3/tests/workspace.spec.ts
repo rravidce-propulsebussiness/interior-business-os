@@ -818,9 +818,11 @@ test('offline cutlist retains separate finishes for carcass and shutters', async
     await button('Add laminate').click();
     await field('Laminate name').fill(name);
     await button('Save laminate').click();
+    await expect(button('Add laminate')).toBeEnabled();
     await expect(page.getByText(name, { exact: true })).toBeVisible();
   }
   await page.reload();
+  await expect(page.getByText('Carcass walnut', { exact: true })).toBeVisible();
   await expect(page.getByText('Indigo shutter', { exact: true })).toBeVisible();
   await button('Back to cutlist').click();
   await button('Choose carcass outer face laminate').click();

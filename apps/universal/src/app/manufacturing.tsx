@@ -75,7 +75,7 @@ export default function ManufacturingSettings() {
     >
       <DraftRecovery draft={draft} />
       {draft.ready && (
-        <Card title="Saved laminates">
+        <Card title="Laminate presets">
           {laminates.map((name) => (
             <Text key={name} style={ui.body}>
               {name}
@@ -111,6 +111,7 @@ export default function ManufacturingSettings() {
             <Button
               title="Add laminate"
               secondary
+              busy={draft.status === 'saving'}
               disabled={draft.status !== 'saved'}
               onPress={() => setAddingLaminate(true)}
             />
