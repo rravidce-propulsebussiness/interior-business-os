@@ -1610,6 +1610,22 @@ test('offline construction quotations copy a saved workspace payment template', 
   await expect(page.getByText('Draft saved on this device')).toBeVisible();
   const copiedQuotationPath = new URL(page.url()).pathname;
   await page.goto('/settings');
+  await page.getByTestId('workspace-switch:B').click();
+  await expect(page.getByTestId('workspace-active:B')).toBeVisible();
+  await expect(save).toBeDisabled();
+  await expect(savedTemplate).toHaveCount(0);
+  const missingTemplateMessage = page.getByText(
+    'Save a construction payment template in Settings first.',
+  );
+  await page.goto('/quotations');
+  await button('Use workspace payment template').click();
+  await expect(missingTemplateMessage).toBeVisible();
+  await expect(field('Payment stage 1 name')).toHaveCount(0);
+
+  await page.goto('/settings');
+  await page.getByTestId('workspace-switch:A').click();
+  await expect(page.getByTestId('workspace-active:A')).toBeVisible();
+  await expect(savedTemplate).toBeVisible();
   await button('Remove payment stage 2').click();
   await expect(save).toBeDisabled();
   await button('Remove payment stage 1').click();
@@ -1625,20 +1641,7 @@ test('offline construction quotations copy a saved workspace payment template', 
   await expect(field('Payment stage 1 share (%)')).toHaveValue('30');
   await button('New quotation').click();
   await button('Use workspace payment template').click();
-  await expect(
-    page.getByText('Save a construction payment template in Settings first.'),
-  ).toBeVisible();
-  await expect(field('Payment stage 1 name')).toHaveCount(0);
-  await page.goto('/settings');
-  await page.getByTestId('workspace-switch:B').click();
-  await expect(page.getByTestId('workspace-active:B')).toBeVisible();
-  await expect(save).toBeDisabled();
-  await expect(savedTemplate).toHaveCount(0);
-  await page.goto('/quotations');
-  await button('Use workspace payment template').click();
-  await expect(
-    page.getByText('Save a construction payment template in Settings first.'),
-  ).toBeVisible();
+  await expect(missingTemplateMessage).toBeVisible();
   await expect(field('Payment stage 1 name')).toHaveCount(0);
   await context.setOffline(false);
 });
