@@ -161,9 +161,9 @@ const observations = {
     'Verify authorization and server confirmation',
   ],
   reports: [
-    'Offline expense summary with inclusive date filters',
+    'Offline expense and payment draft report with inclusive dates, party filtering and PDF totals',
     'browser',
-    '51958580086',
+    '52149954505',
     'Verify authorized confirmed reports separately',
   ],
 };

@@ -1858,6 +1858,7 @@ test('expense and payment drafts produce a dated report offline', async ({
   await page.getByRole('radio', { name: 'UPI', exact: true }).click();
   await fill(/^Amount/, '100.05');
   await saved(page);
+  const paymentPath = new URL(page.url()).pathname;
   await expect(bill).toHaveCount(0);
   await page.goto(expensePath);
   await expect(bill).toBeVisible();
@@ -1895,6 +1896,20 @@ test('expense and payment drafts produce a dated report offline', async ({
     }),
   ).toBeVisible();
   await printPage.close();
+
+  const editor = await context.newPage();
+  try {
+    const newTotal = page.getByText('Net payments · INR -130.25');
+    await editor.goto(paymentPath);
+    await editor.getByRole('textbox', { name: /^Amount/ }).fill('130.25');
+    await saved(editor);
+    await expect(newTotal).toBeVisible();
+    await expect(
+      page.getByRole('textbox', { name: /^Party name filter/ }),
+    ).toHaveValue('FIXTURE SUPPLIER');
+  } finally {
+    await editor.close();
+  }
 
   await page.getByRole('button', { name: 'Back to reports' }).click();
   await page.goto('/modules/expenses');
