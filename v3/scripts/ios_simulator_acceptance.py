@@ -89,6 +89,9 @@ STAGES = frozenset({
     'diag-draft-value-yes', 'diag-draft-value-no',
     'diag-draft-changed-yes', 'diag-draft-changed-no',
     'diag-draft-keyboard-yes', 'diag-draft-keyboard-no',
+    'diag-draft-first-chunk', 'diag-draft-later-chunk',
+    'diag-draft-exact-after-timeout', 'diag-draft-case-only',
+    'diag-draft-shorter', 'diag-draft-longer', 'diag-draft-different-same-length',
 }) | NAV_DIAGNOSTIC_STAGES
 ARCHITECTURES = frozenset({'arm64', 'x86_64'})
 MAX_APP_BYTES = 2 * 1024 * 1024 * 1024

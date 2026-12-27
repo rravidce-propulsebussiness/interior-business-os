@@ -24,7 +24,7 @@ async function newLead(page: Page, name: string) {
   await saved(page);
   const field = page.getByRole('textbox', { name: /^Name/ });
   await expect(field).toHaveAttribute('data-testid', 'draft-field:name');
-  await field.fill(name);
+  await field.pressSequentially(name);
   await saved(page);
   await expect(field).toHaveValue(name);
 }

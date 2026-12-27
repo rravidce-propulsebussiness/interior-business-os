@@ -699,6 +699,9 @@ class WireAndInventory(unittest.TestCase):
         fixed = [
             'diag-draft-entry-failure', 'diag-draft-field-yes', 'diag-draft-value-no',
             'diag-draft-changed-no', 'diag-draft-keyboard-yes',
+            'diag-draft-first-chunk', 'diag-draft-later-chunk', 'diag-draft-case-only',
+            'diag-draft-shorter', 'diag-draft-longer', 'diag-draft-different-same-length',
+            'diag-draft-exact-after-timeout',
         ]
         observed = ios.public_stages('\n'.join(ios.STAGE_MARKER + stage for stage in [
             *fixed, 'diag-draft-value-PrivateDraftName', 'diag-draft-keyboard-yes/PrivateDraftName',
@@ -855,7 +858,10 @@ class WireAndInventory(unittest.TestCase):
         self.assertIn('let expected = String(letters[..<end])', draft)
         self.assertIn('field.value as? String == expected', draft)
         self.assertIn('let entered = XCTWaiter.wait(for: [changed], timeout: 30) == .completed', draft)
-        self.assertIn('if !entered { draftEntryFailure(field, previous: previous) }', draft)
+        self.assertIn('if !entered {', draft)
+        self.assertIn(
+            'draftEntryFailure(field, previous: previous, expected: expected, firstChunk: start == 0)', draft,
+        )
         self.assertIn('try require(entered, "Exact synthetic draft value was not entered")', draft)
         for attempt in (draft, reopened):
             self.assertIn('app.textFields.matching(identifier: "draft-field:name")', attempt)

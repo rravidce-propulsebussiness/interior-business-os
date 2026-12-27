@@ -172,14 +172,30 @@ final class StandalonePreviewTests: XCTestCase {
         try wait(["Open " + sample, sample])
     }
 
-    private func draftEntryFailure(_ field: XCUIElement, previous: String?) {
+    private func draftEntryFailure(
+        _ field: XCUIElement, previous: String?, expected: String, firstChunk: Bool
+    ) {
         stage("diag-draft-entry-failure")
+        stage(firstChunk ? "diag-draft-first-chunk" : "diag-draft-later-chunk")
         let found = field.exists
         let observed = found ? field.value as? String : nil
         stage(found ? "diag-draft-field-yes" : "diag-draft-field-no")
         stage(observed != nil ? "diag-draft-value-yes" : "diag-draft-value-no")
         stage(observed != nil && observed != previous ? "diag-draft-changed-yes" : "diag-draft-changed-no")
         stage(app.keyboards.firstMatch.exists ? "diag-draft-keyboard-yes" : "diag-draft-keyboard-no")
+        if let observed {
+            if observed == expected {
+                stage("diag-draft-exact-after-timeout")
+            } else if observed.lowercased() == expected.lowercased() {
+                stage("diag-draft-case-only")
+            } else if observed.count < expected.count {
+                stage("diag-draft-shorter")
+            } else if observed.count > expected.count {
+                stage("diag-draft-longer")
+            } else {
+                stage("diag-draft-different-same-length")
+            }
+        }
     }
 
     private func createDraft(_ value: String) throws {
@@ -200,7 +216,9 @@ final class StandalonePreviewTests: XCTestCase {
                 field.value as? String == expected
             }, object: nil)
             let entered = XCTWaiter.wait(for: [changed], timeout: 30) == .completed
-            if !entered { draftEntryFailure(field, previous: previous) }
+            if !entered {
+                draftEntryFailure(field, previous: previous, expected: expected, firstChunk: start == 0)
+            }
             try require(entered, "Exact synthetic draft value was not entered")
         }
         // A subsequent register read and actual process restart independently
