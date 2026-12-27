@@ -1,23 +1,44 @@
 import { useState } from 'react';
 import { useWorkspace } from './WorkspaceProvider';
+import type { ScopedWorkspaceStore } from './workspace-types';
+import { createRegisterPageCache } from './register-page-cache';
 
-// A search can contain customer names or phone numbers. Hide it on the first
-// render of a replacement workspace, before any local query can reuse it.
+type Search = Readonly<{ search: string; offset: number }>;
+const empty: Search = { search: '', offset: 0 };
+const searches = createRegisterPageCache<Search>();
+
+// A search can contain customer names or phone numbers. Only restore it in
+// memory for the same active workspace and the same authorized generation.
 export function useWorkspaceSearch(module: string) {
-  const { store, switching } = useWorkspace();
-  const [query, setQuery] = useState({ store, module, search: '', offset: 0 });
-  const current =
-    !switching && store && query.store === store && query.module === module;
-  const search = current ? query.search : '';
-  const offset = current ? query.offset : 0;
+  const { store, generation, switching, isCurrentScope } = useWorkspace();
+  const [snapshot, setSnapshot] = useState<{
+    store: ScopedWorkspaceStore;
+    module: string;
+    query: Search;
+  } | null>(null);
+  const canRead = (owner: ScopedWorkspaceStore) =>
+    !switching &&
+    owner.isActive() &&
+    isCurrentScope(owner, undefined, generation) &&
+    (owner.can('record:read', module) || owner.can('draft:read', module));
+  const query =
+    store && canRead(store)
+      ? snapshot?.store === store && snapshot.module === module
+        ? snapshot.query
+        : (searches.peek(store, generation, module) ?? empty)
+      : empty;
+  const update = (next: Search) => {
+    if (!store || !canRead(store)) return;
+    searches.remember(store, generation, module, next);
+    setSnapshot({ store, module, query: next });
+  };
   return {
-    search,
-    offset,
+    ...query,
     setSearch(value: string) {
-      setQuery({ store, module, search: value.slice(0, 500), offset: 0 });
+      update({ search: value.slice(0, 500), offset: 0 });
     },
     setOffset(value: number) {
-      setQuery({ store, module, search, offset: Math.max(0, value) });
+      update({ search: query.search, offset: Math.max(0, value) });
     },
   };
 }

@@ -355,12 +355,27 @@ test('switching workspaces hides previous drafts and switching back recovers the
   page,
 }) => {
   await newLead(page, 'Workspace A private draft');
-  await page.goto('/settings');
+  const leads = page.getByRole('link', { name: 'L Leads', exact: true });
+  const settings = page.getByRole('link', {
+    name: 'S Sync & settings',
+    exact: true,
+  });
+  const search = page.getByRole('textbox', { name: 'Search leads' });
+  await leads.click();
+  await search.fill('Workspace A private');
+  await expect(
+    page.getByRole('button', { name: 'Open Workspace A private draft' }),
+  ).toBeVisible();
+  await settings.click();
+  await leads.click();
+  await expect(search).toHaveValue('Workspace A private');
+  await settings.click();
   await page
     .getByRole('button', { name: 'Switch to test workspace B' })
     .click();
   await expect(page.getByText('Active synthetic workspace: B')).toBeVisible();
-  await page.getByRole('link', { name: 'L Leads', exact: true }).click();
+  await leads.click();
+  await expect(search).toHaveValue('');
   await expect(
     page.getByRole('button', { name: 'Open Sample office enquiry' }),
   ).toBeVisible();
