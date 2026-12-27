@@ -827,6 +827,23 @@ class WireAndInventory(unittest.TestCase):
         self.assertIn('heading.waitForExistence(', route)
         self.assertNotIn('app.open(', route)
 
+    def test_fixture_contact_entry_preserves_character_case_and_exact_prefixes(self):
+        root = Path(__file__).resolve().parents[2]
+        fields = (root / 'apps/universal/src/ui/NativeFields.tsx').read_text()
+        editor = (root / 'apps/universal/src/app/modules/[module]/[id].tsx').read_text()
+        input_field = (root / 'apps/universal/src/ui/components.tsx').read_text()
+        swift = (root / 'v3/tests/ios/StandalonePreviewTests.swift').read_text()
+        draft = swift.split('private func createDraft(', 1)[1].split('private func openDraft(', 1)[0]
+        self.assertIn("moduleId === 'leads' || moduleId === 'customers'", editor)
+        self.assertIn("autoCapitalize={verbatim ? 'none' : undefined}", fields)
+        self.assertIn("autoCorrect={verbatim ? false : undefined}", fields)
+        self.assertIn('autoCorrect={autoCorrect}', input_field)
+        self.assertIn('field.typeText(String(letters[start..<end]))', draft)
+        self.assertIn('let expected = String(letters[..<end])', draft)
+        self.assertIn('field.value as? String == expected', draft)
+        self.assertIn('try require(XCTWaiter.wait(for: [changed]', draft)
+        self.assertIn('try wait(["Open " + value, value])', draft)
+
     def test_native_route_identifiers_are_on_the_shared_headings(self):
         root = Path(__file__).resolve().parents[2] / 'apps/universal/src'
         screen = (root / 'ui/components.tsx').read_text()

@@ -180,11 +180,17 @@ final class StandalonePreviewTests: XCTestCase {
         let field = element(["Name *", "Name"], type: .textField)
         try require(field.waitForExistence(timeout: 30) && field.isHittable, "Synthetic draft name field is missing")
         field.tap()
-        field.typeText(value)
-        let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            field.value as? String == value
-        }, object: nil)
-        try require(XCTWaiter.wait(for: [changed], timeout: 30) == .completed, "Exact synthetic draft value was not entered")
+        let letters = Array(value)
+        for start in stride(from: 0, to: letters.count, by: 4) {
+            let end = min(start + 4, letters.count)
+            field.typeText(String(letters[start..<end]))
+            let expected = String(letters[..<end])
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                field.value as? String == expected
+            }, object: nil)
+            try require(XCTWaiter.wait(for: [changed], timeout: 30) == .completed,
+                        "Exact synthetic draft value was not entered")
+        }
         // A subsequent register read and actual process restart independently
         // check persistence; a transient save badge alone is insufficient.
         try wait(["Saved locally · not submitted"])

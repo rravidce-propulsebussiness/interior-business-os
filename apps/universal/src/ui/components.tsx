@@ -128,6 +128,7 @@ export function Field({
   testID,
   secure = false,
   autoCapitalize,
+  autoCorrect,
   keyboardType,
 }: {
   label: string;
@@ -140,6 +141,7 @@ export function Field({
   testID?: string;
   secure?: boolean;
   autoCapitalize?: TextInputProps['autoCapitalize'];
+  autoCorrect?: TextInputProps['autoCorrect'];
   keyboardType?: TextInputProps['keyboardType'];
 }) {
   return (
@@ -153,6 +155,7 @@ export function Field({
         multiline={multiline}
         keyboardType={keyboardType ?? (numeric ? 'decimal-pad' : 'default')}
         autoCapitalize={autoCapitalize ?? (secure ? 'none' : 'sentences')}
+        autoCorrect={autoCorrect}
         secureTextEntry={secure}
         placeholder={placeholder}
         placeholderTextColor={colors.muted}

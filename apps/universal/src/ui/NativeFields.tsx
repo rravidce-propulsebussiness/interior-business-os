@@ -201,12 +201,14 @@ export function NativeFields({
   onChange,
   issues = {},
   readOnlyKeys = [],
+  verbatimKeys = [],
 }: {
   fields: readonly OperationField[];
   values: WorkspaceData;
   onChange(patch: WorkspaceData): void;
   issues?: Readonly<Record<string, string>>;
   readOnlyKeys?: readonly string[];
+  verbatimKeys?: readonly string[];
 }) {
   return (
     <View style={s.fields}>
@@ -320,6 +322,7 @@ export function NativeFields({
                 )}
               </View>
             );
+          const verbatim = verbatimKeys.includes(field.key);
           return (
             <Field
               key={field.key}
@@ -332,6 +335,8 @@ export function NativeFields({
               onChange={change}
               multiline={field.type === 'textarea'}
               numeric={field.type === 'decimal' || field.type === 'integer'}
+              autoCapitalize={verbatim ? 'none' : undefined}
+              autoCorrect={verbatim ? false : undefined}
               placeholder={field.type === 'date' ? 'YYYY-MM-DD' : undefined}
               error={issues[field.key]}
             />

@@ -22,8 +22,10 @@ async function newLead(page: Page, name: string) {
     .getByRole('button', { name: 'New local draft', exact: true })
     .click();
   await saved(page);
-  await page.getByRole('textbox', { name: /^Name/ }).fill(name);
+  const field = page.getByRole('textbox', { name: /^Name/ });
+  await field.fill(name);
   await saved(page);
+  await expect(field).toHaveValue(name);
 }
 
 test('shared desktop and mobile workspace renders without runtime errors or page overflow', async ({

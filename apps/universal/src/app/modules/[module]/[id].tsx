@@ -152,6 +152,11 @@ function RecordEditor({ moduleId, id }: { moduleId: string; id: string }) {
               fields={definition.fields}
               values={data}
               issues={review?.issues ?? contactIssues(moduleId, data)}
+              verbatimKeys={
+                moduleId === 'leads' || moduleId === 'customers'
+                  ? ['name']
+                  : undefined
+              }
               onChange={update}
             />
           ) : Object.keys(data).length ? (
