@@ -77,9 +77,9 @@ const observations = {
     'Verify authorized lead changes, recovery and reconnect on staging',
   ],
   cutlist: [
-    'Board coverage, grain rotation and separation of sheet finishes',
-    'local',
-    'apps/universal/src/data/board-coverage.test.mjs',
+    'Offline laminate presets for carcass and shutters, generated panels and factory label PDFs',
+    'browser',
+    '52145141295',
     'Verify cut quantities, factory labels and machining on target devices',
   ],
   settings: [
@@ -113,9 +113,9 @@ const observations = {
     'Verify stock posting, balance reconciliation and retry receipts',
   ],
   whatsapp: [
-    'Inbox filtering and attachment placeholder display',
-    'local',
-    'apps/universal/src/data/whatsapp-presentation.test.mjs',
+    'Staging inbox filters survive opening a thread and returning, with scope changes clearing the prior view',
+    'browser',
+    '52147404998',
     'Verify authorized line access, delivery and offline replay',
   ],
   project_milestones: [
@@ -137,9 +137,9 @@ const observations = {
     'Verify final approval, permissions and durable server receipts',
   ],
   boq: [
-    'Offline quotation-floor import, concrete mix selection and measured openings deducted from masonry and plaster',
+    'Offline quotation-floor import, concrete mix selection, measured openings and measured or excluded room flooring',
     'browser',
-    '52140342191',
+    '52147041420',
     'Verify complete pricing, material and labour calculations',
   ],
   finance: [
@@ -155,9 +155,9 @@ const observations = {
     'Verify expense posting, attachments and reconciliation',
   ],
   payments: [
-    'Payment draft direction and method',
-    'local',
-    'apps/universal/src/data/finance-draft.test.mjs',
+    'Offline payment drafts reopen from the saved project stage and retain the entered amount and method',
+    'browser',
+    '52145141295',
     'Verify authorization and server confirmation',
   ],
   reports: [

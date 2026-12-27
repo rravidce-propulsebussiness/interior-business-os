@@ -1,5 +1,8 @@
 import { boqSections, readableBoq } from '../data/boq-report';
-import { doorOpeningFields } from '../data/boq-floor-counts';
+import {
+  doorOpeningFields,
+  measuredFinishFields,
+} from '../data/boq-floor-counts';
 import { sourceQuotationId } from '../data/estimate-drafts';
 import {
   appendFloor,
@@ -496,6 +499,23 @@ export function BoqEditor({ id }: { id: string }) {
                 )
               }
             />
+          </Card>
+          <Card title="Staircase and railing measurements">
+            <View style={ui.row}>
+              {measuredFinishFields.map(([key, label]) => (
+                <Field
+                  key={key}
+                  label={label}
+                  numeric
+                  value={String(measurements[key] ?? '')}
+                  onChange={(value) => editFloor(measurementFloor, key, value)}
+                />
+              ))}
+            </View>
+            <Text style={ui.muted}>
+              Leave granite blank for a preliminary estimate. Enter zero to
+              omit it. Railing is included when a measured length is entered.
+            </Text>
           </Card>
           <BoqKitchenEditor
             value={measurements.kitchenSchedule}

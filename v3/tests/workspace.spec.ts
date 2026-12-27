@@ -1274,6 +1274,40 @@ test('room flooring uses room measurements and can be excluded offline', async (
   await context.setOffline(false);
 });
 
+test('offline BOQs use measured staircase granite and railing quantities', async ({
+  page,
+  context,
+}) => {
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const field = (name: string) =>
+    page.getByRole('textbox', { name, exact: true });
+  const granite = field('Staircase granite (sqft)');
+  const railing = field('Staircase and balcony railing (ft)');
+  const finish = page.getByText('Staircase granite', { exact: true });
+  const rail = page.getByText('SS railing', { exact: true });
+  await page.goto('/boq');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await button('Edit measurements for floor 1').click();
+  await granite.fill('20');
+  await railing.fill('12.5');
+  await button('Generate quantities').click();
+  await expect(finish.locator('..')).toContainText('21 sqft');
+  await expect(rail.locator('..')).toContainText('12.5 running_ft');
+  await expect(page.getByText('Local draft', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(rail.locator('..')).toContainText('12.5 running_ft');
+  await button('Edit measurements for floor 1').click();
+  await expect(granite).toHaveValue('20');
+  await granite.fill('0');
+  await railing.fill('0');
+  await button('Generate quantities').click();
+  await expect(finish).toHaveCount(0);
+  await expect(rail).toHaveCount(0);
+  await context.setOffline(false);
+});
+
 test('a conflicting quotation keeps unsaved edits until confirmed discard', async ({
   page,
   context,

@@ -6,6 +6,7 @@ import {
   boqBathroomSchedules,
   boqEstimateRows,
   boqFloorCounts,
+  boqMeasuredFinishes,
   boqOpeningSchedules,
 } from '../data/boq-floor-counts';
 import { cutlistUnitFinish } from '../data/cutlist-unit-finish';
@@ -103,6 +104,7 @@ export function constructionBoq(data: WorkspaceData) {
   const floors = boqFloorCounts(kitchens.measuredRows, FLOOR_COUNT_FIELDS);
   const walls = boqWalls(kitchens.measuredRows, parseFeet);
   const roomFlooring = boqRoomFlooring(kitchens.measuredRows, parseFeet);
+  const measuredFinishes = boqMeasuredFinishes(kitchens.measuredRows);
   const finishes = Object.fromEntries(
     floorsFromQuote(details).map(({ name }) => {
       const rooms = roomFlooring.get(name);
@@ -115,6 +117,7 @@ export function constructionBoq(data: WorkspaceData) {
           kitchenMeasurements: kitchens.schedules.get(name),
           rooms,
           excludeRoomFlooring: rooms?.length === 0,
+          ...measuredFinishes.get(name),
         },
       ];
     }),

@@ -4,6 +4,7 @@ import {
   boqBathroomSchedules,
   boqEstimateRows,
   boqFloorCounts,
+  boqMeasuredFinishes,
   boqOpeningSchedules,
 } from './boq-floor-counts.ts';
 
@@ -24,6 +25,8 @@ test('the strict quotation parser receives only its own floor fields', () => {
     bathroomSchedule: '6×5',
     roomFlooringSchedule: 'Living room = 12 × 10',
     roomFlooringExcluded: false,
+    staircaseGraniteSqft: '20',
+    railingFeet: '12.5',
   };
   assert.deepEqual(boqEstimateRows([measurements], fields), [geometry]);
   assert.equal(measurements.count_windows, '0');
@@ -56,6 +59,39 @@ test('counts from measured sections of a shared floor are summed', () => {
       fields,
     ),
     { Ground: { windows: 4 } },
+  );
+});
+
+test('measured stair finishes preserve independent areas, lengths and zeros', () => {
+  const finishes = boqMeasuredFinishes([
+    floor('Ground', { staircaseGraniteSqft: '20.05', railingFeet: '12.05' }),
+    floor('Ground', { staircaseGraniteSqft: '0', railingFeet: '10.10' }),
+    floor('First', { staircaseGraniteSqft: '0' }),
+    floor('Second'),
+  ]);
+  assert.deepEqual(finishes.get('Ground'), {
+    staircaseGraniteSqft: 20.05,
+    railingFeet: 22.15,
+  });
+  assert.deepEqual(finishes.get('First'), { staircaseGraniteSqft: 0 });
+  assert.deepEqual(finishes.get('Second'), {});
+});
+
+test('missing sections and out-of-range rail measurements are rejected', () => {
+  for (const value of [undefined, '2.501', '1e2', '-10', '501', 20])
+    assert.throws(() =>
+      boqMeasuredFinishes([
+        floor('Ground', { railingFeet: '0' }),
+        floor('Ground', { railingFeet: value }),
+      ]),
+    );
+  assert.throws(
+    () =>
+      boqMeasuredFinishes([
+        floor('Ground', { railingFeet: '250' }),
+        floor('Ground', { railingFeet: '250.01' }),
+      ]),
+    /cannot exceed 500/,
   );
 });
 

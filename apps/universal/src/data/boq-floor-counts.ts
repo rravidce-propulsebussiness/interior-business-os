@@ -13,6 +13,11 @@ export const doorOpeningFields = [
   ['rollingShutters', 'Rolling shutter'],
 ] as const;
 
+export const measuredFinishFields = [
+  ['staircaseGraniteSqft', 'Staircase granite (sqft)', 100000],
+  ['railingFeet', 'Staircase and balcony railing (ft)', 500],
+] as const;
+
 export function boqEstimateRows(
   rows: JsonValue | undefined,
   fields: readonly CountField[],
@@ -25,6 +30,7 @@ export function boqEstimateRows(
   countKeys.add('bathroomSchedule');
   countKeys.add('roomFlooringSchedule');
   countKeys.add('roomFlooringExcluded');
+  for (const [key] of measuredFinishFields) countKeys.add(key);
   for (const [key] of doorOpeningFields) countKeys.add(key + 'Schedule');
   return rows.map((row) =>
     row && typeof row === 'object' && !Array.isArray(row)
@@ -35,19 +41,22 @@ export function boqEstimateRows(
   );
 }
 
-export function boqFloorCounts(
-  rows: readonly FloorInput[],
-  fields: readonly CountField[],
-) {
+function floorSections(rows: readonly FloorInput[]) {
   const levels = new Map<string, WorkspaceData[]>();
   for (const { floor, inputs } of rows) {
     const group = levels.get(floor) ?? [];
     group.push(inputs);
     levels.set(floor, group);
   }
+  return levels;
+}
 
+export function boqFloorCounts(
+  rows: readonly FloorInput[],
+  fields: readonly CountField[],
+) {
   return Object.fromEntries(
-    [...levels].map(([floor, group]) => {
+    [...floorSections(rows)].map(([floor, group]) => {
       const counts: [string, number][] = [];
       for (const [key, label] of fields) {
         const values = group.map((inputs) => inputs['count_' + key] ?? '');
@@ -73,6 +82,33 @@ export function boqFloorCounts(
       return [floor, Object.fromEntries(counts)];
     }),
   );
+}
+
+export function boqMeasuredFinishes(rows: readonly FloorInput[]) {
+  type Finishes = Partial<
+    Record<(typeof measuredFinishFields)[number][0], number>
+  >;
+  const finishes = new Map<string, Finishes>();
+  for (const [floor, group] of floorSections(rows)) {
+    const values: Finishes = {};
+    for (const [key, label, max] of measuredFinishFields) {
+      const input = group.map((row) => row[key] ?? '');
+      if (input.every((value) => value === '')) continue;
+      let total = 0;
+      for (const value of input) {
+        if (typeof value !== 'string' || !/^\d+(?:\.\d{1,2})?$/.test(value))
+          throw new Error(
+            `Enter ${label} or zero for every section of ${floor}.`,
+          );
+        total += Math.round(Number(value) * 100);
+      }
+      if (total > max * 100)
+        throw new Error(`${label} cannot exceed ${max} on ${floor}.`);
+      values[key] = total / 100;
+    }
+    finishes.set(floor, values);
+  }
+  return finishes;
 }
 
 function readSizeSchedules(
