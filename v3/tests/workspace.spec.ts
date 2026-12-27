@@ -912,6 +912,22 @@ test('offline quotation floors replace BOQ inputs only after confirmation', asyn
   await expect(page.getByText(/Generated from 2 floor/)).toHaveCount(0);
   await button('Generate quantities').click();
   await expect(page.getByText(/Generated from 2 floor/)).toBeVisible();
+  const plaster = page.getByText('Cement (plaster)', { exact: true });
+  await expect(plaster).toHaveCount(2);
+  const singleCoat = await plaster.first().locator('..').innerText();
+  const secondCoat = page.getByRole('switch', {
+    name: 'Internal plaster second coat',
+  });
+  await expect(secondCoat).not.toBeChecked();
+  await secondCoat.click();
+  await expect(plaster).toHaveCount(0);
+  await button('Generate quantities').click();
+  await expect(plaster).toHaveCount(2);
+  await expect(plaster.first().locator('..')).not.toHaveText(singleCoat);
+  await expect(page.getByText('Local draft', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(secondCoat).toBeChecked();
+  await expect(plaster).toHaveCount(2);
   await button('Remove floor 2').click();
   await expect(page.getByText(/Generated from 2 floor/)).toHaveCount(0);
   await context.setOffline(false);
@@ -1015,9 +1031,7 @@ test('an offline construction schedule stays pinned to the project revision', as
   await expect(original).toBeVisible();
   await page.reload();
   await expect(original).toBeVisible();
-  await expect(
-    page.getByText('Handover · 80% · ₹17,28,000.00'),
-  ).toBeVisible();
+  await expect(page.getByText('Handover · 80% · ₹17,28,000.00')).toBeVisible();
   await context.setOffline(false);
 });
 

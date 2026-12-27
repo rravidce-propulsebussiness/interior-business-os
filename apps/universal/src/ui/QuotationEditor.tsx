@@ -324,7 +324,9 @@ export function QuotationEditor({ id }: { id: string }) {
                     secondary
                     onPress={() =>
                       update({
-                        paymentPlan: paymentInputs.filter((_, i) => i !== index),
+                        paymentPlan: paymentInputs.filter(
+                          (_, i) => i !== index,
+                        ),
                       })
                     }
                   />

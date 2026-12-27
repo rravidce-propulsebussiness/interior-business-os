@@ -191,6 +191,10 @@ export function BoqEditor({ id }: { id: string }) {
   const { data, update, ready, status } = draft;
   const [error, setError] = useState('');
   const readyMix = data.readyMixConcrete !== 0;
+  const plasterFields = [
+    ['internalPlasterCoats', 'Internal plaster second coat'],
+    ['externalPlasterCoats', 'External plaster second coat'],
+  ] as const;
   const rows = (Array.isArray(data.rows) ? data.rows : []) as WorkspaceData[];
   const result = readableBoq(data.result);
   function changeFloors(
@@ -271,6 +275,25 @@ export function BoqEditor({ id }: { id: string }) {
             }}
           />
         </View>
+      </Card>
+      <Card title="Plaster coats">
+        <Text style={ui.muted}>
+          Applies to all floors. Material takeoff follows the wall areas.
+        </Text>
+        {plasterFields.map(([key, label]) => (
+          <View key={key} style={ui.row}>
+            <Text style={{ ...ui.body, flex: 1 }}>{label}</Text>
+            <Switch
+              accessibilityLabel={label}
+              disabled={!ready}
+              value={data[key] === 2}
+              onValueChange={(enabled) => {
+                setError('');
+                update({ [key]: enabled ? 2 : 1, result: null });
+              }}
+            />
+          </View>
+        ))}
       </Card>
       {ready && status === 'saved' && !draft.hasUnsavedInput && (
         <QuotationImport quotationId={quotationId} apply={changeFloors} />
@@ -377,7 +400,17 @@ export function BoqEditor({ id }: { id: string }) {
               document={{
                 title: String(data.title || 'Construction BOQ draft'),
                 subtitle: `${result.floors.length} floor(s) · Slab ${String(data.slabThicknessIn ?? '5')} in · ${readyMix ? 'Ready-mix' : 'Site mix'} · Preliminary quantities`,
-                sections: boqSections(result),
+                sections: [
+                  ...boqSections(result),
+                  {
+                    heading: 'Plaster specification',
+                    columns: ['Location', 'Coats'],
+                    rows: [
+                      ['Internal', data.internalPlasterCoats === 2 ? 2 : 1],
+                      ['External', data.externalPlasterCoats === 2 ? 2 : 1],
+                    ],
+                  },
+                ],
                 footer:
                   'Local draft. Structural quantities require the approved design and bar-bending schedule before execution.',
               }}

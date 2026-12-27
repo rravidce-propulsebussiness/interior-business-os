@@ -2,7 +2,10 @@ import { assertBoardCoverage } from '../data/board-coverage';
 import { cutlistUnitFinish } from '../data/cutlist-unit-finish';
 import { boqSlab } from '../data/floor-rows';
 import { calculateSftEstimate } from '@business-os/core/sft-quotation';
-import { generateQuotationBoq } from '@business-os/core/construction-boq';
+import {
+  floorsFromQuote,
+  generateQuotationBoq,
+} from '@business-os/core/construction-boq';
 import {
   manualLine,
   manualLineInputSchema,
@@ -65,11 +68,21 @@ export function interiorQuote(data: WorkspaceData) {
   return { lines, totals };
 }
 export function constructionBoq(data: WorkspaceData) {
+  const details = constructionQuote({
+    ...data,
+    slabThicknessIn: boqSlab(data.slabThicknessIn),
+  });
+  const internalPlasterCoats = data.internalPlasterCoats === 2 ? 2 : 1;
+  const externalPlasterCoats = data.externalPlasterCoats === 2 ? 2 : 1;
+  const finishes = Object.fromEntries(
+    floorsFromQuote(details).map(({ name }) => [
+      name,
+      { internalPlasterCoats, externalPlasterCoats },
+    ]),
+  );
   return generateQuotationBoq({
-    details: constructionQuote({
-      ...data,
-      slabThicknessIn: boqSlab(data.slabThicknessIn),
-    }),
+    details,
+    counts: { finishes },
     settings: { readyMixConcrete: data.readyMixConcrete === 0 ? 0 : 1 },
     stageColumns: true,
     splitBeamSlab: true,
