@@ -1,4 +1,5 @@
 import { boqSections, readableBoq } from '../data/boq-report';
+import { boqAllowanceRows, reviewBoqAllowances } from '../data/boq-allowances';
 import {
   doorOpeningFields,
   measuredFinishFields,
@@ -33,6 +34,7 @@ import type {
   WorkspaceData,
 } from '../data/workspace-types';
 import { DocumentActions } from '../ui/DocumentActions';
+import { BoqAllowances } from './BoqAllowances';
 import { BoqKitchenEditor } from './BoqKitchenEditor';
 import { BoqWallEditor } from './BoqWallEditor';
 import { useScopedTask } from './useScopedTask';
@@ -215,6 +217,7 @@ export function BoqEditor({ id }: { id: string }) {
       ? FLOOR_COUNT_FIELDS
       : FLOOR_COUNT_FIELDS.filter(([key]) => key !== 'kitchens');
   const result = readableBoq(data.result);
+  const allowances = reviewBoqAllowances(data.allowances);
   function changeFloors(
     next: WorkspaceData[],
     title?: string,
@@ -536,6 +539,14 @@ export function BoqEditor({ id }: { id: string }) {
         Structural allowances are preliminary estimates. A structural engineer’s
         approved design and bar-bending schedule remain necessary for execution.
       </Notice>
+      {ready && (
+        <BoqAllowances
+          rows={boqAllowanceRows(data.allowances)}
+          change={(draftRows) => update({ allowances: draftRows })}
+          total={allowances.total}
+          issue={allowances.issue}
+        />
+      )}
       {data.result != null && !result && (
         <Notice error>
           Saved quantities are incomplete. Check the floor inputs and generate
@@ -569,12 +580,13 @@ export function BoqEditor({ id }: { id: string }) {
               </Text>
             ))}
             <DocumentActions
-              disabled={!ready || status !== 'saved'}
+              disabled={!ready || status !== 'saved' || !!allowances.issue}
               document={{
                 title: String(data.title || 'Construction BOQ draft'),
                 subtitle: `${result.floors.length} floor(s) · Slab ${String(data.slabThicknessIn ?? '5')} in · ${readyMix ? 'Ready-mix' : 'Site mix'} · Preliminary quantities`,
                 sections: [
                   ...boqSections(result),
+                  ...(allowances.section ? [allowances.section] : []),
                   {
                     heading: 'Plaster specification',
                     columns: ['Location', 'Coats'],

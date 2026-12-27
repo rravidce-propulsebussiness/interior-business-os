@@ -1308,6 +1308,50 @@ test('offline BOQs use measured staircase granite and railing quantities', async
   await context.setOffline(false);
 });
 
+test('offline BOQ allowances retain exact amounts and appear in the draft PDF', async ({
+  page,
+  context,
+}) => {
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const field = (name: string) =>
+    page.getByRole('textbox', { name, exact: true });
+  const print = button('Print draft / save PDF');
+  await page.goto('/boq');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await button('Add miscellaneous allowance').click();
+  await field('Allowance 1 stage').fill('Finishes');
+  await field('Allowance 1 description').fill('Protection');
+  await field('Allowance 1 amount (INR)').fill('12.345');
+  await button('Generate quantities').click();
+  await expect(print).toBeDisabled();
+  await field('Allowance 1 amount (INR)').fill('12.35');
+  await button('Add miscellaneous allowance').click();
+  await field('Allowance 2 stage').fill('Handover');
+  await field('Allowance 2 description').fill('Cleaning');
+  await field('Allowance 2 amount (INR)').fill('0.65');
+  const total = page.getByText('Draft allowance total · INR 13.00');
+  await expect(total).toBeVisible();
+  await expect(print).toBeEnabled();
+  await page.reload();
+  await expect(total).toBeVisible();
+  await expect(field('Allowance 1 amount (INR)')).toHaveValue('12.35');
+  await button('Generate quantities').click();
+  await expect(total).toBeVisible();
+  const opened = page.waitForEvent('popup');
+  await print.click();
+  const printPage = await opened;
+  await expect(
+    printPage.getByRole('row', { name: 'Finishes Protection INR 12.35' }),
+  ).toBeVisible();
+  await expect(
+    printPage.getByRole('row', { name: 'Handover Cleaning INR 0.65' }),
+  ).toBeVisible();
+  await printPage.close();
+  await context.setOffline(false);
+});
+
 test('a conflicting quotation keeps unsaved edits until confirmed discard', async ({
   page,
   context,
