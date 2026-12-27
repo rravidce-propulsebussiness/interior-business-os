@@ -23,6 +23,8 @@ export function boqEstimateRows(
   countKeys.add('wallSchedule');
   countKeys.add('kitchenSchedule');
   countKeys.add('bathroomSchedule');
+  countKeys.add('roomFlooringSchedule');
+  countKeys.add('roomFlooringExcluded');
   for (const [key] of doorOpeningFields) countKeys.add(key + 'Schedule');
   return rows.map((row) =>
     row && typeof row === 'object' && !Array.isArray(row)

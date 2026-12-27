@@ -1,6 +1,7 @@
 import { assertBoardCoverage } from '../data/board-coverage';
 import { boqWalls } from '../data/boq-walls';
 import { boqKitchenMeasures } from '../data/boq-kitchens';
+import { boqRoomFlooring } from '../data/boq-room-flooring';
 import {
   boqBathroomSchedules,
   boqEstimateRows,
@@ -101,16 +102,22 @@ export function constructionBoq(data: WorkspaceData) {
   const kitchens = boqKitchenMeasures(bathrooms.measuredRows);
   const floors = boqFloorCounts(kitchens.measuredRows, FLOOR_COUNT_FIELDS);
   const walls = boqWalls(kitchens.measuredRows, parseFeet);
+  const roomFlooring = boqRoomFlooring(kitchens.measuredRows, parseFeet);
   const finishes = Object.fromEntries(
-    floorsFromQuote(details).map(({ name }) => [
-      name,
-      {
-        internalPlasterCoats,
-        externalPlasterCoats,
-        bathroomSizes: bathrooms.schedules.get(name),
-        kitchenMeasurements: kitchens.schedules.get(name),
-      },
-    ]),
+    floorsFromQuote(details).map(({ name }) => {
+      const rooms = roomFlooring.get(name);
+      return [
+        name,
+        {
+          internalPlasterCoats,
+          externalPlasterCoats,
+          bathroomSizes: bathrooms.schedules.get(name),
+          kitchenMeasurements: kitchens.schedules.get(name),
+          rooms,
+          excludeRoomFlooring: rooms?.length === 0,
+        },
+      ];
+    }),
   );
   return generateQuotationBoq({
     details,

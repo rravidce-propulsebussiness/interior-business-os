@@ -22,6 +22,8 @@ test('the strict quotation parser receives only its own floor fields', () => {
     windowSchedule: '2×4×5',
     mainDoorsSchedule: '1×3×8',
     bathroomSchedule: '6×5',
+    roomFlooringSchedule: 'Living room = 12 × 10',
+    roomFlooringExcluded: false,
   };
   assert.deepEqual(boqEstimateRows([measurements], fields), [geometry]);
   assert.equal(measurements.count_windows, '0');

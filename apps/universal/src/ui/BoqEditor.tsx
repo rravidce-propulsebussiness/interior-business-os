@@ -463,6 +463,40 @@ export function BoqEditor({ id }: { id: string }) {
             Enter length and width in feet for each bathroom, separated by a
             comma. Leave the sizes blank and enter zero bathrooms to omit them.
           </Text>
+          <Card title="Room flooring">
+            {measurements.roomFlooringExcluded !== true && (
+              <>
+                <Field
+                  label="Room flooring measurements"
+                  value={String(measurements.roomFlooringSchedule ?? '')}
+                  placeholder="Living room = 12 × 10"
+                  multiline
+                  onChange={(value) =>
+                    editFloor(measurementFloor, 'roomFlooringSchedule', value)
+                  }
+                />
+                <Text style={ui.muted}>
+                  Enter one room per line with its length and width in feet.
+                  Leave blank to estimate room tiles from the floor area.
+                </Text>
+              </>
+            )}
+            <Button
+              title={
+                measurements.roomFlooringExcluded === true
+                  ? 'Include room flooring'
+                  : 'Exclude room flooring'
+              }
+              secondary
+              onPress={() =>
+                editFloor(
+                  measurementFloor,
+                  'roomFlooringExcluded',
+                  measurements.roomFlooringExcluded !== true,
+                )
+              }
+            />
+          </Card>
           <BoqKitchenEditor
             value={measurements.kitchenSchedule}
             change={(kitchens) =>
