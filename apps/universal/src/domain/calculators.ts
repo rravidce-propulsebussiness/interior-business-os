@@ -1,5 +1,6 @@
 import { assertBoardCoverage } from '../data/board-coverage';
 import { boqWalls } from '../data/boq-walls';
+import { boqKitchenMeasures } from '../data/boq-kitchens';
 import {
   boqEstimateRows,
   boqFloorCounts,
@@ -84,12 +85,6 @@ export function constructionBoq(data: WorkspaceData) {
   });
   const internalPlasterCoats = data.internalPlasterCoats === 2 ? 2 : 1;
   const externalPlasterCoats = data.externalPlasterCoats === 2 ? 2 : 1;
-  const finishes = Object.fromEntries(
-    floorsFromQuote(details).map(({ name }) => [
-      name,
-      { internalPlasterCoats, externalPlasterCoats },
-    ]),
-  );
   const rows = data.rows as WorkspaceData[];
   const { measuredRows, windowSizes, doorSizes } = boqOpeningSchedules(
     details.rows.flatMap((row, index) =>
@@ -100,8 +95,19 @@ export function constructionBoq(data: WorkspaceData) {
     ),
     parseOpenings,
   );
-  const floors = boqFloorCounts(measuredRows, FLOOR_COUNT_FIELDS);
-  const walls = boqWalls(measuredRows, parseFeet);
+  const kitchens = boqKitchenMeasures(measuredRows);
+  const floors = boqFloorCounts(kitchens.measuredRows, FLOOR_COUNT_FIELDS);
+  const walls = boqWalls(kitchens.measuredRows, parseFeet);
+  const finishes = Object.fromEntries(
+    floorsFromQuote(details).map(({ name }) => [
+      name,
+      {
+        internalPlasterCoats,
+        externalPlasterCoats,
+        kitchenMeasurements: kitchens.schedules.get(name),
+      },
+    ]),
+  );
   return generateQuotationBoq({
     details,
     counts: { finishes, floors, windowSizes, doorSizes, walls },

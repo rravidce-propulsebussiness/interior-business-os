@@ -30,6 +30,7 @@ import type {
   WorkspaceData,
 } from '../data/workspace-types';
 import { DocumentActions } from '../ui/DocumentActions';
+import { BoqKitchenEditor } from './BoqKitchenEditor';
 import { BoqWallEditor } from './BoqWallEditor';
 import { useScopedTask } from './useScopedTask';
 import {
@@ -206,6 +207,10 @@ export function BoqEditor({ id }: { id: string }) {
   const rows = (Array.isArray(data.rows) ? data.rows : []) as WorkspaceData[];
   const measurements =
     measurementFloor === null ? undefined : rows[measurementFloor];
+  const countFields =
+    measurements?.kitchenSchedule == null
+      ? FLOOR_COUNT_FIELDS
+      : FLOOR_COUNT_FIELDS.filter(([key]) => key !== 'kitchens');
   const result = readableBoq(data.result);
   function changeFloors(
     next: WorkspaceData[],
@@ -429,8 +434,9 @@ export function BoqEditor({ id }: { id: string }) {
             <View key={group} style={{ gap: 12 }}>
               <Text style={ui.section}>{group}</Text>
               <View style={ui.row}>
-                {FLOOR_COUNT_FIELDS.filter((field) => field[2] === group).map(
-                  ([key, label]) => (
+                {countFields
+                  .filter((field) => field[2] === group)
+                  .map(([key, label]) => (
                     <Field
                       key={key}
                       label={label}
@@ -440,11 +446,16 @@ export function BoqEditor({ id }: { id: string }) {
                         editFloor(measurementFloor, 'count_' + key, value)
                       }
                     />
-                  ),
-                )}
+                  ))}
               </View>
             </View>
           ))}
+          <BoqKitchenEditor
+            value={measurements.kitchenSchedule}
+            change={(kitchens) =>
+              editFloor(measurementFloor, 'kitchenSchedule', kitchens)
+            }
+          />
           <BoqWallEditor
             value={measurements.wallSchedule}
             change={(walls) =>

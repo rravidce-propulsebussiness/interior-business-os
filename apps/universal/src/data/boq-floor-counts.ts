@@ -21,6 +21,7 @@ export function boqEstimateRows(
   const countKeys = new Set(fields.map(([key]) => 'count_' + key));
   countKeys.add('windowSchedule');
   countKeys.add('wallSchedule');
+  countKeys.add('kitchenSchedule');
   for (const [key] of doorOpeningFields) countKeys.add(key + 'Schedule');
   return rows.map((row) =>
     row && typeof row === 'object' && !Array.isArray(row)

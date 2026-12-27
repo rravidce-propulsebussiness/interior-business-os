@@ -1109,6 +1109,55 @@ test('measured walls deduct windows and doors from masonry and plaster offline',
   await context.setOffline(false);
 });
 
+test('measured kitchen quantities change independently offline', async ({
+  page,
+  context,
+}) => {
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const field = (name: string) =>
+    page.getByRole('textbox', { name, exact: true });
+  await page.goto('/boq');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await button('Edit measurements for floor 1').click();
+  for (const [i, length, depth] of [
+    [1, '10', '2'],
+    [2, '12', '2.5'],
+  ] as const) {
+    await button('Add measured kitchen').click();
+    await field(`Kitchen ${i} platform length (ft)`).fill(length);
+    await field(`Kitchen ${i} platform depth (ft)`).fill(depth);
+    await field(`Kitchen ${i} wall tile length (ft)`).fill('8');
+    await field(`Kitchen ${i} wall tile height (ft)`).fill('2');
+  }
+  await button('Generate quantities').click();
+  const kitchen = page
+    .getByRole('heading', { name: 'Ground floor: kitchen' })
+    .locator('..');
+  const granite = kitchen
+    .getByText('Kitchen platform granite', { exact: true })
+    .locator('..');
+  const sinks = kitchen
+    .getByText('Kitchen sink', { exact: true })
+    .locator('..');
+  await expect(granite).toContainText('52.5 sqft');
+  await expect(sinks).toContainText('2 each');
+  await button('Remove kitchen 1').click();
+  await button('Generate quantities').click();
+  await expect(granite).toContainText('31.5 sqft');
+  await expect(sinks).toContainText('1 each');
+  await expect(page.getByText('Local draft', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(sinks).toContainText('1 each');
+  await button('Edit measurements for floor 1').click();
+  await expect(field('Kitchen 1 name')).toHaveValue('Kitchen 2');
+  await button('Remove kitchen 1').click();
+  await button('Generate quantities').click();
+  await expect(kitchen).toHaveCount(0);
+  await context.setOffline(false);
+});
+
 test('a conflicting quotation keeps unsaved edits until confirmed discard', async ({
   page,
   context,
