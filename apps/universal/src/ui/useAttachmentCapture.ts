@@ -8,9 +8,11 @@ export function useAttachmentCapture(target?: AttachmentTarget) {
       ? ''
       : 'financeDraftId' in target
         ? JSON.stringify([target.financeModule, target.financeDraftId])
-        : 'diaryId' in target
-          ? JSON.stringify(['diary', target.diaryId])
-          : JSON.stringify([target.projectId, target.milestoneId]),
+        : 'agreementProjectId' in target
+          ? JSON.stringify(['agreement', target.agreementProjectId])
+          : 'diaryId' in target
+            ? JSON.stringify(['diary', target.diaryId])
+            : JSON.stringify([target.projectId, target.milestoneId]),
   );
 
   async function capture(photo: boolean) {
@@ -26,6 +28,14 @@ export function useAttachmentCapture(target?: AttachmentTarget) {
           )
         : await operation.devices.pickDocuments();
       operation.assertCurrent();
+      if (
+        target &&
+        'agreementProjectId' in target &&
+        selected.some(({ mimeType }) => mimeType !== 'application/pdf')
+      ) {
+        message = 'Choose PDF files for the project agreement.';
+        return;
+      }
       for (const attachment of selected) {
         operation.assertCurrent();
         await rememberAttachment(operation.store, attachment, target);

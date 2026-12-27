@@ -1,6 +1,7 @@
 import { router, type Href } from 'expo-router';
 import { SiteDiary } from './SiteDiary';
 import { ProjectLink } from './ProjectLink';
+import { ProjectAgreement } from './ProjectAgreement';
 import { Text } from 'react-native';
 import { reviewPaymentPlan } from '../data/draft-payment-plan';
 import { projectSource, readProjectSource } from '../data/project-source';
@@ -106,6 +107,12 @@ export function ProjectDraft({ quoteId }: { quoteId: string }) {
             onChange={(notes) => update({ notes })}
           />
         </Card>
+      )}
+      {ready && linked && store?.can('draft:write', 'attachments') && (
+        <ProjectAgreement
+          projectId={'project-' + quoteId}
+          saved={status === 'saved'}
+        />
       )}
       {ready && linked && (
         <ProjectTimeline

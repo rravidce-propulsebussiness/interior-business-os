@@ -6,6 +6,10 @@ import { View } from 'react-native';
 import { useWorkspace } from '../data/WorkspaceProvider';
 import { sameScope } from '../data/outbox';
 import {
+  projectAgreementFields,
+  type ProjectAgreementTarget,
+} from '../data/project-agreement';
+import {
   diaryAttachmentFields,
   type DiaryAttachmentTarget,
 } from '../data/site-diary';
@@ -19,7 +23,10 @@ import { Button, Notice, ui } from './components';
 import { useScopedTask } from './useScopedTask';
 
 export type AttachmentTarget =
-  EvidenceTarget | DiaryAttachmentTarget | FinanceAttachmentTarget;
+  | EvidenceTarget
+  | DiaryAttachmentTarget
+  | FinanceAttachmentTarget
+  | ProjectAgreementTarget;
 
 export async function rememberAttachment(
   store: NonNullable<ReturnType<typeof useWorkspace>['store']>,
@@ -35,9 +42,11 @@ export async function rememberAttachment(
   const association =
     target && 'financeDraftId' in target
       ? await financeAttachmentFields(store, target)
-      : target && 'diaryId' in target
-        ? diaryAttachmentFields(target)
-        : evidenceFields(target);
+      : target && 'agreementProjectId' in target
+        ? await projectAgreementFields(store, target, attachment.mimeType)
+        : target && 'diaryId' in target
+          ? diaryAttachmentFields(target)
+          : evidenceFields(target);
   await store.saveDraft(
     'attachments',
     attachment.id,

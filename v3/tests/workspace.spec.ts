@@ -1211,6 +1211,54 @@ test('an offline construction schedule stays pinned to the project revision', as
   await context.setOffline(false);
 });
 
+test('project agreement PDFs are optional, scoped and recoverable offline', async ({
+  page,
+  context,
+}) => {
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  await page.goto('/quotations');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await button('Link customer').click();
+  await button('Select Sample customer A').click();
+  await button('Open project draft').click();
+  await button('Create linked project draft').click();
+  const invalid = page.waitForEvent('filechooser');
+  await button('Attach agreement PDF').click();
+  await (
+    await invalid
+  ).setFiles({
+    name: 'not-an-agreement.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Synthetic rejected text'),
+  });
+  await expect(
+    page.getByText('Choose PDF files for the project agreement.'),
+  ).toBeVisible();
+  await expect(button('Share not-an-agreement.txt')).toHaveCount(0);
+  const document = await PDFDocument.create();
+  document.addPage([144, 144]);
+  const agreement = Buffer.from(await document.save());
+  const picker = page.waitForEvent('filechooser');
+  await button('Attach agreement PDF').click();
+  await (
+    await picker
+  ).setFiles({
+    name: 'fixture-agreement.pdf',
+    mimeType: 'application/pdf',
+    buffer: agreement,
+  });
+  await expect(button('Share fixture-agreement.pdf')).toBeVisible();
+  await page.reload();
+  const shared = page.waitForEvent('download');
+  await button('Share fixture-agreement.pdf').click();
+  const download = await shared;
+  expect(download.suggestedFilename()).toBe('fixture-agreement.pdf');
+  expect(await readFile((await download.path())!)).toEqual(agreement);
+  await context.setOffline(false);
+});
+
 test('a local project pins its customer and quotation amount offline', async ({
   page,
   context,
