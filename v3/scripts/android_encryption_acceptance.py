@@ -340,6 +340,17 @@ def transient_root_transport(result, serial):
     )
 
 
+def unroot_restart_acknowledged(result):
+    # The daemon can restart before returning its acknowledgement. A caller
+    # must still reconnect and independently prove the original shell UID.
+    return result.returncode == 0 or (
+        isinstance(result.stderr, str)
+        and len(result.stderr) <= MAX_STDERR_BYTES
+        and result.stderr.strip() == 'adb: unable to connect for unroot: closed'
+        and not result.stdout
+    )
+
+
 def enter_root(device, original_uid):
     # A root command may race a transport reconnect on a loaded CI host.
     # Retry only the public elevation command, never a filesystem action.
@@ -375,14 +386,22 @@ def under_root(device, original_uid, action):
             raise EncryptionAcceptanceError('prerequisite')
         return action()
     finally:
+        result = None
         try:
             device.require_emulator()
             if original_uid == '2000':
-                device.adb('unroot')
+                result = device.adb_result('unroot', check=False)
+                if not unroot_restart_acknowledged(result):
+                    raise EncryptionAcceptanceError('shell-restoration')
                 device.adb('wait-for-device')
             wait_for_shell_identity(device, original_uid, 'shell-restoration')
-        except Exception:
-            raise EncryptionAcceptanceError('shell-restoration') from None
+        except Exception as caught:
+            error = EncryptionAcceptanceError('shell-restoration')
+            error.command_exit_code = (
+                result.returncode if result is not None and result.returncode
+                else getattr(caught, 'returncode', None)
+            )
+            raise error from None
 
 
 class NativeFiles:

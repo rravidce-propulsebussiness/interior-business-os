@@ -45,9 +45,11 @@ export async function rememberAttachment(
 export function DocumentActions({
   document,
   disabled = false,
+  subject = 'draft',
 }: {
   document: DocumentSpec;
   disabled?: boolean;
+  subject?: string;
 }) {
   const { devices } = useWorkspace();
   const task = useScopedTask(JSON.stringify(document));
@@ -87,7 +89,7 @@ export function DocumentActions({
     <View style={{ gap: 12 }}>
       <View style={ui.row}>
         <Button
-          title="Print draft / save PDF"
+          title={`Print ${subject} / save PDF`}
           secondary
           busy={task.busy}
           disabled={
@@ -97,7 +99,7 @@ export function DocumentActions({
         />
         {devices?.capabilities.pdfFile && (
           <Button
-            title="Save draft PDF on device"
+            title={`Save ${subject} PDF on device`}
             secondary
             busy={task.busy}
             disabled={disabled || !task.available}

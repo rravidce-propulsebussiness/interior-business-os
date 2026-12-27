@@ -231,9 +231,7 @@ function LocalRegister({ id }: { id: string }) {
               label="Follow-ups due through"
               value={through}
               placeholder="YYYY-MM-DD"
-              error={
-                leadFollowUpDate(through) ? undefined : 'Use YYYY-MM-DD.'
-              }
+              error={leadFollowUpDate(through) ? undefined : 'Use YYYY-MM-DD.'}
               onChange={(value) => updateFollowUpDate(value.slice(0, 10))}
             />
           )}

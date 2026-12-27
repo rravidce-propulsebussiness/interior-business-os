@@ -39,6 +39,8 @@ class Device:
         return self.uid
 
     def adb_result(self, *args, check=True):
+        if args == ('unroot',):
+            return subprocess.CompletedProcess([], 0, self.adb(*args, check=check), '')
         self.events.append(args)
         if args == ('root',):
             if self.root_available:
@@ -226,6 +228,35 @@ class FixedScopeAndProvenance(unittest.TestCase):
         self.assertEqual(device.events.count(('unroot',)), 1)
         self.assertEqual(device.uid, '2000')
 
+    def test_unroot_disconnect_requires_the_original_uid_after_private_action(self):
+        closed = 'adb: unable to connect for unroot: closed'
+        for stderr, restored, accepted in (
+            (closed, '2000', True),
+            (closed, '0', False),
+            ('adb: unexpected failure', '2000', False),
+        ):
+            with self.subTest(restored=restored, accepted=accepted):
+                device = Device()
+                original = device.adb_result
+                action = Mock(return_value='verified')
+
+                def adb_result(*args, check=True):
+                    if args == ('unroot',):
+                        device.uid = restored
+                        return subprocess.CompletedProcess([], 1, '', stderr)
+                    return original(*args, check=check)
+
+                with patch.object(device, 'adb_result', side_effect=adb_result) as adb, patch.object(native.time, 'sleep'):
+                    if accepted:
+                        self.assertEqual(native.under_root(device, '2000', action), 'verified')
+                    else:
+                        with self.assertRaises(native.EncryptionAcceptanceError) as caught:
+                            native.under_root(device, '2000', action)
+                        self.assertEqual(caught.exception.reason, 'shell-restoration')
+                        self.assertEqual(caught.exception.command_exit_code, 1)
+                self.assertEqual([call.args for call in adb.call_args_list], [('root',), ('unroot',)])
+                action.assert_called_once_with()
+
     def test_stale_shell_identity_never_runs_private_action(self):
         device = Device()
         action = Mock()
@@ -259,6 +290,8 @@ class FixedScopeAndProvenance(unittest.TestCase):
         attempts = []
 
         def root(*args, check=True):
+            if args != ('root',):
+                return original(*args, check=check)
             attempts.append(args)
             if len(attempts) == 1:
                 return subprocess.CompletedProcess([], 1, '', 'adb: unable to connect for root: closed\n')
@@ -273,9 +306,12 @@ class FixedScopeAndProvenance(unittest.TestCase):
     def test_transport_retry_cannot_run_private_work_on_exhaustion_or_ambiguous_root(self):
         for change_identity in (False, True):
             device = Device()
+            original = device.adb_result
             action = Mock()
 
             def root(*args, check=True):
+                if args != ('root',):
+                    return original(*args, check=check)
                 if change_identity:
                     device.uid = '0'
                 return subprocess.CompletedProcess([], 1, '', 'adb: device offline')
@@ -283,7 +319,7 @@ class FixedScopeAndProvenance(unittest.TestCase):
             with patch.object(device, 'adb_result', side_effect=root) as command, patch.object(native.time, 'sleep'):
                 with self.assertRaises(native.EncryptionAcceptanceError):
                     native.under_root(device, '2000', action)
-                self.assertEqual(command.call_count, 1 if change_identity else 3)
+                self.assertEqual(command.call_count, 2 if change_identity else 4)
             action.assert_not_called()
             self.assertEqual(device.uid, '2000')
 
@@ -327,16 +363,18 @@ class FixedScopeAndProvenance(unittest.TestCase):
         for message, change_identity, expected_attempts, transport in cases:
             with self.subTest(transport=transport, changed_identity=change_identity):
                 device = Device()
+                original = device.adb_result
                 action = Mock()
                 def root(*args, check=True):
-                    self.assertEqual(args, ('root',))
+                    if args != ('root',):
+                        return original(*args, check=check)
                     if change_identity:
                         device.uid = '0'
                     return subprocess.CompletedProcess([], 1, '', message)
                 with patch.object(device, 'adb_result', side_effect=root) as command, patch.object(native.time, 'sleep') as sleep:
                     with self.assertRaises(native.EncryptionAcceptanceError) as caught:
                         native.under_root(device, '2000', action)
-                self.assertEqual(command.call_count, expected_attempts)
+                self.assertEqual(command.call_count, expected_attempts + 1)
                 self.assertEqual(sleep.call_count, expected_attempts - 1)
                 self.assertEqual(caught.exception.reason, 'root-unavailable')
                 self.assertEqual(caught.exception.root_exit_code, 1)
@@ -803,7 +841,8 @@ class OrchestrationChecks(unittest.TestCase):
         attempts = 0
         def root(*args, check=True):
             nonlocal attempts
-            self.assertEqual(args, ('root',))
+            if args != ('root',):
+                return original(*args, check=check)
             attempts += 1
             if 2 <= attempts <= 4:
                 return subprocess.CompletedProcess([], 1, '', 'adb: device offline')

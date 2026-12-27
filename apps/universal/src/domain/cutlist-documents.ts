@@ -81,6 +81,42 @@ export function factoryCsv(panels: readonly CutlistPanel[]): string {
   ]);
 }
 
+export function factoryMachiningSheet(
+  panels: readonly CutlistPanel[],
+  batch: string,
+  range: string,
+): DocumentSpec {
+  return {
+    title: batch + ' · Machining sheet',
+    subtitle: 'DRAFT · ' + range + ' · Dimensions in mm',
+    sections: [
+      {
+        heading: 'Panel machining',
+        columns: ['Panel', 'Review', 'Operation and coordinates'],
+        rows: panels.flatMap(({ code, machining, machiningReviewed }) =>
+          machining.length
+            ? machining.map((operation) => [
+                code,
+                machiningReviewed ? 'Reviewed' : 'Review required',
+                machiningText(operation),
+              ])
+            : [[code, '', 'No machining specified']],
+        ),
+      },
+      {
+        heading: 'Panel hardware',
+        columns: ['Panel', 'Hardware', 'Quantity'],
+        rows: panels.flatMap(({ code, hardwareItems }) =>
+          hardwareItems.length
+            ? hardwareItems.map((item) => [code, item.name, item.quantity])
+            : [[code, 'None specified', '']],
+        ),
+      },
+    ],
+    footer: 'DRAFT · Verify machining and hardware before manufacture.',
+  };
+}
+
 export function factoryLabels(
   panels: readonly CutlistPanel[],
   page: number,

@@ -836,6 +836,19 @@ test('factory labels print one complete piece per selected paper size', async ({
   await expect(printLabels).toBeDisabled();
   await page.getByRole('button', { name: '8 × 6 ft board' }).click();
   await expect(page.getByTestId('board-count')).toContainText('7 pieces');
+  const machining = page.waitForEvent('popup');
+  await page
+    .getByRole('button', { name: 'Print machining sheet / save PDF' })
+    .click();
+  const sheet = await machining;
+  await expect(
+    sheet.getByRole('heading', { name: 'Panel machining' }),
+  ).toBeVisible();
+  await expect(
+    sheet.getByRole('heading', { name: 'Panel hardware' }),
+  ).toBeVisible();
+  await expect(sheet.getByText('Review required').first()).toBeVisible();
+  await sheet.close();
   await expect(printLabels).toBeEnabled();
   const opened = page.waitForEvent('popup');
   await printLabels.click();

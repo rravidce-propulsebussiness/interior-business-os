@@ -49,6 +49,7 @@ import { ExportActions } from '../ui/ExportActions';
 import {
   factoryCsv,
   factoryLabels,
+  factoryMachiningSheet,
   machiningText,
 } from '../domain/cutlist-documents';
 import {
@@ -347,6 +348,8 @@ function BatchEditor({ id }: { id: string }) {
     panelPage,
     Math.max(0, Math.ceil(panels.length / 25) - 1),
   );
+  const panelStart = panelIndex * 25;
+  const pagePanels = panels.slice(panelStart, panelStart + 25);
   const labels = useMemo(() => {
     if (!panels.length || incompletePanel || oversized)
       return { value: null, error: '' };
@@ -729,7 +732,16 @@ function BatchEditor({ id }: { id: string }) {
             Decimal edits are retained in board layouts. Review machining and
             face orientation before production.
           </Text>
-          {panels.slice(panelIndex * 25, (panelIndex + 1) * 25).map((panel) => (
+          <DocumentActions
+            subject="machining sheet"
+            document={factoryMachiningSheet(
+              pagePanels,
+              String(data.title || 'Factory cutlist'),
+              `Panels ${panelStart + 1}–${panelStart + pagePanels.length} of ${panels.length}`,
+            )}
+            disabled={blockExport}
+          />
+          {pagePanels.map((panel) => (
             <View key={panel.id} style={s.panel}>
               <View style={ui.row}>
                 <View style={{ flex: 1, minWidth: 180 }}>
